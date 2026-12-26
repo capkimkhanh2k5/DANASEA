@@ -1,4 +1,4 @@
-import '../../../../core/widgets/toast_notification.dart';
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -60,13 +60,13 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: AppColors.secondary),
+                leading: const Icon(Icons.photo_library_rounded, color: AppColors.tertiary),
                 title: const Text('Chọn ảnh giấy tờ từ Thư viện'),
                 subtitle: const Text('Tải trực tiếp lên hệ thống lưu trữ đám mây Cloudinary', style: TextStyle(fontSize: 11)),
                 onTap: () => Navigator.pop(ctx, ImageSource.gallery),
               ),
               ListTile(
-                leading: const Icon(Icons.camera_alt_outlined, color: AppColors.primary),
+                leading: const Icon(Icons.camera_alt_rounded, color: AppColors.secondary),
                 title: const Text('Chụp ảnh giấy tờ từ Camera'),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
@@ -89,10 +89,10 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
       );
       await _loadDocuments();
       if (!mounted) return;
-      ToastNotification.showSuccess(context, 'Đã tải giấy tờ lên thành công');
+      FeedbackDialog.success.show(context, 'Đã tải giấy tờ lên thành công');
     } catch (e) {
       if (!mounted) return;
-      ToastNotification.showError(context, 'Lỗi tải giấy tờ lên Cloud: $e');
+      FeedbackDialog.error.show(context, 'Lỗi tải giấy tờ lên Cloud: $e');
     }
   }
 
@@ -211,17 +211,13 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                                     child: Column(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Container(
+                                        SizedBox(
                                           width: 56,
                                           height: 56,
-                                          decoration: BoxDecoration(
-                                            color: AppColors.secondaryContainer.withAlpha(50),
-                                            shape: BoxShape.circle,
-                                          ),
                                           child: const Icon(
-                                            Icons.description_outlined,
-                                            size: 28,
-                                            color: AppColors.secondary,
+                                            Icons.description_rounded,
+                                            size: 24,
+                                            color: AppColors.tertiary,
                                           ),
                                         ),
                                         const SizedBox(height: 12),
@@ -263,7 +259,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: const [
-                              Icon(Icons.folder_open_rounded, size: 48, color: AppColors.tertiary),
+                              Icon(Icons.folder_open_rounded, size: 24, color: AppColors.secondary),
                               SizedBox(height: 8),
                               Text(
                                 'Chưa có bản xem trước cho tài liệu này',
@@ -297,7 +293,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                         Navigator.pop(ctx);
                         _openUploadBottomSheet(doc.docType);
                       },
-                      icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                      icon: const Icon(Icons.cloud_upload_rounded, size: 22),
                       label: const Text('Tải bản mới', style: TextStyle(fontWeight: FontWeight.bold)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.secondary,
@@ -344,7 +340,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
         elevation: 0,
         scrolledUnderElevation: 1,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () {
             FocusManager.instance.primaryFocus?.unfocus();
             Navigator.maybePop(context);
@@ -388,7 +384,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                       children: [
                         Row(
                           children: const [
-                            Icon(Icons.verified_user, color: AppColors.secondaryFixed, size: 18),
+                            Icon(Icons.verified_user_rounded, color: Colors.white, size: 22),
                             SizedBox(width: 6),
                             Text(
                               'HỒ SƠ PHÁP LÝ ĐỐI TÁC',
@@ -458,8 +454,8 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                           children: [
                             Icon(
                               completedDocs == 4 ? Icons.check_circle_rounded : Icons.pending_actions_rounded,
-                              size: 16,
-                              color: completedDocs == 4 ? const Color(0xFF059669) : const Color(0xFFD97706),
+                              size: 22,
+                              color: completedDocs == 4 ? AppColors.secondary : AppColors.iconWarning,
                             ),
                             const SizedBox(width: 6),
                             Text(
@@ -515,7 +511,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
               _buildConnectedDocCard(
                 title: 'Giấy phép đăng ký kinh doanh',
                 subtitle: 'Loại: Giấy tờ pháp lý doanh nghiệp',
-                icon: Icons.policy_rounded,
+                icon: Icons.description_rounded,
                 doc: businessLicense,
                 onView: businessLicense == null ? null : () => _openDocumentViewer(
                   businessLicense,
@@ -531,7 +527,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
               _buildConnectedDocCard(
                 title: 'Chứng nhận an toàn biển & Cứu hộ',
                 subtitle: 'Loại: Chứng nhận tiêu chuẩn thể thao biển',
-                icon: Icons.scuba_diving_rounded,
+                icon: Icons.shield_rounded,
                 doc: safetyCert,
                 description:
                     'Chứng nhận an toàn thể thao biển và năng lực cứu hộ cứu nạn cấp bởi Ban quản lý bán đảo Sơn Trà và các bãi biển du lịch Đà Nẵng.',
@@ -556,7 +552,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: const [
-                    Icon(Icons.info_outline_rounded, color: AppColors.secondary, size: 20),
+                    Icon(Icons.info_rounded, color: AppColors.tertiary, size: 22),
                     SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -613,12 +609,12 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
         statusNote = 'Chưa tải lên tài liệu.';
         statusNoteColor = Colors.blueGrey;
         statusNoteBg = const Color(0xFFF1F5F9);
-        statusNoteIcon = Icons.upload_file;
+        statusNoteIcon = Icons.upload_file_rounded;
       case DocumentReviewStatus.approved:
         statusNote = 'Giấy tờ hợp lệ và đã được Admin DANASEA phê duyệt chính thức.';
         statusNoteColor = const Color(0xFF059669);
         statusNoteBg = const Color(0xFFECFDF5);
-        statusNoteIcon = Icons.check_circle_outline_rounded;
+        statusNoteIcon = Icons.check_circle_rounded;
         break;
       case DocumentReviewStatus.pending:
         statusNote = 'Hồ sơ đang trong quá trình thẩm định.';
@@ -630,7 +626,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
         statusNote = 'Giấy tờ bị từ chối. Vui lòng tải lại tài liệu.';
         statusNoteColor = AppColors.primary;
         statusNoteBg = const Color(0xFFFEF2F2);
-        statusNoteIcon = Icons.error_outline_rounded;
+        statusNoteIcon = Icons.error_rounded;
         break;
     }
 
@@ -654,13 +650,9 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
+              SizedBox(
                 width: 40,
                 height: 40,
-                decoration: BoxDecoration(
-                  color: AppColors.secondaryContainer.withAlpha(50),
-                  borderRadius: BorderRadius.circular(12),
-                ),
                 child: Icon(icon, color: AppColors.secondary, size: 22),
               ),
               const SizedBox(width: 12),
@@ -708,14 +700,10 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
             ),
             child: Row(
               children: [
-                Container(
+                SizedBox(
                   width: 34,
                   height: 34,
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryContainer.withAlpha(40),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.picture_as_pdf_rounded, color: AppColors.primary, size: 18),
+                  child: const Icon(Icons.picture_as_pdf_rounded, color: AppColors.secondary, size: 22),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -755,7 +743,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(statusNoteIcon, size: 14, color: statusNoteColor),
+                Icon(statusNoteIcon, size: 22, color: statusNoteColor),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -779,7 +767,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: onView,
-                  icon: const Icon(Icons.visibility_outlined, size: 16),
+                  icon: const Icon(Icons.visibility_rounded, size: 22, color: AppColors.tertiary),
                   label: const Text('Xem tài liệu', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.secondary,
@@ -793,7 +781,7 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: onUploadNew,
-                  icon: const Icon(Icons.file_upload_outlined, size: 16),
+                  icon: const Icon(Icons.file_upload_rounded, size: 22),
                   label: Text(doc == null ? 'Tải lên' : 'Tải lại file mới', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: doc?.status == DocumentReviewStatus.rejected
@@ -827,9 +815,9 @@ class _VendorDocumentsScreenState extends State<VendorDocumentsScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              isDone ? Icons.check : Icons.circle_outlined,
-              size: 11,
-              color: isDone ? const Color(0xFF059669) : const Color(0xFF94A3B8),
+              isDone ? Icons.check_rounded : Icons.circle_rounded,
+              size: 22,
+              color: isDone ? AppColors.secondary : AppColors.tertiary,
             ),
             const SizedBox(width: 3),
             Flexible(

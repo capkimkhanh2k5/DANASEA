@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -20,7 +21,6 @@ import '../../../../core/widgets/vendor_button.dart';
 
 import '../../../../core/widgets/vendor_text_field.dart';
 
-import '../../../../core/widgets/toast_notification.dart';
 
 import 'service_safety_cert_screen.dart';
 
@@ -65,6 +65,9 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
   final TextEditingController _priceController = TextEditingController();
 
   final TextEditingController _durationController = TextEditingController();
+
+  bool get _usesSlotCapacity =>
+      widget.service != null && widget.service!.maxCapacity <= 0;
 
   final TextEditingController _capacityController = TextEditingController();
 
@@ -197,11 +200,11 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
         imageIds: orderedIds,
       );
       if (mounted) {
-        ToastNotification.showSuccess(context, 'Đã đồng bộ thứ tự ảnh lên máy chủ');
+        FeedbackDialog.success.show(context, 'Đã đồng bộ thứ tự ảnh lên máy chủ');
       }
     } catch (e) {
       if (mounted) {
-        ToastNotification.showError(context, 'Không thể sắp xếp thứ tự ảnh: $e');
+        FeedbackDialog.error.show(context, 'Không thể sắp xếp thứ tự ảnh: $e');
       }
     } finally {
       if (mounted) setState(() => _isReorderingImages = false);
@@ -239,11 +242,11 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
         );
         _imageIdByUrl.remove(url);
         if (mounted) {
-          ToastNotification.showSuccess(context, 'Đã xóa ảnh khỏi dịch vụ');
+          FeedbackDialog.success.show(context, 'Đã xóa ảnh khỏi dịch vụ');
         }
       } catch (e) {
         if (mounted) {
-          ToastNotification.showError(context, 'Lỗi xóa ảnh trên máy chủ: $e');
+          FeedbackDialog.error.show(context, 'Lỗi xóa ảnh trên máy chủ: $e');
         }
       }
     }
@@ -251,7 +254,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
   Future<void> _pickAndUploadImage() async {
     if (_images.length >= 10) {
-      ToastNotification.showError(context, 'Mỗi dịch vụ chỉ được tải tối đa 10 hình ảnh.');
+      FeedbackDialog.warning.show(context, 'Mỗi dịch vụ chỉ được tải tối đa 10 hình ảnh.');
       return;
     }
     final source = await showModalBottomSheet<ImageSource>(
@@ -275,13 +278,13 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: AppColors.secondary),
+                leading: const Icon(Icons.photo_library_rounded, color: AppColors.tertiary),
                 title: const LocalizedText('Chọn ảnh từ Thư viện'),
                 subtitle: const LocalizedText('Tải ảnh JPEG, PNG, WebP từ thiết bị lên Cloudinary', style: TextStyle(fontSize: 11)),
                 onTap: () => Navigator.pop(ctx, ImageSource.gallery),
               ),
               ListTile(
-                leading: const Icon(Icons.camera_alt_outlined, color: AppColors.primary),
+                leading: const Icon(Icons.camera_alt_rounded, color: AppColors.secondary),
                 title: const LocalizedText('Chụp ảnh mới từ Camera'),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
@@ -316,20 +319,17 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
             }
           }
         });
-        ToastNotification.showSuccess(context, 'Đã tải ảnh lên Cloudinary thành công');
+        FeedbackDialog.success.show(context, 'Đã tải ảnh lên Cloudinary thành công');
       } else {
         setState(() {
           _images.add(picked.path);
         });
-        ToastNotification.showInfo(
-          context,
-          'Đã chọn ảnh từ máy. Ảnh sẽ được tải lên Cloudinary ngay khi lưu dịch vụ.',
-        );
+        FeedbackDialog.info.show(context, 'Đã chọn ảnh từ máy. Ảnh sẽ được tải lên Cloudinary ngay khi lưu dịch vụ.');
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isUploadingImage = false);
-      ToastNotification.showError(context, 'Không thể tải ảnh lên: $e');
+      FeedbackDialog.error.show(context, 'Không thể tải ảnh lên: $e');
     }
   }
 
@@ -337,7 +337,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
     final rawTitle = _nameViController.text.trim();
     final rawDesc = _descViController.text.trim();
     if (rawTitle.isEmpty && rawDesc.isEmpty) {
-      ToastNotification.showError(context, 'Vui lòng nhập tên hoặc mô tả dịch vụ trước khi tối ưu bằng AI.');
+      FeedbackDialog.warning.show(context, 'Vui lòng nhập tên hoặc mô tả dịch vụ trước khi tối ưu bằng AI.');
       return;
     }
     setState(() => _isOptimizingAi = true);
@@ -360,7 +360,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isOptimizingAi = false);
-      ToastNotification.showError(context, 'Lỗi tối ưu AI: $e');
+      FeedbackDialog.error.show(context, 'Lỗi tối ưu AI: $e');
     }
   }
 
@@ -404,7 +404,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  const Icon(Icons.auto_awesome, color: AppColors.secondary, size: 20),
+                  const Icon(Icons.smart_toy_rounded, color: AppColors.secondary, size: 22),
                   const SizedBox(width: 8),
                   const Expanded(
                     child: LocalizedText(
@@ -450,8 +450,8 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
-                            item.critical ? Icons.warning_amber_rounded : Icons.info_outline,
-                            size: 16,
+                            item.critical ? Icons.warning_rounded : Icons.info_rounded,
+                            size: 22,
                             color: item.critical ? AppColors.error : AppColors.secondary,
                           ),
                           const SizedBox(width: 8),
@@ -569,9 +569,9 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                           }
                         });
                         Navigator.pop(ctx);
-                        ToastNotification.showSuccess(context, 'Đã áp dụng tiêu đề & mô tả tối ưu từ AI');
+                        FeedbackDialog.success.show(context, 'Đã áp dụng tiêu đề & mô tả tối ưu từ AI');
                       },
-                      icon: const Icon(Icons.check, size: 16),
+                      icon: const Icon(Icons.check_rounded, size: 22, color: AppColors.secondary),
                       label: const Text('Áp dụng ngay'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.secondary,
@@ -644,7 +644,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.onSurface),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close, size: 18),
+                      icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                       onPressed: () => Navigator.pop(ctx),
                     ),
                   ],
@@ -690,13 +690,13 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                 borderRadius: BorderRadius.circular(12),
                                 dropdownColor: Colors.white,
                                 elevation: 3,
-                                icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.secondary),
+                                icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.tertiary),
                                 items: const [
                                   DropdownMenuItem(
                                     value: 'SHARED',
                                     child: Row(
                                       children: [
-                                        Icon(Icons.groups_rounded, size: 16, color: AppColors.secondary),
+                                        Icon(Icons.groups_rounded, size: 22, color: AppColors.tertiary),
                                         SizedBox(width: 6),
                                         Text('Ghép đoàn', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onSurface)),
                                       ],
@@ -706,7 +706,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                     value: 'PRIVATE',
                                     child: Row(
                                       children: [
-                                        Icon(Icons.workspace_premium_rounded, size: 16, color: AppColors.primary),
+                                        Icon(Icons.workspace_premium_rounded, size: 22, color: AppColors.secondary),
                                         SizedBox(width: 6),
                                         Text('Bao trọn gói', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onSurface)),
                                       ],
@@ -748,9 +748,9 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                             child: Row(
                               children: [
                                 Icon(
-                                  pricingUnit == 'PER_PACKAGE' ? Icons.inventory_2_outlined : Icons.person_outline_rounded,
-                                  size: 15,
-                                  color: AppColors.tertiary,
+                                  pricingUnit == 'PER_PACKAGE' ? Icons.inventory_2_rounded : Icons.person_rounded,
+                                  size: 22,
+                                  color: AppColors.secondary,
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
@@ -826,15 +826,15 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                 final priceVal = double.tryParse(priceCtrl.text.replaceAll('.', '').replaceAll(',', '')) ?? 0;
                                 final maxPaxVal = optionType == 'PRIVATE' ? int.tryParse(maxPaxCtrl.text.trim()) : null;
                                 if (name.isEmpty) {
-                                  ToastNotification.showError(ctx, 'Vui lòng nhập tên gói/lựa chọn');
+                                  FeedbackDialog.warning.show(ctx, 'Vui lòng nhập tên gói/lựa chọn');
                                   return;
                                 }
                                 if (priceVal <= 0) {
-                                  ToastNotification.showError(ctx, 'Đơn giá phải lớn hơn 0 đ');
+                                  FeedbackDialog.warning.show(ctx, 'Đơn giá phải lớn hơn 0 đ');
                                   return;
                                 }
                                 if (optionType == 'PRIVATE' && (maxPaxVal == null || maxPaxVal <= 0)) {
-                                  ToastNotification.showError(ctx, 'Gói bao trọn bắt buộc nhập số khách tối đa > 0');
+                                  FeedbackDialog.warning.show(ctx, 'Gói bao trọn bắt buộc nhập số khách tối đa > 0');
                                   return;
                                 }
 
@@ -874,7 +874,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                     }
                                     if (mounted) {
                                       Navigator.pop(ctx);
-                                      ToastNotification.showSuccess(context, 'Đã lưu lựa chọn bán lên máy chủ');
+                                      FeedbackDialog.success.show(context, 'Đã lưu lựa chọn bán lên máy chủ');
                                     }
                                   } else {
                                     final localOpt = VendorServiceOptionModel(
@@ -897,16 +897,13 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                         }
                                       });
                                       Navigator.pop(ctx);
-                                      ToastNotification.showInfo(
-                                        context,
-                                        'Đã thêm gói bán. Gói sẽ được đẩy lên máy chủ ngay khi lưu dịch vụ.',
-                                      );
+                                      FeedbackDialog.info.show(context, 'Đã thêm gói bán. Gói sẽ được đẩy lên máy chủ ngay khi lưu dịch vụ.');
                                     }
                                   }
                                 } catch (e) {
                                   setModalState(() => isSubmittingOption = false);
                                   if (mounted) {
-                                    ToastNotification.showError(ctx, 'Lỗi lưu lựa chọn bán: $e');
+                                    FeedbackDialog.error.show(ctx, 'Lỗi lưu lựa chọn bán: $e');
                                   }
                                 }
                               },
@@ -941,7 +938,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
     try {
       await VendorServiceRepository().getCategories();
     } catch (_) {
-      if (mounted) ToastNotification.showError(context, 'Không tải được danh mục.');
+      if (mounted) FeedbackDialog.error.show(context, 'Không tải được danh mục.');
     } finally {
       if (mounted) setState(() => _loadingCategories = false);
     }
@@ -966,7 +963,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
       _descEnController.text = s.descriptionEn;
       _priceController.text = s.price.toStringAsFixed(0);
       _durationController.text = s.durationMinutes > 0 ? s.durationMinutes.toString() : '';
-      _capacityController.text = s.maxCapacity.toString();
+      _capacityController.text = s.maxCapacity > 0 ? s.maxCapacity.toString() : '';
       _meetingPointNameController.text = s.meetingPointName;
       _meetingPointAddressController.text = s.meetingPointAddress;
       _latController.text = s.latitude.toString();
@@ -1220,7 +1217,9 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
   ServiceModel _buildServiceModel() {
     final parsedPrice = double.tryParse(_priceController.text.replaceAll('.', '').replaceAll(',', ''));
     final parsedDuration = int.tryParse(_durationController.text.trim());
-    final parsedCapacity = int.tryParse(_capacityController.text.trim());
+    final capacityText = _capacityController.text.trim();
+    final keepSlotCapacity = _usesSlotCapacity && capacityText.isEmpty;
+    final parsedCapacity = keepSlotCapacity ? 0 : int.tryParse(capacityText);
     final address = _composeFullAddress();
     final locationName = _meetingPointNameController.text.trim();
     final parsedLat = double.tryParse(_latController.text.trim());
@@ -1234,7 +1233,8 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
     if (parsedPrice == null ||
         parsedDuration == null ||
-        parsedCapacity == null) {
+        parsedCapacity == null ||
+        (!keepSlotCapacity && parsedCapacity <= 0)) {
       throw const FormatException('Vui lòng nhập đầy đủ giá, thời lượng và sức chứa hợp lệ.');
     }
     return ServiceModel(
@@ -1270,7 +1270,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
     try {
       draft = _buildServiceModel();
     } catch (e) {
-      ToastNotification.showError(context, e.toString());
+      FeedbackDialog.error.show(context, e.toString());
       return;
     }
 
@@ -1354,13 +1354,13 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSavingDraft = false);
-      ToastNotification.showError(context, 'Không thể lưu dịch vụ lên máy chủ: $e');
+      FeedbackDialog.error.show(context, 'Không thể lưu dịch vụ lên máy chủ: $e');
       return;
     }
 
     if (!mounted) return;
     setState(() => _isSavingDraft = false);
-    ToastNotification.showSuccess(context, 'Đã lưu thông tin dịch vụ lên máy chủ');
+    FeedbackDialog.success.show(context, 'Đã lưu thông tin dịch vụ lên máy chủ');
 
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -1387,7 +1387,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
         leading: IconButton(
 
-          icon: const Icon(Icons.arrow_back_ios_new, color: AppColors.secondary, size: 20),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary, size: 22),
 
           onPressed: () => Navigator.of(context).maybePop(),
 
@@ -1419,7 +1419,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
               _buildSectionCard(
                 key: _section1Key,
                 title: 'Thông tin cơ bản',
-                icon: Icons.edit_note,
+                icon: Icons.edit_note_rounded,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1438,7 +1438,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(_showEnglishName ? Icons.remove_circle_outline : Icons.add_circle_outline, size: 13, color: AppColors.secondary),
+                                Icon(_showEnglishName ? Icons.remove_circle_rounded : Icons.add_circle_rounded, size: 22, color: AppColors.tertiary),
                                 const SizedBox(width: 4),
                                 Text(
                                   _showEnglishName ? 'Ẩn tên tiếng Anh' : 'Thêm tên tiếng Anh',
@@ -1490,7 +1490,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                         final currentSlug = val.text.isNotEmpty ? val.text : _slugify(_nameViController.text);
                         return Row(
                           children: [
-                            const Icon(Icons.link_rounded, size: 14, color: AppColors.secondary),
+                            const Icon(Icons.link_rounded, size: 22, color: AppColors.secondary),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -1544,7 +1544,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                   child: const LocalizedText('Tải lại danh mục'),
                                 ),
                           isExpanded: true,
-                          icon: const Icon(Icons.arrow_drop_down, color: AppColors.secondary),
+                          icon: const Icon(Icons.arrow_drop_down_rounded, color: AppColors.tertiary),
                           items: [
                             for (final item in _db.categories)
                               DropdownMenuItem(
@@ -1683,7 +1683,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                 height: 15,
                                 child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.secondary),
                               )
-                            : const Icon(Icons.auto_awesome, size: 16, color: AppColors.secondary),
+                            : const Icon(Icons.smart_toy_rounded, size: 22, color: AppColors.secondary),
                         label: LocalizedText(
                           _isOptimizingAi
                               ? 'AI đang chấm điểm & tối ưu...'
@@ -1713,7 +1713,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                 key: _section2Key,
                 title: 'Vận hành & Đơn giá',
 
-                icon: Icons.monetization_on,
+                icon: Icons.monetization_on_rounded,
 
                 child: Column(
 
@@ -1809,7 +1809,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
                             children: [
 
-                              Icon(Icons.info_outline, size: 12, color: AppColors.secondary),
+                              Icon(Icons.info_rounded, size: 22, color: AppColors.tertiary),
 
                               SizedBox(width: 4),
 
@@ -1849,7 +1849,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
                             keyboardType: TextInputType.number,
 
-                            prefixIcon: Icons.schedule,
+                            prefixIcon: Icons.schedule_rounded,
 
                           ),
 
@@ -1865,11 +1865,11 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
                             label: 'Sức chứa tối đa (Khách)',
 
-                            hint: '10',
+                            hint: _usesSlotCapacity ? 'Theo từng ca' : '10',
 
                             keyboardType: TextInputType.number,
 
-                            prefixIcon: Icons.groups,
+                            prefixIcon: Icons.groups_rounded,
 
                           ),
 
@@ -1890,7 +1890,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
               // SECTION 2B: Gói & Lựa chọn bán (Service Options)
               _buildSectionCard(
                 title: 'Gói & Tùy chọn giá',
-                icon: Icons.sell_outlined,
+                icon: Icons.sell_rounded,
                 badge: '${_serviceOptions.length} gói',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1993,7 +1993,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                 ),
                                 IconButton(
                                   tooltip: 'Sửa gói bán',
-                                  icon: const Icon(Icons.edit_outlined, size: 17, color: AppColors.secondary),
+                                  icon: const Icon(Icons.edit_rounded, size: 22, color: AppColors.secondary),
                                   onPressed: () => _showOptionFormModal(existingOption: opt, editIndex: idx),
                                 ),
                               ],
@@ -2004,7 +2004,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
                       onPressed: () => _showOptionFormModal(),
-                      icon: const Icon(Icons.add_circle_outline, size: 16),
+                      icon: const Icon(Icons.add_circle_rounded, size: 22),
                       label: const LocalizedText(
                         'Thêm gói / tùy chọn giá',
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
@@ -2027,7 +2027,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
               _buildSectionCard(
                 key: _section3Key,
                 title: 'Điểm đón khách',
-                icon: Icons.location_on,
+                icon: Icons.location_on_rounded,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2071,9 +2071,9 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                             return ListTile(
                               dense: true,
                               leading: const Icon(
-                                Icons.location_on_outlined,
-                                size: 18,
-                                color: AppColors.secondary,
+                                Icons.location_on_rounded,
+                                size: 22,
+                                color: AppColors.tertiary,
                               ),
                               title: Text(
                                 item.displayName,
@@ -2114,8 +2114,8 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                             )
                           else
                             const Icon(
-                              Icons.info_outline,
-                              size: 15,
+                              Icons.info_rounded,
+                              size: 22,
                               color: AppColors.tertiary,
                             ),
                           const SizedBox(width: 6),
@@ -2181,9 +2181,9 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                         height: 40,
                                         alignment: Alignment.topCenter,
                                         child: const Icon(
-                                          Icons.location_on,
-                                          size: 38,
-                                          color: Color(0xFF15803D),
+                                          Icons.location_on_rounded,
+                                          size: 24,
+                                          color: AppColors.tertiary,
                                         ),
                                       ),
                                     ],
@@ -2215,9 +2215,9 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(
-                                      Icons.touch_app_outlined,
-                                      size: 14,
-                                      color: Color(0xFF15803D),
+                                      Icons.touch_app_rounded,
+                                      size: 22,
+                                      color: AppColors.secondary,
                                     ),
                                     SizedBox(width: 4),
                                     Text(
@@ -2249,7 +2249,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                 key: _section4Key,
                 title: 'Hình ảnh dịch vụ',
 
-                icon: Icons.photo_library,
+                icon: Icons.photo_library_rounded,
 
                 child: Column(
 
@@ -2302,14 +2302,14 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                                             _images[i],
                                             fit: BoxFit.cover,
                                             errorBuilder: (_, __, ___) =>
-                                                const Icon(Icons.image, color: AppColors.tertiary, size: 20),
+                                                const Icon(Icons.image_rounded, color: AppColors.tertiary, size: 22),
                                           )
                                         : File(_images[i]).existsSync()
                                             ? Image.file(
                                                 File(_images[i]),
                                                 fit: BoxFit.cover,
                                               )
-                                            : const Icon(Icons.image, color: AppColors.tertiary, size: 20),
+                                            : const Icon(Icons.image_rounded, color: AppColors.tertiary, size: 22),
                                   ),
                                 ),
 
@@ -2357,7 +2357,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
                                 IconButton(
 
-                                  icon: const Icon(Icons.arrow_upward, size: 16),
+                                  icon: const Icon(Icons.arrow_upward_rounded, size: 22),
 
                                   onPressed: (i > 0 && !_isReorderingImages)
                                       ? () => _moveImage(i, i - 1)
@@ -2367,7 +2367,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
                                 IconButton(
 
-                                  icon: const Icon(Icons.arrow_downward, size: 16),
+                                  icon: const Icon(Icons.arrow_downward_rounded, size: 22),
 
                                   onPressed: (i < _images.length - 1 && !_isReorderingImages)
                                       ? () => _moveImage(i, i + 1)
@@ -2377,7 +2377,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
                                 IconButton(
 
-                                  icon: const Icon(Icons.delete_outline, color: AppColors.error, size: 18),
+                                  icon: const Icon(Icons.delete_rounded, color: AppColors.error, size: 22),
 
                                   onPressed: () => _deleteImageAt(i),
 
@@ -2403,7 +2403,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                               height: 14,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.cloud_upload_outlined, size: 16),
+                          : const Icon(Icons.cloud_upload_rounded, size: 22),
                       label: LocalizedText(
                         _isUploadingImage ? 'Đang tải ảnh lên Cloud...' : 'Thêm ảnh trải nghiệm (Tải lên Cloud)',
                         style: const TextStyle(fontSize: 12),
@@ -2459,7 +2459,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
                       text: 'Sang bước 2: An toàn',
 
-                      icon: Icons.arrow_forward,
+                      icon: Icons.arrow_forward_rounded,
 
                       onPressed: _saveDraftAndProceed,
 
@@ -2485,9 +2485,9 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
   Widget _buildStickySectionBar() {
     final sections = [
       (title: 'Thông tin', key: _section1Key, icon: Icons.edit_note_rounded),
-      (title: 'Giá & Gói', key: _section2Key, icon: Icons.sell_outlined),
-      (title: 'Điểm đón', key: _section3Key, icon: Icons.location_on_outlined),
-      (title: 'Hình ảnh', key: _section4Key, icon: Icons.photo_library_outlined),
+      (title: 'Giá & Gói', key: _section2Key, icon: Icons.sell_rounded),
+      (title: 'Điểm đón', key: _section3Key, icon: Icons.location_on_rounded),
+      (title: 'Hình ảnh', key: _section4Key, icon: Icons.photo_library_rounded),
     ];
     return Container(
       width: double.infinity,
@@ -2530,7 +2530,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
                     children: [
                       Icon(
                         s.icon,
-                        size: 14,
+                        size: 22,
                         color: active ? Colors.white : AppColors.secondary,
                       ),
                       const SizedBox(width: 5),
@@ -2603,7 +2603,7 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
 
                   children: [
 
-                    Icon(icon, color: AppColors.secondary, size: 20),
+                    Icon(icon, color: AppColors.secondary, size: 22),
 
                     const SizedBox(width: 8),
 
@@ -2794,7 +2794,7 @@ Widget _pickupMapCredit(String key) => Align(
   alignment: Alignment.topLeft,
   child: PopupMenuButton<void>(
     tooltip: 'Nguồn bản đồ',
-    icon: const Icon(Icons.info_outline, size: 18),
+    icon: const Icon(Icons.info_rounded, size: 22),
     itemBuilder: (_) => [
       PopupMenuItem<void>(
         enabled: false,
@@ -2936,9 +2936,9 @@ class _DaNangMapPickerPageState extends State<_DaNangMapPickerPage> {
               child: Padding(
                 padding: EdgeInsets.only(bottom: 36),
                 child: Icon(
-                  Icons.location_on,
-                  size: 44,
-                  color: Color(0xFF15803D),
+                  Icons.location_on_rounded,
+                  size: 24,
+                  color: AppColors.tertiary,
                 ),
               ),
             ),
@@ -2968,8 +2968,8 @@ class _DaNangMapPickerPageState extends State<_DaNangMapPickerPage> {
                     children: [
                       const Icon(
                         Icons.place_rounded,
-                        size: 18,
-                        color: Color(0xFF15803D),
+                        size: 22,
+                        color: AppColors.tertiary,
                       ),
                       const SizedBox(width: 6),
                       Expanded(

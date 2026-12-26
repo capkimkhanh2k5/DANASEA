@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import '../../../../core/models/vendor_models.dart';
 import '../../../../core/widgets/symbolic_vendor_avatar.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
@@ -8,7 +9,6 @@ import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import '../../../../core/widgets/vendor_button.dart';
 import '../../../../core/widgets/vendor_text_field.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import 'vendor_documents_screen.dart';
 import 'edit_profile_bank_screen.dart';
 import '../../../services/presentation/screens/vendor_equipment_screen.dart';
@@ -63,10 +63,10 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
         taxCode: taxCode,
       );
       if (!mounted) return;
-      ToastNotification.showSuccess(context, 'Đã lưu hồ sơ doanh nghiệp thành công');
+      FeedbackDialog.success.show(context, 'Đã lưu hồ sơ doanh nghiệp thành công');
     } catch (e) {
       if (!mounted) return;
-      ToastNotification.showError(context, 'Lỗi đồng bộ máy chủ: $e');
+      FeedbackDialog.error.show(context, 'Lỗi đồng bộ máy chủ: $e');
     }
   }
 
@@ -78,7 +78,7 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.secondary),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         title: const LocalizedText('Hồ sơ doanh nghiệp', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.onSurface)),
@@ -120,7 +120,7 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                               const SizedBox(height: 2),
                               Row(
                                 children: [
-                                  const Icon(Icons.event_available, size: 13, color: AppColors.tertiary),
+                                  const Icon(Icons.event_available_rounded, size: 22, color: AppColors.tertiary),
                                   const SizedBox(width: 4),
                                   Flexible(
                                     child: LocalizedText(
@@ -155,9 +155,9 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                                   children: [
                                     Icon(
                                       switch (_db.vendor.badgeTier) {
-                                        VendorBadgeTier.topRated => Icons.workspace_premium,
-                                        VendorBadgeTier.verified => Icons.verified,
-                                        VendorBadgeTier.none => Icons.remove_circle_outline,
+                                        VendorBadgeTier.topRated => Icons.workspace_premium_rounded,
+                                        VendorBadgeTier.verified => Icons.verified_rounded,
+                                        VendorBadgeTier.none => Icons.remove_circle_rounded,
                                       },
                                       size: 13,
                                       color: switch (_db.vendor.badgeTier) {
@@ -245,7 +245,7 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                   children: [
                     Row(
                       children: const [
-                        Icon(Icons.rule, size: 18, color: AppColors.secondary),
+                        Icon(Icons.rule_rounded, size: 22, color: AppColors.secondary),
                         SizedBox(width: 6),
                         Expanded(
                           child: LocalizedText(
@@ -263,11 +263,10 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
+                          SizedBox(
                             width: 32,
                             height: 32,
-                            decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.secondary),
-                            child: const Icon(Icons.check, color: Colors.white, size: 18),
+                            child: const Icon(Icons.check_rounded, color: AppColors.secondary, size: 22),
                           ),
                           const SizedBox(width: 10),
                           const Expanded(
@@ -326,14 +325,10 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           child: Row(
                             children: [
-                              Container(
+                              const SizedBox(
                                 width: 36,
                                 height: 36,
-                                decoration: BoxDecoration(
-                                  color: AppColors.secondaryContainer.withOpacity(0.5),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.verified, color: AppColors.secondary, size: 20),
+                                child: Icon(Icons.description_rounded, color: AppColors.tertiary, size: 22),
                               ),
                               const SizedBox(width: 12),
                               const Expanded(
@@ -342,7 +337,7 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                                   style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppColors.onSurface),
                                 ),
                               ),
-                              const Icon(Icons.chevron_right, color: AppColors.outlineVariant),
+                              const Icon(Icons.chevron_right_rounded, color: AppColors.tertiary),
                             ],
                           ),
                         ),
@@ -362,14 +357,10 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           child: Row(
                             children: [
-                              Container(
+                              const SizedBox(
                                 width: 36,
                                 height: 36,
-                                decoration: BoxDecoration(
-                                  color: AppColors.primaryFixed.withOpacity(0.5),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.account_balance, color: AppColors.primary, size: 20),
+                                child: Icon(Icons.account_balance_rounded, color: AppColors.secondary, size: 22),
                               ),
                               const SizedBox(width: 12),
                               const Expanded(
@@ -378,7 +369,7 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                                   style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppColors.onSurface),
                                 ),
                               ),
-                              const Icon(Icons.chevron_right, color: AppColors.outlineVariant),
+                              const Icon(Icons.chevron_right_rounded, color: AppColors.tertiary),
                             ],
                           ),
                         ),
@@ -398,14 +389,10 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           child: Row(
                             children: [
-                              Container(
+                              const SizedBox(
                                 width: 36,
                                 height: 36,
-                                decoration: BoxDecoration(
-                                  color: AppColors.secondaryContainer.withOpacity(0.5),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.handyman_outlined, color: AppColors.secondary, size: 20),
+                                child: Icon(Icons.build_rounded, color: AppColors.secondary, size: 22),
                               ),
                               const SizedBox(width: 12),
                               const Expanded(
@@ -414,7 +401,7 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                                   style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: AppColors.onSurface),
                                 ),
                               ),
-                              const Icon(Icons.chevron_right, color: AppColors.outlineVariant),
+                              const Icon(Icons.chevron_right_rounded, color: AppColors.tertiary),
                             ],
                           ),
                         ),
@@ -442,7 +429,7 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                         Expanded(
                           child: Row(
                             children: [
-                              Icon(Icons.badge_outlined, size: 18, color: AppColors.primary),
+                              Icon(Icons.badge_rounded, size: 22, color: AppColors.tertiary),
                               SizedBox(width: 6),
                               Expanded(
                                 child: LocalizedText(
@@ -511,7 +498,7 @@ class _BusinessProfileScreenState extends State<BusinessProfileScreen> {
                     const SizedBox(height: 20),
                     VendorButton(
                       text: 'Lưu thay đổi hồ sơ',
-                      icon: Icons.save,
+                      icon: Icons.save_rounded,
                       onPressed: _saveProfile,
                     ),
                   ],

@@ -90,7 +90,9 @@ public class Rfc4180Utf8BomCsvExporter implements CsvExporterPort {
                 long adminOverrideCancel = item.getCancellationCount(RefundReason.ADMIN_OVERRIDE);
                 long otherCancel =
                         item.getCancellationCount(RefundReason.DISPUTE)
-                                + item.getCancellationCount(RefundReason.COMPENSATION);
+                                + item.getCancellationCount(RefundReason.COMPENSATION)
+                                + item.getCancellationCount(RefundReason.PAYMENT_TIMEOUT)
+                                + item.getCancellationCount(RefundReason.SYSTEM_FAULT);
 
                 appendRow(
                         sb,

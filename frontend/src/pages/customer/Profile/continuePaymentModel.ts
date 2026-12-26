@@ -41,6 +41,7 @@ export interface ContinuePaymentDeps {
     request: CreatePaymentIntentRequest,
     status: OrderPaymentStatusResponse
   ) => Promise<PaymentIntentResponse | PaymentWindowResponse>;
+  checkWeatherBeforePayment?: () => Promise<{ blocked: boolean; message?: string }>;
   clearCart: () => void;
   redirectToUrl: (url: string) => void;
 }
@@ -146,24 +147,48 @@ export function getContinuePaymentActionState(params: {
   waiverChecked: boolean;
   switching: boolean;
   isEn: boolean;
+  weatherChecking?: boolean;
+  weatherBlocked?: boolean;
 }): { disabled: boolean; label: string } {
-  const { provider, submitting, pendingWaiversCount, waiverChecked, switching, isEn } = params;
-  const disabled = !provider || submitting || (pendingWaiversCount > 0 && !waiverChecked);
-  const label = submitting
+  const {
+    provider,
+    submitting,
+    pendingWaiversCount,
+    waiverChecked,
+    switching,
+    isEn,
+    weatherChecking = false,
+    weatherBlocked = false,
+  } = params;
+  const disabled =
+    !provider ||
+    submitting ||
+    weatherChecking ||
+    weatherBlocked ||
+    (pendingWaiversCount > 0 && !waiverChecked);
+  const label = weatherBlocked
     ? isEn
-      ? "Checking…"
-      : "Đang kiểm tra…"
-    : pendingWaiversCount > 0
+      ? "Unavailable due to weather"
+      : "Tạm khóa do thời tiết xấu"
+    : weatherChecking
       ? isEn
-        ? "Accept Waiver & Pay"
-        : "Xác nhận & Thanh toán"
-      : switching
+        ? "Checking weather…"
+        : "Đang kiểm tra thời tiết…"
+      : submitting
         ? isEn
-          ? "Switch Gateway & Pay"
-          : "Đổi cổng và thanh toán"
-        : isEn
-          ? "Continue to Payment"
-          : "Tiếp tục thanh toán";
+          ? "Checking…"
+          : "Đang kiểm tra…"
+        : pendingWaiversCount > 0
+          ? isEn
+            ? "Accept Waiver & Pay"
+            : "Xác nhận & Thanh toán"
+          : switching
+            ? isEn
+              ? "Switch Gateway & Pay"
+              : "Đổi cổng và thanh toán"
+            : isEn
+              ? "Continue to Payment"
+              : "Tiếp tục thanh toán";
 
   return { disabled, label };
 }
@@ -195,6 +220,21 @@ export async function executeContinuePayment(
   let waiversAccepted = false;
 
   try {
+    if (deps.checkWeatherBeforePayment) {
+      const weatherCheck = await deps.checkWeatherBeforePayment();
+      if (weatherCheck.blocked) {
+        return {
+          status: "error",
+          waiversAccepted: false,
+          message:
+            weatherCheck.message ||
+            (isEn
+              ? "Payment blocked due to unsafe marine weather."
+              : "Tạm khóa thanh toán do điều kiện thời tiết biển không an toàn."),
+        };
+      }
+    }
+
     if (pendingWaivers.length > 0 && waiverChecked) {
       await Promise.all(
         pendingWaivers.map((mw) =>

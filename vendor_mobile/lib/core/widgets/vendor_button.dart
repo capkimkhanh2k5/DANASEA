@@ -93,7 +93,7 @@ class VendorButton extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (icon != null) ...[
-                    Icon(icon, size: 18),
+                    Icon(icon, size: 22),
                     const SizedBox(width: 8),
                   ],
                   Flexible(

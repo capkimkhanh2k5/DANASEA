@@ -65,6 +65,7 @@ flutter:
 
   assets:
     - assets/danasea-logo.png
+    - assets/brands/
     - assets/ai_orb.webp
     - assets/ai_orb_idle.webp
     - assets/ai_orb_thinking.webp

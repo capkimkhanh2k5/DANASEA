@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -11,11 +12,13 @@ import '../../../../shared/widgets/app_pill_button.dart';
 import 'refund_tracking_screen.dart';
 
 class CancelBookingScreen extends StatefulWidget {
-  final SubOrderModel subOrder;
+  final MasterOrderModel order;
+  final OrderRepository? repository;
 
   const CancelBookingScreen({
     super.key,
-    required this.subOrder,
+    required this.order,
+    this.repository,
   });
 
   @override
@@ -23,7 +26,7 @@ class CancelBookingScreen extends StatefulWidget {
 }
 
 class _CancelBookingScreenState extends State<CancelBookingScreen> {
-  final OrderRepository _repository = OrderRepository();
+  late final _repository = widget.repository ?? OrderRepository();
   RefundReason _selectedReason = RefundReason.customerCancel;
   final TextEditingController _noteController = TextEditingController();
   OrderCancellationPreview? _preview;
@@ -51,14 +54,27 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
     super.dispose();
   }
 
+  bool _coversWholeOrder(Iterable<String> ids) {
+    final expected = widget.order.subOrders.map((sub) => sub.id).toSet();
+    return expected.isNotEmpty &&
+        !expected.contains('') &&
+        expected.length == widget.order.subOrders.length &&
+        ids.length == expected.length &&
+        ids.toSet().containsAll(expected);
+  }
+
   Future<void> _loadPreview() async {
     setState(() {
       _loadingPreview = true;
       _previewError = null;
     });
     try {
-      final preview = await _repository.cancellationPreview(widget.subOrder.id);
+      final preview = await _repository.cancellationPreview(widget.order.id);
       if (!mounted) return;
+      if (preview.orderId != widget.order.id ||
+          !_coversWholeOrder(preview.items.map((item) => item.subOrderId))) {
+        throw AuthFailure('Chưa xác nhận được số tiền hoàn cho toàn bộ đơn hàng.');
+      }
       setState(() => _preview = preview);
     } on AuthFailure catch (e) {
       if (mounted) setState(() => _previewError = e.message);
@@ -88,8 +104,19 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
     return '${buffer.toString().split('').reversed.join()} đ';
   }
 
+  bool get _hasNonRefundableItem =>
+      _preview?.items.any((item) => item.refundAmount <= 0) ?? false;
+
+  bool get _canSubmit =>
+      !_submitting &&
+      !_uncertain &&
+      !_loadingPreview &&
+      _previewError == null &&
+      !_hasNonRefundableItem &&
+      (_preview?.refundAmount ?? 0) > 0;
+
   Future<void> _submitCancelRequest() async {
-    if (_submitting || _uncertain) return;
+    if (!_canSubmit) return;
     setState(() {
       _submitting = true;
       _submitError = null;
@@ -99,26 +126,28 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
         : 'CUSTOMER_REQUEST';
     try {
       final refunds = await _repository.requestRefund(
-        widget.subOrder.id,
+        widget.order.id,
         idempotencyKey: _idempotencyKey,
         reason: reasonCode,
-        masterOrderId: widget.subOrder.masterOrderId,
-        subOrderServiceNames: {widget.subOrder.id: widget.subOrder.serviceName},
+        masterOrderId: widget.order.id,
+        subOrderServiceNames: {
+          for (final sub in widget.order.subOrders) sub.id: sub.serviceName,
+        },
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(
-            'Đã gửi yêu cầu hủy dịch vụ thành công! Hệ thống đang xử lý đối soát.',
-          ),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      if (!_coversWholeOrder(refunds.map((refund) => refund.subOrderId))) {
+        setState(() {
+          _uncertain = true;
+          _submitError = 'Chưa nhận đủ xác nhận hoàn tiền cho toàn bộ đơn. Vui lòng kiểm tra lịch sử hoàn tiền.';
+        });
+        return;
+      }
+      FeedbackDialog.success.show(context, 'Đã gửi yêu cầu hủy toàn bộ đơn hàng thành công! Hệ thống đang xử lý đối soát.');
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
           builder: (_) => RefundTrackingScreen(
-            orderId: widget.subOrder.masterOrderId,
+            orderId: widget.order.id,
             initialRefunds: refunds,
           ),
         ),
@@ -144,7 +173,6 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final sub = widget.subOrder;
     final preview = _preview;
 
     return Scaffold(
@@ -153,11 +181,11 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: _submitting ? null : () => Navigator.pop(context),
         ),
         title: LocalizedText(
-          'Yêu cầu hủy dịch vụ',
+          'Hủy toàn bộ đơn hàng',
           style: AppTypography.headlineSm(color: AppColors.onSurface),
         ),
         centerTitle: true,
@@ -167,83 +195,84 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // SELECTED SUB-ORDER CARD
             LocalizedText(
-              'Dịch vụ con yêu cầu hủy',
+              'Tất cả dịch vụ dưới đây sẽ bị hủy cùng nhau.',
               style: AppTypography.labelLg(color: AppColors.onSurface),
             ),
             const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(AppShapes.spaceSm),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainerLowest,
-                borderRadius: AppShapes.radiusDefault,
-                boxShadow: AppShapes.shadowLevel1,
-                border: Border.all(color: AppColors.borderSubtle),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.secondaryContainer,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: LocalizedText(
-                            sub.vendorName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.labelSm(
-                              color: AppColors.onSecondaryContainer,
-                              fontWeight: FontWeight.w700,
+            for (final sub in widget.order.subOrders)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(AppShapes.spaceSm),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceContainerLowest,
+                  borderRadius: AppShapes.radiusDefault,
+                  boxShadow: AppShapes.shadowLevel1,
+                  border: Border.all(color: AppColors.borderSubtle),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: AppColors.secondaryContainer,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: LocalizedText(
+                              sub.vendorName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.labelSm(
+                                color: AppColors.onSecondaryContainer,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      LocalizedText(
-                        '#${sub.id}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontFamily: 'monospace',
+                        const SizedBox(width: 6),
+                        LocalizedText(
+                          '#${sub.subOrderCode ?? sub.id}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  LocalizedText(
-                    sub.serviceName,
-                    style: AppTypography.headlineSm(color: AppColors.onSurface),
-                  ),
-                  const SizedBox(height: 4),
-                  LocalizedText(
-                    '${sub.slotTime} • ${sub.slotDate.day}/${sub.slotDate.month}/${sub.slotDate.year}',
-                    style: AppTypography.bodySm(color: AppColors.onSurfaceVariant),
-                  ),
-                  const Divider(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: LocalizedText(
-                          'Số lượng vé: ${sub.quantity} vé',
-                          style: AppTypography.labelMd(color: AppColors.onSurface),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    LocalizedText(
+                      sub.serviceName,
+                      style: AppTypography.headlineSm(color: AppColors.onSurface),
+                    ),
+                    const SizedBox(height: 4),
+                    LocalizedText(
+                      sub.departureLabel,
+                      style: AppTypography.bodySm(color: AppColors.onSurfaceVariant),
+                    ),
+                    const Divider(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: LocalizedText(
+                            'Số lượng vé: ${sub.quantity} vé',
+                            style: AppTypography.labelMd(color: AppColors.onSurface),
+                          ),
                         ),
-                      ),
-                      LocalizedText(
-                        _formatPrice(sub.finalAmount),
-                        style: AppTypography.headlineSm(color: AppColors.primary),
-                      ),
-                    ],
-                  ),
-                ],
+                        LocalizedText(
+                          _formatPrice(sub.finalAmount),
+                          style: AppTypography.headlineSm(color: AppColors.primary),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
             const SizedBox(height: 20),
 
             // REASON SELECTION
@@ -429,8 +458,8 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.sensors,
-                      size: 22, color: AppColors.onSecondaryFixedVariant),
+                  const Icon(Icons.sensors_rounded,
+                      size: 22, color: AppColors.secondary),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -469,8 +498,8 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.info_outline,
-                      size: 18, color: AppColors.secondary),
+                  const Icon(Icons.info_rounded,
+                      size: 22, color: AppColors.tertiary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: _loadingPreview
@@ -507,6 +536,11 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
                                         ),
                                       ),
                                       const SizedBox(height: 4),
+                                      if (preview.refundAmount <= 0 || _hasNonRefundableItem)
+                                        Text(
+                                          'Không thể gửi yêu cầu vì có dịch vụ không được hoàn tiền. Đơn hàng phải được hủy toàn bộ.',
+                                          style: AppTypography.bodySm(color: AppColors.error),
+                                        ),
                                       Text(
                                         preview.policyApplied,
                                         style: AppTypography.bodySm(
@@ -544,7 +578,7 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
                     context,
                     MaterialPageRoute(
                       builder: (_) => RefundTrackingScreen(
-                        orderId: sub.masterOrderId,
+                        orderId: widget.order.id,
                       ),
                     ),
                   );
@@ -558,12 +592,10 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
             AppPillButton(
               label: _submitting
                   ? 'Đang gửi yêu cầu...'
-                  : 'Xác nhận gửi yêu cầu hủy',
+                  : 'Xác nhận hủy toàn bộ đơn',
               variant: AppButtonVariant.primary,
               width: double.infinity,
-              onPressed:
-                  _submitting || _uncertain || _loadingPreview || _preview == null
-                        ? null : _submitCancelRequest,
+              onPressed: _canSubmit ? _submitCancelRequest : null,
             ),
           ],
         ),

@@ -1,5 +1,5 @@
+import 'package:vendor_mobile/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
-import '../theme/app_colors.dart';
 
 /// Clean, professional vendor/partner avatar widget.
 /// Standardized for merchant applications with crisp brand styling.
@@ -22,7 +22,6 @@ class SymbolicVendorAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = radius * 2;
-    final isCompact = radius <= 18;
 
     Widget avatarContent;
 
@@ -33,11 +32,11 @@ class SymbolicVendorAvatar extends StatelessWidget {
           width: size,
           height: size,
           fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => _buildFallback(size, isCompact),
+          errorBuilder: (context, error, stackTrace) => _buildFallback(size),
         ),
       );
     } else {
-      avatarContent = _buildFallback(size, isCompact);
+      avatarContent = _buildFallback(size);
     }
 
     if (!showVerifiedBadge) {
@@ -78,7 +77,7 @@ class SymbolicVendorAvatar extends StatelessWidget {
     );
   }
 
-  Widget _buildFallback(double size, bool isCompact) {
+  Widget _buildFallback(double size) {
     if (initials != null && initials!.trim().isNotEmpty) {
       return Container(
         width: size,
@@ -99,22 +98,14 @@ class SymbolicVendorAvatar extends StatelessWidget {
       );
     }
 
-    return Container(
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: const Color(0xFFE6F4F6),
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: AppColors.secondary.withValues(alpha: 0.25),
-          width: isCompact ? 1.0 : 1.5,
-        ),
-      ),
       child: Center(
         child: Icon(
           Icons.storefront_rounded,
           color: AppColors.secondary,
-          size: size * 0.54,
+          size: 24,
         ),
       ),
     );

@@ -9,10 +9,21 @@ import 'symbolic_vendor_avatar.dart';
 class PartnerAccountAppBarButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
-  const PartnerAccountAppBarButton({super.key, this.onPressed});
+  final bool compact;
+
+  const PartnerAccountAppBarButton({super.key, this.onPressed, this.compact = false});
 
   @override
   Widget build(BuildContext context) {
+    if (compact) {
+      return IconButton(
+        tooltip: 'Tài khoản',
+        onPressed: onPressed ?? () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const PartnerAccountScreen()),
+        ),
+        icon: const SymbolicVendorAvatar(radius: 12, animate: true),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(right: 14, left: 4),
       child: InkWell(

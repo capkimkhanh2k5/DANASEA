@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -112,25 +113,13 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       orders = page.content;
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
       if (mounted) setState(() => _isCreatingConversation = false);
       return;
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể tải danh sách đơn hàng để bắt đầu trò chuyện.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể tải danh sách đơn hàng để bắt đầu trò chuyện.');
       }
       if (mounted) setState(() => _isCreatingConversation = false);
       return;
@@ -151,13 +140,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
     }
 
     if (subEntries.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText(
-            'Bạn cần có ít nhất 1 đơn hàng để bắt đầu nhắn tin với đối tác.',
-          ),
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Bạn cần có ít nhất 1 đơn hàng để bắt đầu nhắn tin với đối tác.');
       return;
     }
 
@@ -187,7 +170,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                       onPressed: () => Navigator.pop(sheetContext),
                     ),
                   ],
@@ -207,12 +190,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       );
                       return ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: const CircleAvatar(
-                          backgroundColor: AppColors.secondaryContainer,
+                        leading: const SizedBox.square(
+                          dimension: 40,
                           child: Icon(
-                            Icons.sailing,
+                            Icons.sailing_rounded,
                             color: AppColors.secondary,
-                            size: 18,
+                            size: 22,
                           ),
                         ),
                         title: Text(
@@ -230,9 +213,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                           ),
                         ),
                         trailing: const Icon(
-                          Icons.chat_bubble_outline,
+                          Icons.chat_bubble_rounded,
                           color: AppColors.secondary,
-                          size: 18,
+                          size: 22,
                         ),
                         onTap: () => Navigator.pop(sheetContext, entry),
                       );
@@ -266,23 +249,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       if (mounted) _loadConversations();
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Không thể khởi tạo cuộc trò chuyện với đối tác.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể khởi tạo cuộc trò chuyện với đối tác.');
       }
     } finally {
       if (mounted) setState(() => _isCreatingConversation = false);
@@ -316,7 +287,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.pop(context),
         ),
         title: LocalizedText(
@@ -335,14 +306,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                     : const Icon(
-                      Icons.add_comment_outlined,
+                      Icons.add_comment_rounded,
                       color: AppColors.secondary,
                     ),
             onPressed:
                 _isCreatingConversation ? null : _openCreateConversationSheet,
           ),
           IconButton(
-            icon: const Icon(Icons.refresh, color: AppColors.onSurface),
+            icon: const Icon(Icons.refresh_rounded, color: AppColors.tertiary),
             onPressed: _isLoading ? null : _loadConversations,
           ),
         ],
@@ -372,7 +343,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Icon(Icons.waves, size: 16, color: AppColors.secondary),
+                  const Icon(Icons.waves_rounded, size: 22, color: AppColors.secondary),
                   const SizedBox(width: 6),
                   Expanded(
                     child: LocalizedText(
@@ -416,8 +387,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                   hintText: tr(context, 'Tìm đối tác hoặc mã đơn...'),
                   hintStyle: AppTypography.bodySm(color: AppColors.outline),
                   prefixIcon: const Icon(
-                    Icons.search,
-                    size: 20,
+                    Icons.search_rounded,
+                    size: 22,
                     color: AppColors.secondary,
                   ),
                   border: InputBorder.none,
@@ -482,8 +453,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             const Icon(
-                              Icons.error_outline,
-                              size: 48,
+                              Icons.error_rounded,
+                              size: 24,
                               color: AppColors.error,
                             ),
                             const SizedBox(height: 12),
@@ -497,7 +468,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                             const SizedBox(height: 16),
                             ElevatedButton.icon(
                               onPressed: _loadConversations,
-                              icon: const Icon(Icons.refresh, size: 18),
+                              icon: const Icon(Icons.refresh_rounded, size: 22),
                               label: const LocalizedText('Thử lại'),
                             ),
                           ],
@@ -512,9 +483,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             const Icon(
-                              Icons.chat_bubble_outline,
-                              size: 48,
-                              color: AppColors.outline,
+                              Icons.chat_bubble_rounded,
+                              size: 24,
+                              color: AppColors.secondary,
                             ),
                             const SizedBox(height: 12),
                             LocalizedText(
@@ -530,8 +501,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                                       ? null
                                       : _openCreateConversationSheet,
                               icon: const Icon(
-                                Icons.add_comment_outlined,
-                                size: 18,
+                                Icons.add_comment_rounded,
+                                size: 22,
                               ),
                               label: const LocalizedText(
                                 'Bắt đầu nhắn tin từ đơn hàng',

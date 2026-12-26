@@ -1176,7 +1176,7 @@ enum SettlementStatus {
       case SettlementStatus.pending:
         return 'Chờ đối soát';
       case SettlementStatus.finalized:
-        return 'Đã chốt (Sẵn sàng rút)';
+        return 'Đã chốt đối soát';
       case SettlementStatus.paid:
         return 'Đã thanh toán';
     }
@@ -1205,12 +1205,15 @@ class SettlementModel {
   final double netPayableAmount; // gross - commission
   final SettlementStatus status;
   final DateTime generatedAt;
-  final int orderCount;
+  final int? orderCount;
+  final List<({String id, double? net})>? includedOrders;
   final bool safetyRebateQualified;
   final double safetyRebateAmount;
   final String? safetyRebateNote;
   final double platformFlashSaleSubsidy;
   final double vendorVoucherDiscount;
+
+  bool get paid => status == SettlementStatus.paid;
 
   const SettlementModel({
     required this.id,
@@ -1223,7 +1226,8 @@ class SettlementModel {
     required this.netPayableAmount,
     required this.status,
     required this.generatedAt,
-    this.orderCount = 0,
+    this.orderCount,
+    this.includedOrders,
     this.safetyRebateQualified = false,
     this.safetyRebateAmount = 0.0,
     this.safetyRebateNote,

@@ -1,9 +1,9 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
 
@@ -101,7 +101,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, size: 20, color: AppColors.tertiary),
+                    icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ],
@@ -125,21 +125,13 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
                         child: Row(
                           children: [
-                            Container(
+                            SizedBox(
                               width: 36,
                               height: 36,
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? AppColors.secondaryContainer
-                                    : AppColors.surfaceContainerLow,
-                                shape: BoxShape.circle,
-                              ),
                               child: Icon(
-                                Icons.account_balance,
-                                size: 18,
-                                color: isSelected
-                                    ? AppColors.secondary
-                                    : AppColors.tertiary,
+                                Icons.account_balance_rounded,
+                                size: 22,
+                                color: AppColors.secondary,
                               ),
                             ),
                             const SizedBox(width: 14),
@@ -177,11 +169,11 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
     final bankHolder = _bankHolderController.text.trim();
 
     if (_selectedBank.isEmpty) {
-      ToastNotification.showError(context, 'Vui lòng chọn ngân hàng.');
+      FeedbackDialog.warning.show(context, 'Vui lòng chọn ngân hàng.');
       return;
     }
     if (bankAccount.isEmpty || bankHolder.isEmpty) {
-      ToastNotification.show(context, message: 'Vui lòng nhập đầy đủ thông tin tài khoản ngân hàng.', type: ToastType.error);
+      FeedbackDialog.warning.show(context, 'Vui lòng nhập đầy đủ thông tin tài khoản ngân hàng.');
       return;
     }
 
@@ -199,15 +191,11 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
         _showSuccessAlert = true;
       });
 
-      ToastNotification.show(
-        context,
-        message: 'Cập nhật tài khoản ngân hàng thành công!',
-        type: ToastType.success,
-      );
+      FeedbackDialog.success.show(context, 'Cập nhật tài khoản ngân hàng thành công!');
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSaving = false);
-      ToastNotification.show(context, message: 'Lỗi cập nhật: $e', type: ToastType.error);
+      FeedbackDialog.error.show(context, 'Lỗi cập nhật: $e');
     }
   }
 
@@ -233,7 +221,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
             backgroundColor: AppColors.surface,
             elevation: 0,
             leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
+              icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
               onPressed: () {
                 FocusScope.of(context).unfocus();
                 Navigator.maybePop(context);
@@ -258,7 +246,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.check_circle_rounded, color: Color(0xFF2E7D32), size: 20),
+                    const Icon(Icons.check_circle_rounded, color: AppColors.secondary, size: 22),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -281,7 +269,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.close, size: 18, color: Color(0xFF2E7D32)),
+                      icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                       onPressed: () => setState(() => _showSuccessAlert = false),
                     ),
                   ],
@@ -308,14 +296,10 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                       Expanded(
                         child: Row(
                           children: [
-                            Container(
+                            const SizedBox(
                               width: 32,
                               height: 32,
-                              decoration: const BoxDecoration(
-                                color: AppColors.primaryFixed,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.account_balance, color: AppColors.primary, size: 18),
+                              child: Icon(Icons.account_balance_rounded, color: AppColors.secondary, size: 22),
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -425,7 +409,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                               ),
                             ),
                             const SizedBox(width: 10),
-                            const Icon(Icons.contactless, color: Colors.white70, size: 20),
+                            const Icon(Icons.contactless_rounded, color: Colors.white70, size: 22),
                           ],
                         ),
                         const SizedBox(height: 14),
@@ -480,7 +464,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                                 ],
                               ),
                             ),
-                            const Icon(Icons.verified_user_rounded, color: Color(0xFF34D399), size: 18),
+                            const Icon(Icons.verified_user_rounded, color: Colors.white, size: 22),
                           ],
                         ),
                       ],
@@ -502,7 +486,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.account_balance, size: 20, color: AppColors.secondary),
+                          const Icon(Icons.account_balance_rounded, size: 22, color: AppColors.secondary),
                           const SizedBox(width: 12),
                           Expanded(
                             child: LocalizedText(
@@ -513,7 +497,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                               ),
                             ),
                           ),
-                          const Icon(Icons.keyboard_arrow_down, color: AppColors.tertiary),
+                          const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.tertiary),
                         ],
                       ),
                     ),
@@ -528,7 +512,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                     keyboardType: TextInputType.number,
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.pin, color: AppColors.tertiary),
+                      prefixIcon: const Icon(Icons.tag_rounded, color: AppColors.tertiary),
                       filled: true,
                       fillColor: AppColors.surfaceContainerLow,
                       border: OutlineInputBorder(
@@ -548,7 +532,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                     textCapitalization: TextCapitalization.characters,
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.person, color: AppColors.tertiary),
+                      prefixIcon: const Icon(Icons.person_rounded, color: AppColors.tertiary),
                       filled: true,
                       fillColor: AppColors.surfaceContainerLow,
                       border: OutlineInputBorder(
@@ -570,7 +554,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.info_outline, size: 16, color: AppColors.secondary),
+                        const Icon(Icons.info_rounded, size: 22, color: AppColors.tertiary),
                         const SizedBox(width: 8),
                         Expanded(
                           child: LocalizedText(
@@ -608,7 +592,7 @@ class _EditProfileBankScreenState extends State<EditProfileBankScreen> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.save_outlined, size: 20),
+                          const Icon(Icons.save_rounded, size: 22),
                           const SizedBox(width: 8),
                           Flexible(
                             child: LocalizedText(

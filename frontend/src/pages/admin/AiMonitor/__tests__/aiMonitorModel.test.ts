@@ -40,10 +40,16 @@ test('aiMonitorModel formats latency, tokens, numbers, and route labels cleanly'
   assert.equal(formatAxisTokens(650), '650');
   assert.equal(formatAxisTokens(56040), '56k');
   assert.equal(formatAxisTokens(1500000), '1.5M');
-  assert.equal(getRouteLabel('llm_tools'), 'Công cụ');
-  assert.equal(getRouteLabel('llm_text'), 'Hội thoại LLM');
+  assert.equal(getRouteLabel('llm_tools'), 'Gọi công cụ tra cứu AI');
+  assert.equal(getRouteLabel('llm_text'), 'Hội thoại tạo văn bản AI');
+  assert.equal(getRouteLabel('llm'), 'Xử lý hội thoại AI (LLM)');
+  assert.equal(getRouteLabel('fast_path'), 'Phản hồi nhanh (luồng chuẩn)');
+  assert.equal(getRouteLabel('fallback'), 'Phản hồi dự phòng (Fallback)');
+  assert.equal(getRouteLabel('idempotent_replay'), 'Trả kết quả đã lưu (Idempotent)');
+  assert.equal(getRouteLabel('relevance'), 'Kiểm tra độ liên quan câu hỏi');
+  assert.equal(getRouteLabel('review'), 'Phân tích đánh giá khách hàng');
   assert.equal(getRouteLabel('copilot:admin'), 'Copilot Quản trị');
-  assert.equal(getRouteLabel('assistant_chat'), 'Chat khách hàng (LLM)');
+  assert.equal(getRouteLabel('assistant_chat'), 'Chat trợ lý khách hàng');
   assert.equal(getRouteLabel('custom_route'), 'custom_route');
 });
 

@@ -88,7 +88,7 @@ class AppBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (leadingIcon != null) ...[
-            Icon(leadingIcon, size: 13, color: textColor),
+            Icon(leadingIcon, size: 22, color: textColor),
             const SizedBox(width: 4),
           ],
           LocalizedText(

@@ -179,6 +179,14 @@ export function CashflowAllocationCard({
                 GMV <strong className="text-slate-700">{model.gmv.toLocaleString('vi-VN')} đ</strong>
                 {' − '}Giảm <strong className="text-slate-700">{model.discount.toLocaleString('vi-VN')} đ</strong>
                 {' = '}Thực thu <strong className="text-slate-700">{model.collectedCash.toLocaleString('vi-VN')} đ</strong>
+                {model.platformSubsidy > 0 && (
+                  <>
+                    {' + '}Sàn trợ giá{' '}
+                    <strong className="text-teal-700">
+                      {model.platformSubsidy.toLocaleString('vi-VN')} đ
+                    </strong>
+                  </>
+                )}
                 {' − '}Hoàn <strong className="text-rose-600">{model.refunds.toLocaleString('vi-VN')} đ</strong>
                 {' − '}Hoa hồng <strong className="text-amber-700">{model.commission.toLocaleString('vi-VN')} đ</strong>
                 {' = '}Thực nhận <strong className={model.netPayout < 0 ? 'text-rose-700' : 'text-emerald-700'}>{formatSignedVnd(model.netPayout)}</strong>

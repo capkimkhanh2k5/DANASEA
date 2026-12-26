@@ -72,6 +72,9 @@ abstract class IVendorServiceRepository {
     required String fileName,
     String? filePath,
   });
+  Future<void> withdrawSafetyDocument(ServiceSafetyDocumentModel doc);
+  Future<void> deleteSafetyDocument(ServiceSafetyDocumentModel doc);
+  Future<void> replaceSafetyDocument(ServiceSafetyDocumentModel doc, String filePath);
   Future<List<VendorServiceOptionModel>> getServiceOptions(String serviceId);
   Future<VendorServiceOptionModel> createServiceOption({
     required String serviceId,

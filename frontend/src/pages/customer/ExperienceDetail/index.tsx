@@ -605,6 +605,15 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const totalPrice = qty * unitPrice;
   const isPerPackage = selectedOption?.pricingUnit === 'PER_PACKAGE';
   const maxPaxPerPackage = isPerPackage ? Math.max(1, selectedOption?.maxPaxPerPackage || 1) : 1;
+  const activeSlotCapacity = useMemo(() => {
+    if (activeSlot && activeSlot.capacity > 0) return activeSlot.capacity;
+    if (service?.capacity && service.capacity > 0) return service.capacity;
+    const maxFromSlots = Math.max(
+      0,
+      ...(service?.slots ?? []).map((s) => Number(s.capacity) || 0)
+    );
+    return maxFromSlots > 0 ? maxFromSlots : null;
+  }, [activeSlot, service?.capacity, service?.slots]);
   const maxPackageGuests = Math.max(1, qty * maxPaxPerPackage);
   const effectiveParticipants = isPerPackage
     ? Math.min(maxPackageGuests, Math.max(1, participantsCount))
@@ -1208,10 +1217,14 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         {language === 'en' ? 'Capacity:' : 'Sức chứa:'}
                       </span>
                       <span className="font-semibold text-slate-900">
-                        {service.capacity
-                          ? language === 'en'
-                            ? `Up to ${service.capacity} guests / session`
-                            : `Tối đa ${service.capacity} người / ca`
+                        {activeSlotCapacity !== null
+                          ? isPerPackage
+                            ? language === 'en'
+                              ? `Up to ${activeSlotCapacity} packages / session (${maxPaxPerPackage} ${maxPaxPerPackage === 1 ? 'guest' : 'guests'}/package)`
+                              : `Tối đa ${activeSlotCapacity} gói / ca (${maxPaxPerPackage} người/gói)`
+                            : language === 'en'
+                              ? `Up to ${activeSlotCapacity} guests / session`
+                              : `Tối đa ${activeSlotCapacity} người / ca`
                           : (language === 'en' ? 'Not specified' : 'Chưa cập nhật')}
                       </span>
                     </div>

@@ -315,7 +315,7 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
       padding: const EdgeInsets.all(AppShapes.gutterMobile),
       children: [
         const SizedBox(height: 80),
-        const Icon(Icons.error_outline, size: 48, color: AppColors.error),
+        const Icon(Icons.error_rounded, size: 24, color: AppColors.error),
         const SizedBox(height: 12),
         Center(
           child: LocalizedText(
@@ -386,8 +386,8 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                   child: Row(
                     children: [
                       const Icon(
-                        Icons.verified,
-                        size: 16,
+                        Icons.verified_rounded,
+                        size: 22,
                         color: AppColors.secondary,
                       ),
                       const SizedBox(width: 5),
@@ -404,9 +404,9 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                       ),
                       const SizedBox(width: 3),
                       const Icon(
-                        Icons.chevron_right,
-                        size: 16,
-                        color: AppColors.outline,
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: AppColors.tertiary,
                       ),
                     ],
                   ),
@@ -465,8 +465,8 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                               errorBuilder: (_, _, _) => Container(
                                 color: AppColors.surfaceContainerHigh,
                                 child: const Icon(
-                                  Icons.waves,
-                                  size: 20,
+                                  Icons.waves_rounded,
+                                  size: 22,
                                   color: AppColors.secondary,
                                 ),
                               ),
@@ -474,8 +474,8 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                           : Container(
                               color: AppColors.surfaceContainerHigh,
                               child: const Icon(
-                                Icons.waves,
-                                size: 20,
+                                Icons.waves_rounded,
+                                size: 22,
                                 color: AppColors.secondary,
                               ),
                             ),
@@ -496,8 +496,8 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         LocalizedText(
-                          '${sub.quantity} khách • ${sub.slotTime}',
-                          maxLines: 1,
+                          '${sub.quantity} khách • ${sub.departureLabel}',
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: AppTypography.bodySm(
                             color: AppColors.onSurfaceVariant,
@@ -509,12 +509,12 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                           children: [
                             Icon(
                               isConfirmed
-                                  ? Icons.check_circle
-                                  : Icons.hourglass_top,
-                              size: 12,
+                                  ? Icons.check_circle_rounded
+                                  : Icons.hourglass_top_rounded,
+                              size: 22,
                               color: isConfirmed
                                   ? AppColors.secondary
-                                  : AppColors.outline,
+                                  : AppColors.tertiary,
                             ),
                             const SizedBox(width: 4),
                             Flexible(
@@ -545,8 +545,8 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                   ),
                   if (isConfirmed)
                     IconButton(
-                      icon: const Icon(Icons.qr_code_2,
-                          color: AppColors.primary, size: 28),
+                      icon: const Icon(Icons.qr_code_2_rounded,
+                          color: AppColors.secondary, size: 24),
                       tooltip: tr(context, 'Xem vé QR'),
                       onPressed: () {
                         Navigator.push(
@@ -643,8 +643,8 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                       );
                       if (mounted) _loadOrders();
                     },
-                    icon: const Icon(Icons.payment,
-                        size: 16, color: Colors.white),
+                    icon: const Icon(Icons.payment_rounded,
+                        size: 22, color: Colors.white),
                     label: LocalizedText(
                       'Thanh toán ngay',
                       style: AppTypography.labelSm(color: Colors.white),
@@ -672,8 +672,8 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                         ),
                       );
                     },
-                    icon: const Icon(Icons.qr_code_2,
-                        size: 16, color: Colors.white),
+                    icon: const Icon(Icons.qr_code_2_rounded,
+                        size: 22, color: Colors.white),
                     label: LocalizedText(
                       'Vé QR & Kích hoạt',
                       style: AppTypography.labelSm(color: Colors.white),
@@ -700,8 +700,8 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
                         ),
                       );
                     },
-                    icon: const Icon(Icons.replay,
-                        size: 16, color: Colors.white),
+                    icon: const Icon(Icons.replay_rounded,
+                        size: 22, color: Colors.white),
                     label: LocalizedText(
                       'Đặt lại',
                       style: AppTypography.labelSm(color: Colors.white),
@@ -722,15 +722,11 @@ class MyOrdersScreenState extends State<MyOrdersScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
+            SizedBox(
               width: 72,
               height: 72,
-              decoration: const BoxDecoration(
-                color: AppColors.surfaceContainerHigh,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.receipt_long_outlined,
-                  size: 36, color: AppColors.outline),
+              child: const Icon(Icons.receipt_long_rounded,
+                  size: 24, color: AppColors.secondary),
             ),
             const SizedBox(height: 14),
             LocalizedText(

@@ -1,6 +1,10 @@
 import { Link } from 'react-router-dom';
 import { PhoneCall, Mail } from 'lucide-react';
 import { useLanguageStore } from '../../store/useLanguageStore';
+import { PaymentProviderLogo } from '../common/PaymentProviderLogo';
+import type { PaymentProviderType } from '../../types/order';
+
+const FOOTER_PAYMENT_PROVIDERS: PaymentProviderType[] = ['VNPAY', 'PAYOS', 'ZALOPAY', 'PAYPAL'];
 
 export function Footer() {
   const { language } = useLanguageStore();
@@ -44,35 +48,9 @@ export function Footer() {
                 {isEn ? 'Supported payment gateways' : 'Cổng thanh toán hỗ trợ'}
               </p>
               <div className="flex flex-wrap gap-2 max-w-sm">
-                {/* VNPay */}
-                <div className="h-8 min-w-[68px] bg-white rounded-md px-2.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="VNPay">
-                  <span className="font-black text-xs tracking-tighter">
-                    <span className="text-[#005baa]">VN</span>
-                    <span className="text-[#e11b22]">PAY</span>
-                  </span>
-                </div>
-
-                {/* PayOS */}
-                <div className="h-8 min-w-[68px] bg-white rounded-md px-2.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="PayOS">
-                  <span className="font-extrabold text-xs text-slate-900 tracking-tight">
-                    pay<span className="text-sky-700">OS</span>
-                  </span>
-                </div>
-
-                {/* ZaloPay */}
-                <div className="h-8 min-w-[68px] bg-white rounded-md px-2.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="ZaloPay">
-                  <span className="font-black text-xs text-[#0062b8] tracking-tight">
-                    Zalo<span className="text-[#008236]">Pay</span>
-                  </span>
-                </div>
-
-                {/* PayPal */}
-                <div className="h-8 min-w-[68px] bg-white rounded-md px-2.5 py-1 flex items-center justify-center shadow-xs border border-white/10" aria-label="PayPal">
-                  <span className="font-black text-xs italic tracking-tight">
-                    <span className="text-[#003087]">Pay</span>
-                    <span className="text-[#0079c1]">Pal</span>
-                  </span>
-                </div>
+                {FOOTER_PAYMENT_PROVIDERS.map((provider) => (
+                  <PaymentProviderLogo key={provider} provider={provider} size="sm" className="border-white/20" />
+                ))}
               </div>
             </div>
 

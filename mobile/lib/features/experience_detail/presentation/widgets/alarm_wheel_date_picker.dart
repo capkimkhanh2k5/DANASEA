@@ -300,14 +300,10 @@ class _AlarmWheelDatePickerState extends State<AlarmWheelDatePicker> {
                       ],
                     ),
                   ),
-                  Container(
+                  Padding(
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
                     child: const Icon(
-                      Icons.alarm,
+                      Icons.alarm_rounded,
                       size: 22,
                       color: AppColors.secondary,
                     ),
@@ -633,14 +629,10 @@ class _AlarmWheelTimePickerState extends State<AlarmWheelTimePicker> {
                       ],
                     ),
                   ),
-                  Container(
+                  Padding(
                     padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary.withValues(alpha: 0.12),
-                      shape: BoxShape.circle,
-                    ),
                     child: const Icon(
-                      Icons.alarm,
+                      Icons.alarm_rounded,
                       size: 24,
                       color: AppColors.secondary,
                     ),
@@ -962,7 +954,7 @@ class _InlineAlarmWheelDatePickerState extends State<InlineAlarmWheelDatePicker>
             children: [
               Row(
                 children: [
-                  const Icon(Icons.alarm, size: 16, color: AppColors.secondary),
+                  const Icon(Icons.alarm_rounded, size: 22, color: AppColors.secondary),
                   const SizedBox(width: 6),
                   Text(
                     '${_formatWeekday(currentDt)}, ${currentDt.day.toString().padLeft(2, '0')}/${currentDt.month.toString().padLeft(2, '0')}/${currentDt.year}',

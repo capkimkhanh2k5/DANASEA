@@ -117,7 +117,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         scrolledUnderElevation: 0,
-        titleSpacing: 16,
+        titleSpacing: 10,
         title: const LocalizedText(
           'Quản lý dịch vụ',
           style: TextStyle(
@@ -127,7 +127,15 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
           ),
         ),
         actions: [
-          Padding(
+          if (MediaQuery.sizeOf(context).width < 420)
+            IconButton(
+              tooltip: 'Thiết bị và phương tiện',
+              icon: const Icon(Icons.handyman_rounded, color: AppColors.secondary),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const VendorEquipmentScreen()),
+              ),
+            )
+          else Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Tooltip(
               message: 'Quản lý thiết bị & Phương tiện (Cano / Kayak / Áo phao)',
@@ -150,7 +158,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.handyman_outlined, size: 15, color: AppColors.secondary),
+                      Icon(Icons.handyman_rounded, size: 22, color: AppColors.secondary),
                       SizedBox(width: 5),
                       LocalizedText(
                         'Thiết bị',
@@ -167,7 +175,10 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
             ),
           ),
           const SizedBox(width: 4),
-          PartnerAccountAppBarButton(onPressed: widget.onOpenProfile),
+          PartnerAccountAppBarButton(
+            compact: MediaQuery.sizeOf(context).width < 500,
+            onPressed: widget.onOpenProfile,
+          ),
         ],
       ),
       body: SafeArea(
@@ -192,10 +203,10 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                           fillColor: Colors.white,
                           hintText: tr(context, 'Tìm kiếm dịch vụ, bãi biển...'),
                           hintStyle: const TextStyle(fontSize: 12.5, color: AppColors.outline),
-                          prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.tertiary),
+                          prefixIcon: const Icon(Icons.search_rounded, size: 22, color: AppColors.secondary),
                           suffixIcon: _searchQuery.isNotEmpty
                               ? IconButton(
-                                  icon: const Icon(Icons.cancel, size: 18, color: AppColors.tertiary),
+                                  icon: const Icon(Icons.cancel_rounded, size: 22, color: AppColors.error),
                                   splashRadius: 16,
                                   onPressed: () {
                                     _searchController.clear();
@@ -227,7 +238,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                         MaterialPageRoute(builder: (_) => const ServiceCreateEditScreen()),
                       );
                     },
-                    icon: const Icon(Icons.add, size: 16),
+                    icon: const Icon(Icons.add_rounded, size: 22),
                     label: const LocalizedText('Thêm', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.secondary,
@@ -270,7 +281,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.kayaking_outlined, size: 48, color: AppColors.tertiary),
+                          const Icon(Icons.kayaking_rounded, size: 24, color: AppColors.secondary),
                           const SizedBox(height: 8),
                           const LocalizedText('Không tìm thấy dịch vụ nào', style: TextStyle(color: AppColors.tertiary, fontSize: 14)),
 
@@ -425,7 +436,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.star_rounded, size: 14, color: Colors.amber),
+                                const Icon(Icons.star_rounded, size: 22, color: AppColors.iconRating),
                                 const SizedBox(width: 3),
                                 Text(
                                   service.avgRating.toStringAsFixed(1),
@@ -466,7 +477,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.sell_outlined, size: 12, color: Colors.white),
+                                const Icon(Icons.sell_rounded, size: 22, color: Colors.white),
                                 const SizedBox(width: 4),
                                 Text(
                                   '${_optionCounts[service.serviceId] ?? 1} gói lựa chọn',
@@ -489,7 +500,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.photo_library_outlined, size: 12, color: Colors.white),
+                                const Icon(Icons.photo_library_rounded, size: 22, color: Colors.white),
                                 const SizedBox(width: 4),
                                 Text(
                                   '${service.imageUrls.length} ảnh',
@@ -547,11 +558,16 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                       runSpacing: 6,
                       children: [
                         if (service.durationMinutes > 0)
-                          _buildSpecBadge(Icons.access_time_rounded, '${service.durationMinutes} phút'),
-                        _buildSpecBadge(Icons.people_alt_outlined, 'Tối đa ${service.maxCapacity} khách'),
-                        _buildSpecBadge(Icons.sell_outlined, '${_optionCounts[service.serviceId] ?? 1} gói bán'),
+                          _buildSpecBadge(Icons.schedule_rounded, '${service.durationMinutes} phút'),
+                        _buildSpecBadge(
+                          Icons.people_alt_rounded,
+                          service.maxCapacity > 0
+                              ? 'Tối đa ${service.maxCapacity} khách'
+                              : 'Theo từng ca',
+                        ),
+                        _buildSpecBadge(Icons.sell_rounded, '${_optionCounts[service.serviceId] ?? 1} gói bán'),
                         if (service.meetingPointName.isNotEmpty)
-                          _buildSpecBadge(Icons.place_outlined, service.meetingPointName),
+                          _buildSpecBadge(Icons.place_rounded, service.meetingPointName),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -605,7 +621,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                                   ),
                                 );
                               },
-                              icon: const Icon(Icons.calendar_month_outlined, size: 14),
+                              icon: const Icon(Icons.calendar_month_rounded, size: 22),
                               label: const Text('Lịch ca', style: TextStyle(fontSize: 12)),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AppColors.secondary,
@@ -624,7 +640,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                                   ),
                                 );
                               },
-                              icon: const Icon(Icons.edit_outlined, size: 14),
+                              icon: const Icon(Icons.edit_rounded, size: 22),
                               label: const Text('Sửa', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.secondary,
@@ -649,20 +665,11 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
   }
 
   Widget _buildFallbackCover(ServiceModel service) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppColors.secondary, AppColors.tertiary],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      child: Center(
-        child: Icon(
-          service.category == 'WATER_SPORTS' ? Icons.surfing : Icons.scuba_diving,
-          color: Colors.white.withOpacity(0.25),
-          size: 56,
-        ),
+    return Center(
+      child: Icon(
+        service.category == 'WATER_SPORTS' ? Icons.surfing_rounded : Icons.scuba_diving_rounded,
+        color: AppColors.secondary,
+        size: 24,
       ),
     );
   }
@@ -678,7 +685,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: AppColors.secondary),
+          Icon(icon, size: 22, color: AppColors.secondary),
           const SizedBox(width: 4),
           Flexible(
             child: LocalizedText(

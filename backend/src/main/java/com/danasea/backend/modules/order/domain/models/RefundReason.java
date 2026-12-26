@@ -8,5 +8,6 @@ public enum RefundReason {
     SYSTEM_FAULT,
     ADMIN_OVERRIDE,
     DISPUTE,
-    COMPENSATION
+    COMPENSATION,
+    PAYMENT_TIMEOUT
 }

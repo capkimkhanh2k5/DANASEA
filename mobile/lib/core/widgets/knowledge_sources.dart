@@ -1,3 +1,4 @@
+import 'package:mobile/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 
 import '../auth/auth_session.dart';
@@ -123,7 +124,8 @@ class _KnowledgeSourcesState extends State<KnowledgeSources> {
                     _expanded
                         ? Icons.keyboard_arrow_up_rounded
                         : Icons.keyboard_arrow_down_rounded,
-                    size: 16,
+                    color: AppColors.tertiary,
+                    size: 22,
                   ),
                 ],
               ),

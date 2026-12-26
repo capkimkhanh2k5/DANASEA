@@ -37,17 +37,13 @@ class AiAssistantSection extends StatelessWidget {
           // Tag
           Row(
             children: [
-              Container(
+              SizedBox(
                 width: 32,
                 height: 32,
-                decoration: const BoxDecoration(
-                  color: AppColors.secondary,
-                  shape: BoxShape.circle,
-                ),
                 child: const Icon(
-                  Icons.auto_awesome,
-                  color: AppColors.onSecondary,
-                  size: 18,
+                  Icons.smart_toy_rounded,
+                  color: AppColors.secondary,
+                  size: 22,
                 ),
               ),
               const SizedBox(width: 8),
@@ -146,8 +142,8 @@ class AiAssistantSection extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             const Icon(
-                              Icons.smart_toy,
-                              size: 15,
+                              Icons.smart_toy_rounded,
+                              size: 22,
                               color: AppColors.secondary,
                             ),
                             const SizedBox(width: 4),
@@ -236,7 +232,7 @@ class AiAssistantSection extends StatelessWidget {
           AppPillButton(
             label: 'Lên lịch cùng AI',
             variant: AppButtonVariant.primary,
-            leadingIcon: Icons.auto_awesome,
+            leadingIcon: Icons.smart_toy_rounded,
             width: double.infinity,
             onPressed: onPlanWithAiTap,
           ),

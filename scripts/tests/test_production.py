@@ -226,7 +226,8 @@ class DeploymentGuardTest(unittest.TestCase):
                                 'AI_QUYET_BASE_URL=http://quyet:8091\n')
             envfile.write_text(text)
             environment = {key: value for key, value in os.environ.items()
-                           if key not in ['AI_QUYET_ENABLED', 'AI_QUYET_BASE_URL', 'APP_VNPAY_SANDBOX_RETURN_ENABLED']}
+                           if key not in ['AI_QUYET_ENABLED', 'AI_QUYET_BASE_URL', 'APP_VNPAY_SANDBOX_RETURN_ENABLED',
+                                          'JAVA_TOOL_OPTIONS', 'MANAGEMENT_HEALTH_MAIL_ENABLED']}
             command = ['docker', 'compose', '--env-file', str(envfile), '-f', str(ROOT / 'docker-compose.prod.yml'), 'config', '--format', 'json']
             result = subprocess.run(command, env=environment, capture_output=True, text=True, check=True)
             config = json.loads(result.stdout)
@@ -235,12 +236,14 @@ class DeploymentGuardTest(unittest.TestCase):
                               .replace('AI_QUYET_BASE_URL=http://quyet:8091\n',
                                        'AI_QUYET_BASE_URL=http://external-worker:8091\n')
                               .replace('APP_VNPAY_SANDBOX_RETURN_ENABLED=\n',
-                                       'APP_VNPAY_SANDBOX_RETURN_ENABLED=false\n'))
+                                       'APP_VNPAY_SANDBOX_RETURN_ENABLED=false\n')
+                              + '\nMANAGEMENT_HEALTH_MAIL_ENABLED=true\n')
             override = subprocess.run(command, env=environment, capture_output=True, text=True, check=True)
             overridden = json.loads(override.stdout)['services']['backend']['environment']
             self.assertEqual(overridden['AI_QUYET_ENABLED'], 'false')
             self.assertEqual(overridden['AI_QUYET_BASE_URL'], 'http://external-worker:8091')
             self.assertEqual(overridden['APP_VNPAY_SANDBOX_RETURN_ENABLED'], 'false')
+            self.assertEqual(overridden['MANAGEMENT_HEALTH_MAIL_ENABLED'], 'true')
         worker = config['services']['quyet']
         backend = config['services']['backend']
         self.assertEqual(backend['environment']['AI_QUYET_ENABLED'], 'true')
@@ -267,7 +270,17 @@ class DeploymentGuardTest(unittest.TestCase):
             self.assertGreater(int(service['mem_limit']), 0, name)
             self.assertGreaterEqual(int(service['memswap_limit']), int(service['mem_limit']), name)
             self.assertGreater(float(service['cpus']), 0.0, name)
+        self.assertGreaterEqual(int(config['services']['rabbitmq']['mem_limit']), 384 * 1024 * 1024)
+        self.assertTrue(config['services']['rabbitmq']['healthcheck'].get('start_period'))
+        self.assertGreaterEqual(int(config['services']['quyet']['mem_limit']), 1792 * 1024 * 1024)
+        self.assertTrue(config['services']['cli-proxy-api']['healthcheck'].get('start_period'))
+        self.assertGreaterEqual(int(backend['mem_limit']), 1024 * 1024 * 1024)
+        self.assertGreaterEqual(float(backend['cpus']), 3.5)
+        self.assertIn('-Xms256m', backend['environment']['JAVA_TOOL_OPTIONS'])
         self.assertIn('-Xmx512m', backend['environment']['JAVA_TOOL_OPTIONS'])
+        self.assertEqual(backend['environment']['MANAGEMENT_HEALTH_MAIL_ENABLED'], 'false')
+        self.assertIn(backend['healthcheck']['start_period'], ('90s', '1m30s'))
+        self.assertEqual(backend['healthcheck']['start_interval'], '2s')
         self.assertEqual(backend['environment']['AI_BUDGET_MAX_CONCURRENT_REQUESTS'], '8')
         self.assertEqual(worker['environment']['QUYET_CPU_THREADS'], '2')
         self.assertNotIn('X-Forwarded-Proto https', (ROOT / 'frontend/nginx.conf').read_text())

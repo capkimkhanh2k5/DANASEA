@@ -64,6 +64,18 @@ class TimeSeriesPeriodHelperTest {
     }
 
     @Test
+    @DisplayName("Sinh danh sách key theo MONTH qua các tháng liên tiếp")
+    void shouldGenerateMonthlyPeriodKeys() {
+        LocalDate from = LocalDate.of(2026, 9, 15);
+        LocalDate to = LocalDate.of(2026, 12, 5);
+
+        List<String> keys =
+                TimeSeriesPeriodHelper.generatePeriodKeys(from, to, GroupByPeriod.MONTH);
+
+        assertThat(keys).containsExactly("2026-09", "2026-10", "2026-11", "2026-12");
+    }
+
+    @Test
     @DisplayName("Sinh danh sách key theo YEAR qua các năm liên tiếp")
     void shouldGenerateYearlyPeriodKeys() {
         LocalDate from = LocalDate.of(2024, 6, 1);

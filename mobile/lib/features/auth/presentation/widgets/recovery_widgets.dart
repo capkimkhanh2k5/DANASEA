@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 
@@ -17,7 +16,7 @@ class RecoveryProgress extends StatelessWidget {
     children: [
       IconButton(
         onPressed: onBack,
-        icon: const Icon(Icons.chevron_left_rounded),
+        icon: const Icon(Icons.chevron_left_rounded, color: AppColors.tertiary),
         tooltip: MaterialLocalizations.of(context).backButtonTooltip,
       ),
       const SizedBox(width: 12),
@@ -52,102 +51,24 @@ class RecoveryIllustration extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: 82,
     height: 86,
-    child: Stack(
+    child: Align(
       alignment: Alignment.bottomLeft,
-      children: [
-        Icon(
-          [
-            Icons.lock_outline_rounded,
-            Icons.mark_email_unread_outlined,
-            Icons.key_rounded,
-          ][step],
-          size: 66,
-          color: recoveryInk,
-        ),
-        Positioned(
-          top: 0,
-          right: 6,
-          child: step == 0
-              ? const Text(
-                  '?',
-                  style: TextStyle(
-                    fontSize: 26,
-                    color: recoveryTeal,
-                    fontWeight: FontWeight.w700,
-                  ),
-                )
-              : Icon(
-                  step == 1 ? Icons.more_horiz : Icons.auto_awesome,
-                  size: 24,
-                  color: recoveryTeal,
-                ),
-        ),
-      ],
+      child: Icon(
+        [Icons.lock_rounded, Icons.email_rounded, Icons.key_rounded][step],
+        size: 24,
+        color: AppColors.tertiary,
+      ),
     ),
   );
 }
 
 class RecoverySuccessMark extends StatelessWidget {
   const RecoverySuccessMark({super.key});
+
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: 0, end: 1),
-    duration: const Duration(milliseconds: 700),
-    curve: Curves.easeOutCubic,
-    builder: (context, value, child) => CustomPaint(
-      painter: _CelebrationPainter(value),
-      child: SizedBox(
-        width: 170,
-        height: 170,
-        child: Center(
-          child: Transform.scale(
-            scale: 0.65 + value * 0.35,
-            child: Container(
-              width: 90,
-              height: 90,
-              decoration: const BoxDecoration(
-                color: Color(0xFF32B875),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.check_rounded,
-                size: 54,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
+  Widget build(BuildContext context) => const SizedBox(
+    width: 170,
+    height: 170,
+    child: Center(child: Icon(Icons.check_circle_rounded, size: 24, color: AppColors.secondary)),
   );
-}
-
-class _CelebrationPainter extends CustomPainter {
-  _CelebrationPainter(this.progress);
-  final double progress;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    for (var i = 0; i < 12; i++) {
-      final angle = i * math.pi / 6;
-      final direction = Offset(math.cos(angle), math.sin(angle));
-      final paint = Paint()
-        ..color = [
-          recoveryTeal,
-          const Color(0xFF79D4E2),
-          const Color(0xFF32B875),
-        ][i % 3].withValues(alpha: progress)
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(
-        center + direction * (55 + progress * 14),
-        center + direction * (58 + progress * 19),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_CelebrationPainter oldDelegate) =>
-      oldDelegate.progress != progress;
 }

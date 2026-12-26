@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -76,21 +77,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       });
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText('Không thể cập nhật trạng thái thông báo.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể cập nhật trạng thái thông báo.');
       }
     } finally {
       if (mounted) {
@@ -123,31 +114,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 )
                 .toList();
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${tr(context, 'Đã đánh dấu đọc tất cả thông báo')} ($count)',
-          ),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, '${tr(context, 'Đã đánh dấu đọc tất cả thông báo')} ($count)');
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText('Không thể đánh dấu đọc tất cả thông báo.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không thể đánh dấu đọc tất cả thông báo.');
       }
     } finally {
       if (mounted) setState(() => _isMarkingAll = false);
@@ -169,7 +143,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Row(
@@ -212,13 +186,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                       : const Icon(
-                        Icons.done_all,
+                        Icons.done_all_rounded,
                         color: AppColors.secondary,
                       ),
               onPressed: _isMarkingAll ? null : _markAllAsRead,
             ),
           IconButton(
-            icon: const Icon(Icons.refresh, color: AppColors.onSurface),
+            icon: const Icon(Icons.refresh_rounded, color: AppColors.tertiary),
             onPressed: _isLoading ? null : _loadNotifications,
           ),
         ],
@@ -234,8 +208,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const Icon(
-                        Icons.error_outline,
-                        size: 48,
+                        Icons.error_rounded,
+                        size: 24,
                         color: AppColors.error,
                       ),
                       const SizedBox(height: 12),
@@ -249,7 +223,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       const SizedBox(height: 16),
                       ElevatedButton.icon(
                         onPressed: _loadNotifications,
-                        icon: const Icon(Icons.refresh, size: 18),
+                        icon: const Icon(Icons.refresh_rounded, size: 22),
                         label: const LocalizedText('Thử lại'),
                       ),
                     ],
@@ -264,9 +238,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const Icon(
-                        Icons.notifications_none_outlined,
-                        size: 48,
-                        color: AppColors.outline,
+                        Icons.notifications_rounded,
+                        size: 24,
+                        color: AppColors.secondary,
                       ),
                       const SizedBox(height: 12),
                       LocalizedText(
@@ -295,10 +269,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Widget _buildNotificationCard(BuildContext context, NotificationModel notif) {
-    IconData icon;
-    Color iconColor;
-    Color iconBg;
-
     final upperType = notif.type.toUpperCase();
     final isOrderType =
         upperType.contains('ORDER') ||
@@ -311,19 +281,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         upperType.contains('REFUND') ||
         (notif.relatedEntityType ?? '').toLowerCase().contains('refund');
 
-    if (isOrderType) {
-      icon = Icons.confirmation_number_outlined;
-      iconColor = AppColors.primary;
-      iconBg = AppColors.primaryContainer.withValues(alpha: 0.15);
-    } else if (isWeatherType) {
-      icon = Icons.air;
-      iconColor = AppColors.secondary;
-      iconBg = AppColors.secondary.withValues(alpha: 0.15);
-    } else {
-      icon = Icons.price_check;
-      iconColor = AppColors.secondaryTeal;
-      iconBg = AppColors.secondaryFixed.withValues(alpha: 0.3);
-    }
+    final (icon, iconColor) = switch (upperType) {
+      'WEATHER_WARNING' || 'WEATHER_ALERT' =>
+        (Icons.warning_rounded, AppColors.iconWarning),
+      _ when isWeatherType => (Icons.cloud_rounded, AppColors.secondary),
+      _ when isRefundType => (Icons.account_balance_wallet_rounded, AppColors.secondary),
+      _ when upperType.contains('DISPUTE') =>
+        (Icons.feedback_rounded, AppColors.secondary),
+      _ when isOrderType => (Icons.shopping_bag_rounded, AppColors.secondary),
+      'SYSTEM' => (Icons.info_rounded, AppColors.tertiary),
+      _ => (Icons.notifications_rounded, AppColors.tertiary),
+    };
 
     final String? shortEntityCode;
     if (notif.relatedEntityId != null && notif.relatedEntityId!.isNotEmpty) {
@@ -364,16 +332,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: iconBg,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(icon, size: 20, color: iconColor),
-                ),
-                const SizedBox(width: 10),
+                Icon(icon, size: 22, color: iconColor),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -460,9 +420,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         child: Row(
                           children: [
                             const Icon(
-                              Icons.qr_code_2,
-                              size: 18,
-                              color: AppColors.primary,
+                              Icons.qr_code_2_rounded,
+                              size: 22,
+                              color: AppColors.secondary,
                             ),
                             const SizedBox(width: 6),
                             Expanded(
@@ -481,9 +441,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ),
                       const SizedBox(width: 4),
                       const Icon(
-                        Icons.chevron_right,
-                        size: 16,
-                        color: AppColors.primary,
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: AppColors.tertiary,
                       ),
                     ],
                   ),
@@ -525,8 +485,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         child: Row(
                           children: [
                             const Icon(
-                              Icons.price_check,
-                              size: 18,
+                              Icons.account_balance_wallet_rounded,
+                              size: 22,
                               color: AppColors.secondary,
                             ),
                             const SizedBox(width: 6),
@@ -546,9 +506,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ),
                       const SizedBox(width: 4),
                       const Icon(
-                        Icons.chevron_right,
-                        size: 16,
-                        color: AppColors.secondary,
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: AppColors.tertiary,
                       ),
                     ],
                   ),

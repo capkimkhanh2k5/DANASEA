@@ -24,8 +24,9 @@ import java.util.UUID;
  * giờ Việt Nam (Asia/Ho_Chi_Minh - UTC+7).
  *
  * <p>Đảm bảo: 1. Zero-filling đầy đủ tất cả các mốc thời gian không có giao dịch trong khoảng
- * [from, to]. 2. Bảo đảm phương trình tài chính toàn vẹn: - Collected Cash = GMV - Discount Amount
- * - Net Vendor Payout = Collected Cash - Platform Commission - Refunds
+ * [from, to]. 2. Bảo đảm đồng nhất chuẩn SSOT từ ReportFinancialLedger: - Collected Cash = GMV -
+ * Discount Amount - Net Vendor Payout = (GMV - Vendor Discount - hoàn trả phần đối tác) - Net
+ * Platform Commission (không trừ trợ giá/voucher của sàn từ doanh thu thực nhận đối tác)
  */
 @Service
 @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -42,7 +43,7 @@ public class GetRevenueReportUseCase {
      * Thống kê báo cáo doanh thu toàn hệ thống hoặc theo từng Vendor.
      *
      * @param timeRange khoảng thời gian lọc (chuẩn UTC+7)
-     * @param groupBy chu kỳ gom nhóm (DAY, WEEK, QUARTER, YEAR)
+     * @param groupBy chu kỳ gom nhóm (DAY, WEEK, MONTH, QUARTER, YEAR)
      * @param vendorId ID của vendor (nếu null: toàn hệ thống cho Admin)
      * @return danh sách các điểm dữ liệu RevenueReportItem đã zero-fill theo thứ tự thời gian
      */
@@ -72,6 +73,7 @@ public class GetRevenueReportUseCase {
             acc.cash = acc.cash.add(entry.cash());
             acc.refunds = acc.refunds.add(entry.refunds());
             acc.commission = acc.commission.add(entry.commission());
+            acc.payout = acc.payout.add(entry.payout());
             if (entry.payment()) acc.paidOrders.add(entry.subOrderId());
         }
 
@@ -82,7 +84,7 @@ public class GetRevenueReportUseCase {
             RevenueAccumulator acc = entry.getValue();
 
             BigDecimal collectedCash = acc.cash;
-            BigDecimal netPayout = collectedCash.subtract(acc.commission).subtract(acc.refunds);
+            BigDecimal netPayout = acc.payout;
 
             result.add(
                     new RevenueReportItem(
@@ -109,6 +111,7 @@ public class GetRevenueReportUseCase {
         BigDecimal refunds = BigDecimal.ZERO;
         BigDecimal commission = BigDecimal.ZERO;
         BigDecimal cash = BigDecimal.ZERO;
+        BigDecimal payout = BigDecimal.ZERO;
         Set<UUID> paidOrders = new HashSet<>();
     }
 }

@@ -1,12 +1,11 @@
 import { useId, useLayoutEffect, useRef, useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   BadgePercent,
   CircleDollarSign,
   ClipboardList,
   RotateCcw,
   ArrowDownUp,
-  ArrowLeft,
   Building2,
   CircleHelp,
   Download,
@@ -365,9 +364,11 @@ export function AdminReports() {
         },
         {
           name: 'Hoàn tiền',
-          type: 'bar',
-          barMaxWidth: 16,
-          itemStyle: { color: DANASEA_CHART_COLORS.rose, borderRadius: [4, 4, 0, 0] },
+          type: 'line',
+          yAxisIndex: 0,
+          symbolSize: 6,
+          lineStyle: { width: 2, type: 'dashed', color: DANASEA_CHART_COLORS.rose },
+          itemStyle: { color: DANASEA_CHART_COLORS.rose },
           data: revenueItems.map(i => point(i.refunds)),
         },
         {
@@ -554,11 +555,6 @@ export function AdminReports() {
       {/* Toolbar & Filters */}
       <section className="admin-card admin-reports-toolbar" aria-label="Bộ lọc báo cáo chuyên sâu">
         <div className="admin-reports-filters">
-          <Link to="/admin" className="admin-button admin-button--compact">
-            <ArrowLeft size={14} aria-hidden="true" />
-            Tổng quan
-          </Link>
-
           <div className="admin-time-segmented" role="group" aria-label="Khoảng thời gian nhanh">
             <button type="button" aria-pressed={preset === '7d'} onClick={() => handlePresetClick('7d')}>
               7 ngày

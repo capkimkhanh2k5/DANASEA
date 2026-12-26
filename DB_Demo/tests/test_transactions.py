@@ -245,7 +245,7 @@ class TransactionDatasetContract(unittest.TestCase):
         valid_sub_order_status = {'PENDING', 'CONFIRMED', 'REJECTED', 'COMPLETED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'CHECKED_IN', 'IN_PROGRESS'}
         valid_settlement_status = {'DRAFT', 'FINALIZED', 'PAID', 'PENDING'}
         valid_payout_status = {'REQUESTED', 'APPROVED', 'PAID', 'REJECTED'}
-        valid_refund_reasons = {'CUSTOMER_REQUEST', 'CUSTOMER_CANCEL', 'WEATHER', 'VENDOR_FAULT', 'SYSTEM_FAULT', 'ADMIN_OVERRIDE', 'DISPUTE', 'COMPENSATION'}
+        valid_refund_reasons = {'CUSTOMER_REQUEST', 'CUSTOMER_CANCEL', 'WEATHER', 'VENDOR_FAULT', 'SYSTEM_FAULT', 'ADMIN_OVERRIDE', 'DISPUTE', 'COMPENSATION', 'PAYMENT_TIMEOUT'}
 
         for b in self.data['bookings']:
             self.assertIn(b['status'], valid_booking_status)

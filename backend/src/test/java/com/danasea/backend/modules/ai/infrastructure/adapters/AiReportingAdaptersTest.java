@@ -434,6 +434,26 @@ class AiReportingAdaptersTest {
                 .get().satisfies(v -> assertThat(v.publishedServicesCount()).isEqualTo(3L));
     }
 
+    @Test
+    void vendorPerformanceMetricsPopulatesRealWeatherAndVendorFaultCancellations() {
+        var adapterWithBookings = new JpaVendorAiDataAdapter(
+                vendors, services, categories, slots, reviews, vendorReports, null, null, bookings);
+        when(vendors.findById(vendorId)).thenReturn(Optional.of(vendor()));
+        when(vendorReports.execute(any(), eq(vendorId)))
+                .thenReturn(List.of(performance("4.8", VendorAlertSeverity.HEALTHY)));
+        var bookingItem = new BookingReportItem(
+                "2026-11-09", 10, 6, 4,
+                Map.of(RefundReason.WEATHER, 3L, RefundReason.VENDOR_FAULT, 1L));
+        when(bookings.execute(any(), eq(GroupByPeriod.DAY), eq(vendorId)))
+                .thenReturn(List.of(bookingItem));
+
+        var metrics = adapterWithBookings.getPerformanceMetrics(vendorId, today, today);
+        assertThat(metrics.gmv()).isEqualByComparingTo(gmv);
+        assertThat(metrics.netPayout()).isEqualByComparingTo(payout);
+        assertThat(metrics.weatherCancellations()).isEqualTo(3L);
+        assertThat(metrics.vendorFaultCancellations()).isEqualTo(1L);
+    }
+
     private VendorPerformanceItem performance(String rating, VendorAlertSeverity severity) {
         return new VendorPerformanceItem(vendorId, "Vendor", gmv, payout, 8, 4, 3, 37.5, 80,
                 new BigDecimal(rating), 12, severity, List.of(VendorIssueType.HIGH_CANCELLATION));

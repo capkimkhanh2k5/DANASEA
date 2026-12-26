@@ -1,3 +1,5 @@
+import '../widgets/payment_logo.dart';
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -195,21 +197,11 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     final pid = _effectivePaymentId;
     final paypalOrderId = _paypalOrderController.text.trim();
     if (pid == null || pid.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Không tìm thấy mã giao dịch thanh toán.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.error.show(context, 'Không tìm thấy mã giao dịch thanh toán.');
       return;
     }
     if (paypalOrderId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: LocalizedText('Vui lòng nhập mã đơn PayPal (PayPal Order ID).'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      FeedbackDialog.warning.show(context, 'Vui lòng nhập mã đơn PayPal (PayPal Order ID).');
       return;
     }
 
@@ -230,12 +222,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
         _order = refreshedOrder;
       });
       if (captured.status.toUpperCase() == 'SUCCESS') {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText('Xác nhận thanh toán PayPal thành công!'),
-            backgroundColor: AppColors.secondary,
-          ),
-        );
+        FeedbackDialog.success.show(context, 'Xác nhận thanh toán PayPal thành công!');
       }
     } on AuthFailure catch (e) {
       if (!mounted) return;
@@ -266,31 +253,14 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
       final receipt = await _orderRepository.receipt(_order.id);
       final pdfBytes = await _orderRepository.receiptPdf(_order.id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: LocalizedText(
-            'Đã tải biên nhận PDF (${(pdfBytes.lengthInBytes / 1024).toStringAsFixed(1)} KB) cho biên nhận #${receipt.receiptCode}.',
-          ),
-          backgroundColor: AppColors.secondary,
-        ),
-      );
+      FeedbackDialog.success.show(context, 'Đã tải biên nhận PDF (${(pdfBytes.lengthInBytes / 1024).toStringAsFixed(1)} KB) cho biên nhận #${receipt.receiptCode}.');
     } on AuthFailure catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: LocalizedText(e.message),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText('Không tải được biên nhận PDF.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        FeedbackDialog.error.show(context, 'Không tải được biên nhận PDF.');
       }
     } finally {
       if (mounted) {
@@ -311,27 +281,13 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
       if (!launched) {
         Clipboard.setData(ClipboardData(text: urlStr));
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: LocalizedText(
-                'Không thể tự mở trình duyệt. Đã sao chép liên kết!',
-              ),
-              backgroundColor: AppColors.secondary,
-            ),
-          );
+          FeedbackDialog.warning.show(context, 'Không thể tự mở trình duyệt. Đã sao chép liên kết!');
         }
       }
     } catch (_) {
       Clipboard.setData(ClipboardData(text: urlStr));
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Đã sao chép liên kết thanh toán vào bộ nhớ tạm!',
-            ),
-            backgroundColor: AppColors.secondary,
-          ),
-        );
+        FeedbackDialog.success.show(context, 'Đã sao chép liên kết thanh toán vào bộ nhớ tạm!');
       }
     }
   }
@@ -409,7 +365,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.refresh, color: AppColors.onSurface),
+                : const Icon(Icons.refresh_rounded, color: AppColors.tertiary),
           ),
         ],
       ),
@@ -420,29 +376,17 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
             const SizedBox(height: 12),
 
             // SUCCESS / PENDING / FAILED ICON & STATUS
-            Container(
+            SizedBox(
               width: 80,
               height: 80,
-              decoration: BoxDecoration(
-                color: isSuccess
-                    ? AppColors.secondaryContainer
-                    : isPending
-                    ? AppColors.primaryFixed
-                    : AppColors.errorContainer,
-                shape: BoxShape.circle,
-              ),
               child: Icon(
                 isSuccess
-                    ? Icons.check_circle
+                    ? Icons.check_circle_rounded
                     : isPending
-                    ? Icons.schedule
-                    : Icons.error,
-                size: 52,
-                color: isSuccess
-                    ? AppColors.onSecondaryContainer
-                    : isPending
-                    ? AppColors.primary
-                    : AppColors.error,
+                    ? Icons.schedule_rounded
+                    : Icons.error_rounded,
+                size: 24,
+                color: isSuccess ? AppColors.secondary : isPending ? AppColors.iconWarning : AppColors.error,
               ),
             ),
             const SizedBox(height: 16),
@@ -507,6 +451,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                   _buildDetailRow(
                     'Cổng thanh toán:',
                     _getProviderName(_effectiveProvider),
+                    provider: _effectiveProvider,
                   ),
                   const Divider(height: 16),
                   _buildDetailRow('Trạng thái thanh toán:', _effectiveStatus),
@@ -594,17 +539,9 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                   children: [
                     Row(
                       children: [
-                        Container(
+                        Padding(
                           padding: const EdgeInsets.all(7),
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFE0F2F1),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.account_balance,
-                            size: 20,
-                            color: AppColors.secondary,
-                          ),
+                          child: PaymentLogo(_effectiveProvider),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -644,7 +581,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                         onPressed: _openPaymentUrl,
                         icon: const Icon(
                           Icons.open_in_browser_rounded,
-                          size: 18,
+                          size: 22,
                           color: Colors.white,
                         ),
                         label: const Text(
@@ -662,19 +599,12 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                       child: TextButton.icon(
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: _paymentUrl!));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: LocalizedText(
-                                'Đã sao chép liên kết! Bạn có thể dán vào trình duyệt để thanh toán.',
-                              ),
-                              backgroundColor: AppColors.secondary,
-                            ),
-                          );
+                          FeedbackDialog.success.show(context, 'Đã sao chép liên kết! Bạn có thể dán vào trình duyệt để thanh toán.');
                         },
                         icon: const Icon(
                           Icons.copy_rounded,
-                          size: 14,
-                          color: AppColors.secondary,
+                          size: 22,
+                          color: AppColors.tertiary,
                         ),
                         label: const Text(
                           'Sao chép liên kết thanh toán',
@@ -764,7 +694,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                 child: Row(
                   children: [
                     const Icon(
-                      Icons.mark_email_read_outlined,
+                      Icons.mark_email_read_rounded,
                       size: 24,
                       color: AppColors.secondary,
                     ),
@@ -791,7 +721,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                     ? 'Đang kiểm tra trạng thái...'
                     : 'Kiểm tra trạng thái thanh toán',
                 variant: AppButtonVariant.primary,
-                leadingIcon: Icons.sync,
+                leadingIcon: Icons.sync_rounded,
                 width: double.infinity,
                 onPressed: _loadingStatus ? null : _refreshPaymentState,
               ),
@@ -801,7 +731,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
               AppPillButton(
                 label: 'Xem vé QR check-in',
                 variant: AppButtonVariant.primary,
-                leadingIcon: Icons.qr_code_2,
+                leadingIcon: Icons.qr_code_2_rounded,
                 width: double.infinity,
                 onPressed: () {
                   Navigator.push(
@@ -824,7 +754,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                     ? 'Đang tải biên nhận...'
                     : 'Tải hóa đơn điện tử (PDF)',
                 variant: AppButtonVariant.secondary,
-                leadingIcon: Icons.receipt_long,
+                leadingIcon: Icons.receipt_long_rounded,
                 width: double.infinity,
                 onPressed: _downloadingReceipt ? null : _downloadReceiptPdf,
               ),
@@ -833,7 +763,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
             AppPillButton(
               label: 'Xem chi tiết đơn hàng',
               variant: AppButtonVariant.secondary,
-              leadingIcon: Icons.receipt_outlined,
+              leadingIcon: Icons.receipt_rounded,
               width: double.infinity,
               onPressed: () {
                 Navigator.pushReplacement(
@@ -849,7 +779,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
               onPressed: () {
                 Navigator.of(context).popUntil((route) => route.isFirst);
               },
-              icon: const Icon(Icons.arrow_back, size: 16),
+              icon: const Icon(Icons.arrow_back_rounded, size: 22, color: AppColors.tertiary),
               label: const LocalizedText('Về trang Khám phá'),
             ),
           ],
@@ -858,7 +788,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     );
   }
 
-  Widget _buildDetailRow(String label, String value) {
+  Widget _buildDetailRow(String label, String value, {PaymentProvider? provider}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -868,13 +798,24 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: LocalizedText(
-            value,
-            textAlign: TextAlign.right,
-            style: AppTypography.labelMd(
-              color: AppColors.onSurface,
-              fontWeight: FontWeight.w700,
-            ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (provider != null) ...[
+                PaymentLogo(provider),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: LocalizedText(
+                  value,
+                  textAlign: TextAlign.right,
+                  style: AppTypography.labelMd(
+                    color: AppColors.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],

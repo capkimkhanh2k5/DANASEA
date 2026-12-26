@@ -219,8 +219,8 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
             children: [
               const Icon(
                 Icons.schedule_rounded,
-                color: Color(0xFFFFD54F),
-                size: 18,
+                color: Colors.white,
+                size: 22,
               ),
               const SizedBox(width: 8),
               Text(
@@ -309,7 +309,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Row(
@@ -317,7 +317,7 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
           children: [
             const Icon(
               Icons.bolt_rounded,
-              color: Color(0xFFFF3D00),
+              color: AppColors.secondary,
               size: 22,
             ),
             const SizedBox(width: 4),
@@ -411,9 +411,9 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                Icons.local_fire_department,
-                                color: Color(0xFFFFD54F),
-                                size: 16,
+                                Icons.local_fire_department_rounded,
+                                color: Colors.white,
+                                size: 22,
                               ),
                               SizedBox(width: 5),
                               LocalizedText(
@@ -508,8 +508,8 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                     child: Column(
                       children: [
                         const Icon(
-                          Icons.error_outline,
-                          size: 40,
+                          Icons.error_rounded,
+                          size: 24,
                           color: AppColors.error,
                         ),
                         const SizedBox(height: 8),
@@ -603,8 +603,8 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                       child: const Center(
                         child: Icon(
                           Icons.sailing_rounded,
-                          color: Color(0xFF94A3B8),
-                          size: 36,
+                          color: AppColors.secondary,
+                          size: 24,
                         ),
                       ),
                     ),
@@ -662,9 +662,9 @@ class _FlashSaleScreenState extends State<FlashSaleScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Icon(
-                            Icons.local_fire_department,
-                            color: Color(0xFFFF9800),
-                            size: 11,
+                            Icons.local_fire_department_rounded,
+                            color: AppColors.secondary,
+                            size: 22,
                           ),
                           const SizedBox(width: 2),
                           Text(

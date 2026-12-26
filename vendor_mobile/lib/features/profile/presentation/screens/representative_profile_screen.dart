@@ -1,9 +1,9 @@
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../../core/widgets/toast_notification.dart';
 import '../../../../core/data/vendor_store.dart';
 import '../../../../core/data/vendor_repositories.dart';
 
@@ -93,7 +93,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.close, size: 20, color: AppColors.tertiary),
+                    icon: const Icon(Icons.close_rounded, size: 22, color: AppColors.tertiary),
                     onPressed: () => Navigator.pop(ctx),
                   ),
                 ],
@@ -113,11 +113,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                     onTap: () {
                       setState(() => _avatarUrl = preset);
                       Navigator.pop(ctx);
-                      ToastNotification.show(
-                        context,
-                        message: 'Đã chọn ảnh đại diện mới. Bấm "Lưu" để cập nhật.',
-                        type: ToastType.success,
-                      );
+                      FeedbackDialog.success.show(context, 'Đã chọn ảnh đại diện mới. Bấm "Lưu" để cập nhật.');
                     },
                     borderRadius: BorderRadius.circular(40),
                     child: Stack(
@@ -139,14 +135,10 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                           Positioned(
                             bottom: 0,
                             right: 0,
-                            child: Container(
+                            child: SizedBox(
                               width: 22,
                               height: 22,
-                              decoration: const BoxDecoration(
-                                color: AppColors.secondary,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.check, size: 14, color: Colors.white),
+                              child: const Icon(Icons.check_rounded, size: 22, color: Colors.white),
                             ),
                           ),
                       ],
@@ -169,7 +161,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                       controller: urlController,
                       decoration: InputDecoration(
                         hintText: 'https://...',
-                        prefixIcon: const Icon(Icons.link, size: 20, color: AppColors.tertiary),
+                        prefixIcon: const Icon(Icons.link_rounded, size: 22, color: AppColors.secondary),
                         filled: true,
                         fillColor: AppColors.surfaceContainerLow,
                         border: OutlineInputBorder(
@@ -187,17 +179,9 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                       if (text.startsWith('http')) {
                         setState(() => _avatarUrl = text);
                         Navigator.pop(ctx);
-                        ToastNotification.show(
-                          context,
-                          message: 'Đã áp dụng ảnh đại diện từ URL.',
-                          type: ToastType.success,
-                        );
+                        FeedbackDialog.success.show(context, 'Đã áp dụng ảnh đại diện từ URL.');
                       } else {
-                        ToastNotification.show(
-                          context,
-                          message: 'Vui lòng nhập đường dẫn URL ảnh hợp lệ (http/https).',
-                          type: ToastType.error,
-                        );
+                        FeedbackDialog.warning.show(context, 'Vui lòng nhập đường dẫn URL ảnh hợp lệ (http/https).');
                       }
                     },
                     style: ElevatedButton.styleFrom(
@@ -217,13 +201,9 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                     onPressed: () {
                       setState(() => _avatarUrl = null);
                       Navigator.pop(ctx);
-                      ToastNotification.show(
-                        context,
-                        message: 'Đã đặt lại về ảnh mặc định.',
-                        type: ToastType.info,
-                      );
+                      FeedbackDialog.info.show(context, 'Đã đặt lại về ảnh mặc định.');
                     },
-                    icon: const Icon(Icons.delete_outline, size: 16, color: AppColors.error),
+                    icon: const Icon(Icons.delete_rounded, size: 22, color: AppColors.error),
                     label: const LocalizedText('Xóa ảnh tùy chỉnh, dùng mặc định', style: TextStyle(color: AppColors.error)),
                   ),
                 ),
@@ -238,7 +218,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
   Future<void> _handleSave() async {
     final fullName = _fullNameController.text.trim();
     if (fullName.isEmpty) {
-      ToastNotification.show(context, message: 'Vui lòng nhập họ và tên người đại diện.', type: ToastType.error);
+      FeedbackDialog.warning.show(context, 'Vui lòng nhập họ và tên người đại diện.');
       return;
     }
 
@@ -252,15 +232,11 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
       if (!mounted) return;
       setState(() => _isSaving = false);
 
-      ToastNotification.show(
-        context,
-        message: 'Đã cập nhật thông tin người đại diện thành công!',
-        type: ToastType.success,
-      );
+      FeedbackDialog.success.show(context, 'Đã cập nhật thông tin người đại diện thành công!');
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSaving = false);
-      ToastNotification.show(context, message: 'Lỗi cập nhật: $e', type: ToastType.error);
+      FeedbackDialog.error.show(context, 'Lỗi cập nhật: $e');
     }
   }
 
@@ -288,7 +264,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
             backgroundColor: AppColors.surface,
             elevation: 0,
             leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
+              icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
               onPressed: () {
                 FocusScope.of(context).unfocus();
                 Navigator.maybePop(context);
@@ -328,7 +304,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                                   ? NetworkImage(_avatarUrl!)
                                   : null,
                               child: (_avatarUrl == null || _avatarUrl!.isEmpty)
-                                  ? const Icon(Icons.person, size: 36, color: AppColors.primary)
+                                  ? const Icon(Icons.person_rounded, size: 24, color: AppColors.tertiary)
                                   : null,
                             ),
                             Positioned(
@@ -341,7 +317,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                                   color: AppColors.secondary,
                                   shape: BoxShape.circle,
                                 ),
-                                child: const Icon(Icons.camera_alt, color: Colors.white, size: 14),
+                                child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 22),
                               ),
                             ),
                           ],
@@ -354,7 +330,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                           children: [
                             OutlinedButton.icon(
                               onPressed: _openAvatarPicker,
-                              icon: const Icon(Icons.photo_library_outlined, size: 16),
+                              icon: const Icon(Icons.photo_library_rounded, size: 22, color: AppColors.tertiary),
                               label: const LocalizedText('Thay đổi ảnh'),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AppColors.onSurface,
@@ -382,7 +358,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                   TextField(
                     controller: _fullNameController,
                     decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.person_outline, color: AppColors.tertiary),
+                      prefixIcon: const Icon(Icons.person_rounded, color: AppColors.tertiary),
                       filled: true,
                       fillColor: AppColors.surfaceContainerLow,
                       border: OutlineInputBorder(
@@ -401,7 +377,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                     controller: _phoneController,
                     readOnly: true,
                     decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.phone_android, color: AppColors.tertiary),
+                      prefixIcon: const Icon(Icons.phone_rounded, color: AppColors.tertiary),
                       filled: true,
                       fillColor: AppColors.surfaceContainerLow,
                       border: OutlineInputBorder(
@@ -420,7 +396,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                     readOnly: true,
                     controller: TextEditingController(text: user.email),
                     decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.mark_email_read, color: AppColors.tertiary),
+                      prefixIcon: const Icon(Icons.mail_rounded, color: AppColors.tertiary),
                       filled: true,
                       fillColor: AppColors.surfaceContainer,
                       border: OutlineInputBorder(
@@ -439,7 +415,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.info_outline, color: AppColors.tertiary, size: 16),
+                        const Icon(Icons.info_rounded, color: AppColors.tertiary, size: 22),
                         const SizedBox(width: 8),
                         Expanded(
                           child: LocalizedText(
@@ -477,7 +453,7 @@ class _RepresentativeProfileScreenState extends State<RepresentativeProfileScree
                         mainAxisAlignment: MainAxisAlignment.center,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.save_outlined, size: 20),
+                          const Icon(Icons.save_rounded, size: 22),
                           const SizedBox(width: 8),
                           Flexible(
                             child: LocalizedText(

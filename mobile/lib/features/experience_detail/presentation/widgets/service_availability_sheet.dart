@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -21,6 +22,7 @@ class ServiceAvailabilitySheet extends StatefulWidget {
     required this.service,
     this.isCartEdit = false,
     this.initialQuantity = 1,
+    this.initialUnits = 1,
     this.initialDate,
     this.initialSlotId,
     this.initialOptionId,
@@ -31,11 +33,12 @@ class ServiceAvailabilitySheet extends StatefulWidget {
   final ServiceModel service;
   final bool isCartEdit;
   final int initialQuantity;
+  final int initialUnits;
   final DateTime? initialDate;
   final String? initialSlotId;
   final String? initialOptionId;
   final String? editingId;
-  final void Function(CatalogSlot slot, int quantity)? onUpdateCart;
+  final void Function(CatalogSlot slot, int quantity, int units)? onUpdateCart;
 
   @override
   State<ServiceAvailabilitySheet> createState() =>
@@ -51,6 +54,8 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   DateTime _selectedDate = DateTime.now();
 
   int _quantity = 1;
+  int _packages = 1;
+  int get _units => _selectedSlot?.pricingUnit == 'PER_PACKAGE' ? _packages : _quantity;
   bool _allowSplit = false;
 
   bool _refreshing = false;
@@ -84,19 +89,30 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     }
   }
 
-  int _remaining(CatalogSlot slot) => CartManager.instance.remainingFor(
-      widget.service.id,slot.id,slot.availableCapacity ?? 0,editingId:widget.editingId);
+  int _remaining(CatalogSlot slot) {
+    final cart = CartManager.instance;
+    final capacity = cart.remainingFor(widget.service.id, slot.id,
+        slot.availableCapacity ?? 0, editingId: widget.editingId);
+    final sale = ServicePromotionHelper.resolveOptionFlashSale(widget.service.flashSales,
+        slot.optionId ?? _optionId ?? widget.service.options.firstOrNull?.id);
+    return cart.availableUnits(capacity, sale, editingId: widget.editingId) * slot.guestsPerUnit;
+  }
 
   void _select(CatalogSlot? slot) {
     _selectedSlot=slot;
     if(slot==null)return;
-    final available=widget.isCartEdit ? _remaining(slot) : slot.availableCapacity ?? 0;
+    final available = _remaining(slot);
+    _packages = slot.pricingUnit != 'PER_PACKAGE' ? 1 :
+        (slot.id == widget.initialSlotId ? widget.initialUnits : slot.unitsFor(_quantity))
+        .clamp(1, available > 0 ? available ~/ slot.guestsPerUnit : 1);
+    if (slot.pricingUnit == 'PER_PACKAGE' && available > 0) {
+      _quantity = _quantity.clamp(_packages, _packages * slot.guestsPerUnit);
+    }
     if(available<=0 || _quantity<=available)return;
     _quantity=available;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if(!mounted)return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
-        Localizations.localeOf(context).languageCode=='en' ? 'Guest count reduced to $available.' : 'Đã giảm số khách xuống $available theo số chỗ còn lại.')));
+      FeedbackDialog.warning.show(context, Localizations.localeOf(context).languageCode=='en' ? 'Guest count reduced to $available.' : 'Đã giảm số khách xuống $available theo số chỗ còn lại.');
     });
   }
 
@@ -224,7 +240,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
 
   Future<void> _submitBooking() async {
     final slot = _selectedSlot;
-    if (slot == null || _holding) return;
+    if (slot == null || _holding || _quantity > _remaining(slot)) return;
 
     final optId = slot.optionId ?? _optionId ?? widget.service.options.firstOrNull?.id;
     if (optId == null) {
@@ -244,20 +260,23 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
         overrideBasePrice: slot.price?.round(),
       );
       final flashSaleId = promo.bestFlashSale?.flashSaleId;
-      final attemptSignature = '${slot.id}|$optId|$_quantity|$_allowSplit|$flashSaleId';
+      final attemptSignature = '${slot.id}|$optId|$_units|$_quantity|$_allowSplit|$flashSaleId';
       if (_holdAttemptSignature != attemptSignature || _holdIdempotencyKey == null) {
         _holdAttemptSignature = attemptSignature;
         _holdIdempotencyKey = OrderRepository.generateIdempotencyKey('hold');
       }
 
       // 1. Giữ chỗ (Hold Slot)
-      final hold = await _bookingRepository.hold(
-        slotId: slot.id,
-        optionId: optId,
-        quantity: _quantity,
-        participantsCount: _quantity,
-        allowSplit: _allowSplit,
-        flashSaleId: flashSaleId,
+      final hold = await _bookingRepository.holdItems(
+        BookingRepository.holdRows(
+          slotId: slot.id,
+          optionId: optId,
+          units: _units,
+          guests: _quantity,
+          perPackage: slot.pricingUnit == 'PER_PACKAGE',
+          allowSplit: _allowSplit,
+          flashSaleId: flashSaleId,
+        ),
         idempotencyKey: _holdIdempotencyKey,
       );
 
@@ -273,6 +292,8 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                 service: widget.service,
                 slot: ServiceSlotModel(
                   id: slot.id,
+                  pricingUnit: slot.pricingUnit,
+                  maxPaxPerPackage: slot.maxPaxPerPackage,
                   serviceId: widget.service.id,
                   date: DateTime.parse(slot.date),
                   startTime: slot.startTime,
@@ -281,6 +302,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                   bookedCount: 0,
                 ),
                 quantity: _quantity,
+                packageCount: _packages,
                 optionId: optId,
                 allowSplit: _allowSplit,
                 flashSaleId: flashSaleId,
@@ -319,7 +341,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
 
   void _addToCart() {
     final slot = _selectedSlot;
-    if (slot == null || _holding) return;
+    if (slot == null || _holding || _quantity > _remaining(slot)) return;
 
     final optId = slot.optionId ?? _optionId ?? widget.service.options.firstOrNull?.id;
     final promo = ServicePromotionHelper.summarize(
@@ -332,6 +354,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       service: widget.service,
       slot: slot,
       quantity: _quantity,
+      packageCount: _packages,
       optionId: optId,
       allowSplit: _allowSplit,
       flashSaleId: promo.bestFlashSale?.flashSaleId,
@@ -343,22 +366,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       setState(()=>_errorMessage=Localizations.localeOf(context).languageCode=='en' ? 'Not enough spots left after items in your cart.' : 'Không đủ chỗ sau khi tính các vé đã có trong giỏ.');
       return;
     }
-    _showAddToCartToast();
-  }
-
-  void _showAddToCartToast() {
-    final overlay = Overlay.of(context);
-    late OverlayEntry entry;
-    entry = OverlayEntry(
-      builder: (_) => _AddToCartToastWidget(
-        onDismissed: () {
-          if (entry.mounted) {
-            entry.remove();
-          }
-        },
-      ),
-    );
-    overlay.insert(entry);
+    FeedbackDialog.success.show(context, 'Đã thêm vào giỏ hàng');
   }
 
   String _formatPrice(num price) {
@@ -440,9 +448,17 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                       children: [
                         if (_errorMessage != null) _buildErrorBanner(),
 
-                        // A. GÓI DỊCH VỤ (NẾU CÓ TRÊN 1 GÓI)
+                        // A. GÓI DỊCH VỤ
                         if (widget.service.options.length > 1) ...[
                           _buildOptionSelector(),
+                          const SizedBox(height: 18),
+                        ] else if (widget.service.options.length == 1 &&
+                            widget.service.options.single.name.trim().isNotEmpty) ...[
+                          Text(widget.service.options.single.name.trim(),
+                              style: AppTypography.labelLg(
+                                color: AppColors.navyAnchor,
+                                fontWeight: FontWeight.w700,
+                              )),
                           const SizedBox(height: 18),
                         ],
 
@@ -526,18 +542,12 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
               ),
               IconButton(
                 onPressed: () => Navigator.pop(context),
-                icon: Container(
+                icon: Padding(
                   padding: const EdgeInsets.all(5),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerHigh.withValues(
-                      alpha: 0.6,
-                    ),
-                    shape: BoxShape.circle,
-                  ),
                   child: const Icon(
-                    Icons.close,
-                    size: 18,
-                    color: AppColors.onSurface,
+                    Icons.close_rounded,
+                    size: 22,
+                    color: AppColors.tertiary,
                   ),
                 ),
               ),
@@ -559,7 +569,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, color: AppColors.primary, size: 20),
+          const Icon(Icons.error_rounded, color: AppColors.error, size: 22),
           const SizedBox(width: 8),
           Expanded(child: LocalizedText(_errorMessage!)),
           TextButton(
@@ -627,7 +637,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                       if (isSelected) ...[
                         const Icon(
                           Icons.check_circle_rounded,
-                          size: 15,
+                          size: 22,
                           color: AppColors.secondary,
                         ),
                         const SizedBox(width: 6),
@@ -675,12 +685,8 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
         ),
         child: Row(
           children: [
-            Container(
+            Padding(
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.secondary.withValues(alpha: 0.10),
-                borderRadius: AppShapes.radiusSm,
-              ),
               child: const Icon(
                 Icons.calendar_month_rounded,
                 size: 22,
@@ -716,16 +722,12 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                 ],
               ),
             ),
-            Container(
+            Padding(
               padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainerHigh.withValues(alpha: 0.5),
-                shape: BoxShape.circle,
-              ),
               child: const Icon(
                 Icons.keyboard_arrow_down_rounded,
-                size: 20,
-                color: AppColors.secondary,
+                size: 22,
+                color: AppColors.tertiary,
               ),
             ),
           ],
@@ -736,8 +738,9 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
 
   /// Bộ chọn số lượng vé / số người tham gia và tùy chọn chia nhóm
   Widget _buildQuantitySection() {
-    final maxCapacity = (widget.isCartEdit && _selectedSlot!=null ? _remaining(_selectedSlot!) :
-        _selectedSlot?.availableCapacity ?? 0).clamp(1, 50);
+    final slot = _selectedSlot;
+    final limit = slot == null ? 0 : _remaining(slot);
+    final maxCapacity = slot?.pricingUnit == 'PER_PACKAGE' ? _packages * slot!.guestsPerUnit : limit;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -752,6 +755,20 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (slot != null && slot.pricingUnit == 'PER_PACKAGE')
+            Row(children: [
+              const Expanded(child: LocalizedText('Số gói')),
+              IconButton(icon: const Icon(Icons.remove_rounded), onPressed: _packages <= 1 ? null : () => setState(() {
+                _packages--;
+                _quantity = _quantity.clamp(1, _packages * slot.guestsPerUnit);
+              })),
+              Text('$_packages'),
+              IconButton(icon: const Icon(Icons.add_rounded), onPressed: _packages * slot.guestsPerUnit >= limit
+                  ? null : () => setState(() {
+                _packages++;
+                if (_quantity < _packages) _quantity = _packages;
+              })),
+            ]),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -767,7 +784,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Tối đa $maxCapacity người/suất',
+                    'Tối đa $maxCapacity khách',
                     style: const TextStyle(
                       fontSize: 11.5,
                       color: AppColors.onSurfaceVariant,
@@ -786,9 +803,9 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.remove, size: 18),
-                      color: _quantity > 1 ? AppColors.secondary : AppColors.outline,
-                      onPressed: _quantity > 1
+                      icon: const Icon(Icons.remove_rounded, size: 22),
+                      color: _quantity > _packages ? AppColors.secondary : AppColors.outline,
+                      onPressed: _quantity > _packages
                           ? () => setState(() => _quantity--)
                           : null,
                     ),
@@ -802,7 +819,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.add, size: 18),
+                      icon: const Icon(Icons.add_rounded, size: 22),
                       color: _quantity < maxCapacity ? AppColors.secondary : AppColors.outline,
                       onPressed: _quantity < maxCapacity
                           ? () => setState(() => _quantity++)
@@ -815,7 +832,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
           ),
 
           // Tùy chọn chia nhóm (chỉ hiện khi đi nhóm từ 2 người trở lên)
-          if (_quantity > 1) ...[
+          if (_quantity > 1 && slot?.pricingUnit != 'PER_PACKAGE') ...[
             const SizedBox(height: 12),
             const Divider(height: 1, color: AppColors.surfaceVariant),
             const SizedBox(height: 10),
@@ -879,9 +896,9 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
         child: Column(
           children: [
             Icon(
-              Icons.event_busy,
-              size: 44,
-              color: AppColors.outline.withValues(alpha: 0.6),
+              Icons.event_busy_rounded,
+              size: 24,
+              color: AppColors.iconWarning,
             ),
             const SizedBox(height: 10),
             LocalizedText(
@@ -906,8 +923,8 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                   children: [
                     const Icon(
                       Icons.calendar_today_rounded,
-                      size: 14,
-                      color: AppColors.secondary,
+                      size: 22,
+                      color: AppColors.tertiary,
                     ),
                     const SizedBox(width: 6),
                     LocalizedText(
@@ -940,7 +957,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
         if (morningSlots.isNotEmpty)
           _buildSessionGroup(
             title: 'Buổi sáng',
-            icon: Icons.wb_sunny_outlined,
+            icon: Icons.wb_sunny_rounded,
             slots: morningSlots,
           ),
         if (afternoonSlots.isNotEmpty) ...[
@@ -955,7 +972,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
           const SizedBox(height: 18),
           _buildSessionGroup(
             title: 'Hoàng hôn & Tối',
-            icon: Icons.nights_stay_outlined,
+            icon: Icons.nights_stay_rounded,
             slots: eveningSlots,
           ),
         ],
@@ -973,7 +990,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       children: [
         Row(
           children: [
-            Icon(icon, size: 16, color: AppColors.secondaryTeal),
+            Icon(icon, size: 22, color: AppColors.secondary),
             const SizedBox(width: 6),
             Text(
               title,
@@ -996,7 +1013,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
 
   Widget _buildSlotCard(CatalogSlot slot) {
     final isSelected = _selectedSlot?.id == slot.id;
-    final isBookable = slot.bookable && (widget.isCartEdit ? _remaining(slot) : (slot.availableCapacity ?? 0)) > 0;
+    final isBookable = slot.bookable && (_remaining(slot)) > 0;
     final capacity = slot.availableCapacity ?? 0;
     final startDisplay = slot.startTime.length >= 5
         ? slot.startTime.substring(0, 5)
@@ -1118,14 +1135,14 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   Widget _buildBottomBar() {
     final slot = _selectedSlot;
     final hasSelection = slot != null && slot.bookable &&
-        _quantity <= (widget.isCartEdit ? _remaining(slot) : (slot.availableCapacity ?? 0));
+        _units * slot.guestsPerUnit <= _remaining(slot);
     final optId = slot?.optionId ?? _optionId ?? widget.service.options.firstOrNull?.id;
     final promo = ServicePromotionHelper.summarize(
       widget.service,
       optionId: optId,
       overrideBasePrice: slot?.price?.round(),
     );
-    final totalPrice = promo.effectivePrice * _quantity;
+    final totalPrice = promo.effectivePrice * _units;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
@@ -1169,7 +1186,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                             if (promo.strikethroughPrice != null) ...[
                               const SizedBox(width: 6),
                               Text(
-                                _formatPrice(promo.strikethroughPrice! * _quantity),
+                                _formatPrice(promo.strikethroughPrice! * _units),
                                 style: AppTypography.bodySm(
                                   color: AppColors.outline,
                                 ).copyWith(
@@ -1183,7 +1200,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: LocalizedText(
-                              '⚡ Flash Sale -${promo.discountPercent}% • Còn ${promo.bestFlashSale!.remainingQuota} suất',
+                              'Flash Sale -${promo.discountPercent}% • Còn ${promo.bestFlashSale!.remainingQuota} suất',
                               style: AppTypography.labelSm(
                                 color: const Color(0xFFB91C1C),
                                 fontWeight: FontWeight.w700,
@@ -1206,7 +1223,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
               InkWell(
                 onTap: hasSelection
                     ? () {
-                        widget.onUpdateCart?.call(slot, _quantity);
+                        widget.onUpdateCart?.call(slot, _quantity, _units);
                         Navigator.of(context).pop();
                       }
                     : null,
@@ -1239,10 +1256,10 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                       const SizedBox(width: 6),
                       Icon(
                         Icons.check_rounded,
-                        size: 18,
+                        size: 22,
                         color: hasSelection
                             ? AppColors.onSecondary
-                            : AppColors.outline,
+                            : AppColors.tertiary,
                       ),
                     ],
                   ),
@@ -1270,10 +1287,10 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                   ),
                   child: Icon(
                     Icons.add_shopping_cart_rounded,
-                    size: 20,
+                    size: 22,
                     color: hasSelection && !_holding
                         ? AppColors.secondary
-                        : AppColors.outline,
+                        : AppColors.tertiary,
                   ),
                 ),
               ),
@@ -1319,10 +1336,10 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                             const SizedBox(width: 6),
                             Icon(
                               Icons.arrow_forward_rounded,
-                              size: 18,
+                              size: 22,
                               color: hasSelection
                                   ? AppColors.onSecondary
-                                  : AppColors.outline,
+                                  : AppColors.tertiary,
                             ),
                           ],
                         ),
@@ -1330,99 +1347,6 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
               ),
             ],
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Bảng thông báo dạng HUD nhỏ gọn xuất hiện giữa màn hình khi thêm giỏ hàng thành công
-class _AddToCartToastWidget extends StatefulWidget {
-  final VoidCallback onDismissed;
-  const _AddToCartToastWidget({required this.onDismissed});
-
-  @override
-  State<_AddToCartToastWidget> createState() => _AddToCartToastWidgetState();
-}
-
-class _AddToCartToastWidgetState extends State<_AddToCartToastWidget>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _opacity;
-  late Animation<double> _scale;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 220),
-    );
-    _opacity = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
-    _scale = Tween<double>(begin: 0.85, end: 1.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutBack),
-    );
-    _controller.forward();
-
-    // Hiển thị trong khoảng 2s rồi mờ dần và biến mất
-    Future.delayed(const Duration(milliseconds: 1750), () {
-      if (mounted) {
-        _controller.reverse().then((_) {
-          widget.onDismissed();
-        });
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Material(
-        color: Colors.transparent,
-        child: FadeTransition(
-          opacity: _opacity,
-          child: ScaleTransition(
-            scale: _scale,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 20),
-              decoration: BoxDecoration(
-                color: const Color(0xEB1E293B),
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black26,
-                    blurRadius: 18,
-                    offset: Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: const [
-                  Icon(
-                    Icons.check_circle_rounded,
-                    color: Color(0xFF22C55E),
-                    size: 46,
-                  ),
-                  SizedBox(height: 10),
-                  Text(
-                    'Đã thêm vào giỏ hàng',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
       ),
     );

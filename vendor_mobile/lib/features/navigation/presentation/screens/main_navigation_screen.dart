@@ -270,7 +270,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                   child: Icon(
                     isSelected ? activeIcon : icon,
                     size: 22,
-                    color: isSelected ? AppColors.secondary : AppColors.tertiary,
+                    color: isSelected ? AppColors.secondary : AppColors.iconNavInactive,
                   ),
                 ),
                 if (badgeCount > 0)

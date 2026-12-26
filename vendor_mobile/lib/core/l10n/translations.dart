@@ -1,6 +1,7 @@
 // English UI catalog. Vietnamese source phrases are stable lookup keys.
 // Numbered placeholders retain values from the existing presentation layer.
 const englishTranslations = <String, String>{
+  'Theo từng ca': 'Per time slot',
   " / khách": " / guest",
   " / {0} khách": " / {0} guests",
   " lúc 5:00 sáng tại Mỹ Khê (280.000đ/người) có huấn luyện viên kèm và chụp ảnh lưu niệm.":

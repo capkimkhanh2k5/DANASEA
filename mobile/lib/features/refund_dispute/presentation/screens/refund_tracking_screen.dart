@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -139,7 +140,7 @@ class _RefundTrackingScreenState extends State<RefundTrackingScreen> {
         backgroundColor: AppColors.surface,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.onSurface),
+          icon: const Icon(Icons.arrow_back_rounded, color: AppColors.tertiary),
           onPressed: () => Navigator.pop(context),
         ),
         title: LocalizedText(
@@ -230,8 +231,8 @@ class _RefundTrackingScreenState extends State<RefundTrackingScreen> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.shield_outlined,
-                        size: 20, color: AppColors.secondary),
+                    const Icon(Icons.shield_rounded,
+                        size: 22, color: AppColors.secondary),
                     const SizedBox(width: 8),
                     Expanded(
                       child: LocalizedText(
@@ -348,16 +349,16 @@ class _RefundTrackingScreenState extends State<RefundTrackingScreen> {
                   children: [
                     Icon(
                       isProcessed
-                          ? Icons.check_circle
+                          ? Icons.check_circle_rounded
                           : isFailed
-                              ? Icons.error_outline
-                              : Icons.sync,
-                      size: 12,
+                              ? Icons.error_rounded
+                              : Icons.sync_rounded,
+                      size: 22,
                       color: isProcessed
                           ? AppColors.onSecondaryContainer
                           : isFailed
                               ? AppColors.error
-                              : AppColors.onSurfaceVariant,
+                              : AppColors.tertiary,
                     ),
                     const SizedBox(width: 4),
                     LocalizedText(
@@ -463,18 +464,11 @@ class _RefundTrackingScreenState extends State<RefundTrackingScreen> {
                   ),
                 );
               } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: LocalizedText(
-                      'Xem chi tiết đơn ${ref.subOrderCode}',
-                    ),
-                    duration: const Duration(seconds: 1),
-                  ),
-                );
+                FeedbackDialog.info.show(context, 'Xem chi tiết đơn ${ref.subOrderCode}');
               }
             },
-            icon: const Icon(Icons.receipt_long,
-                size: 16, color: AppColors.secondary),
+            icon: const Icon(Icons.receipt_long_rounded,
+                size: 22, color: AppColors.secondary),
             label: LocalizedText(
               'Xem mã đơn gốc & hóa đơn',
               style: AppTypography.labelSm(color: AppColors.secondary),
