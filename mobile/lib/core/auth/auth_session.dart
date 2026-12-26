@@ -105,7 +105,13 @@ class AuthSession {
           (path == '/api/auth/refresh' || path == '/api/auth/logout')) {
         req.cookies.add(Cookie('refresh_token', _refresh!));
       }
-      if (data != null) req.write(jsonEncode(data));
+      if (data != null) {
+        if (req.headers.contentType?.mimeType == 'application/x-www-form-urlencoded') {
+          req.write(Uri(queryParameters: data.cast<String, String>()).query);
+        } else {
+          req.write(jsonEncode(data));
+        }
+      }
       final rttStopwatch = Stopwatch()..start();
       final response = await req.close().timeout(const Duration(seconds: 60));
       rttStopwatch.stop();

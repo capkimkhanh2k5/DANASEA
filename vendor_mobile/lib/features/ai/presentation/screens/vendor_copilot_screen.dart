@@ -1,6 +1,6 @@
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
-import 'dart:math' as math;
+import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
@@ -55,9 +55,10 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
   bool _isCanceling = false;
   int _recordingSeconds = 0;
   Timer? _recordingTimer;
-  Timer? _waveTimer;
+  final _speech = SpeechToText();
   final List<double> _waveLevels = List.generate(6, (_) => 0.2);
-  final math.Random _random = math.Random();
+  int _voiceSession = 0;
+  String _draftBeforeVoice = '';
   Offset _longPressStartPosition = Offset.zero;
 
   String _formatRecordDuration(int totalSeconds) {
@@ -104,67 +105,74 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     }
   }
 
-  void _startVoiceRecording() {
-    if (_isSending) return;
-    setState(() {
-      _isRecording = true;
-      _isCanceling = false;
-      _recordingSeconds = 0;
+  Future<void> _startVoiceRecording() async {
+    if(_isSending || _isRecording) return;
+    final session=++_voiceSession;
+    final en=Localizations.localeOf(context).languageCode=='en';
+    _draftBeforeVoice=_textController.text;
+    setState((){
+      _isRecording=true;
+      _isCanceling=false;
+      _recordingSeconds=0;
     });
-
-    _recordingTimer?.cancel();
-    _recordingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() => _recordingSeconds++);
-    });
-
-    _waveTimer?.cancel();
-    _waveTimer = Timer.periodic(const Duration(milliseconds: 90), (_) {
-      if (!mounted) return;
-      setState(() {
-        for (int i = 0; i < _waveLevels.length; i++) {
-          _waveLevels[i] = 0.15 + _random.nextDouble() * 0.85;
-        }
-      });
-    });
-
-    // Auto-populate context-aware speech transcript into text input
-    if (_textController.text.trim().isEmpty) {
-      final defaultQuery = (_pinnedContextTitle != null && _pinnedContextTitle!.isNotEmpty)
-          ? 'Dịch vụ này ngày mai có mấy ca và giá bao nhiêu?'
-          : 'Doanh thu hôm nay của gian hàng là bao nhiêu?';
-      _injectSpeechText(defaultQuery);
+    void unavailable() {
+      if(!mounted || session!=_voiceSession)return;
+      _finishVoice();
+      FeedbackDialog.error.show(context, en
+          ? 'Could not recognize speech. Check microphone permission and try again.'
+          : 'Không nhận được giọng nói. Kiểm tra quyền micro và thử lại.');
     }
+    try {
+      final ready=await _speech.initialize(options:[SpeechToText.androidNoBluetooth]);
+      if(!mounted || session!=_voiceSession)return;
+      if(!ready){unavailable();return;}
+      if(!_isRecording)return;
+      _speech.errorListener=(_)=>unavailable();
+      _speech.statusListener=(status){
+        if(mounted && session==_voiceSession && status==SpeechToText.doneStatus) _finishVoice();
+      };
+      _recordingTimer=Timer.periodic(const Duration(seconds:1),(_){
+        if(mounted && _isRecording)setState(()=>_recordingSeconds++);
+      });
+      await _speech.listen(
+        listenOptions:SpeechListenOptions(localeId:en?'en_US':'vi_VN',cancelOnError:true,listenMode:ListenMode.dictation),
+        onSoundLevelChange:(level){
+          if(!mounted || !_isRecording || session!=_voiceSession)return;
+          setState((){
+            _waveLevels.removeAt(0);
+            _waveLevels.add(((level+2)/12).clamp(0.05,1.0));
+          });
+        },
+        onResult:(result){
+          if(!mounted || session!=_voiceSession || _isCanceling || _isSending)return;
+          final words=result.recognizedWords.trim();
+          if(words.isEmpty)return;
+          final text='$_draftBeforeVoice${_draftBeforeVoice.isEmpty?"":" "}$words';
+          _textController.value=TextEditingValue(text:text,selection:TextSelection.collapsed(offset:text.length));
+          if(result.finalResult)_finishVoice();
+        });
+    } catch(_){unavailable();}
   }
 
-  void _injectSpeechText(String text) {
-    setState(() {
-      _textController.text = text;
-      _textController.selection = TextSelection.fromPosition(
-        TextPosition(offset: _textController.text.length),
-      );
-    });
-  }
-
-  void _stopVoiceRecording() {
+  void _finishVoice(){
     _recordingTimer?.cancel();
-    _waveTimer?.cancel();
-    setState(() {
-      _isRecording = false;
-      _isCanceling = false;
-      _recordingSeconds = 0;
+    if(mounted)setState((){
+      _isRecording=false;
+      _isCanceling=false;
+      _recordingSeconds=0;
     });
   }
 
-  void _cancelVoiceRecording() {
-    _recordingTimer?.cancel();
-    _waveTimer?.cancel();
-    setState(() {
-      _isRecording = false;
-      _isCanceling = false;
-      _recordingSeconds = 0;
-      _textController.clear();
-    });
+  void _stopVoiceRecording(){
+    _finishVoice();
+    unawaited(_speech.stop().catchError((_){ }));
+  }
+
+  void _cancelVoiceRecording(){
+    _voiceSession++;
+    _finishVoice();
+    _textController.text=_draftBeforeVoice;
+    unawaited(_speech.cancel().catchError((_){ }));
   }
 
   String _formatShortCode(String raw, {String prefix = 'ORD'}) {
@@ -203,7 +211,10 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
   @override
   void dispose() {
     _recordingTimer?.cancel();
-    _waveTimer?.cancel();
+    _voiceSession++;
+    _speech.errorListener = null;
+    _speech.statusListener = null;
+    if (_speech.isListening) unawaited(_speech.cancel().catchError((_) {}));
     _orbAnimController.dispose();
     _textController.dispose();
     _scrollController.dispose();

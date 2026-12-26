@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/data/vendor_store.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -372,7 +373,8 @@ class _VendorAccessScreenState extends State<VendorAccessScreen> {
               : () async {
                   try {
                     await session.logout();
-                  } catch (_) {}
+                    } catch (_) {}
+                    VendorStore.instance.resetStore();
                   if (context.mounted)
                     Navigator.of(context).pushAndRemoveUntil(
                       MaterialPageRoute(

@@ -73,6 +73,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
 
     if (confirm == true) {
       try { await AuthSession.instance.logout(); } catch (_) {}
+      _db.resetStore();
       if (!mounted) return;
       Navigator.pushAndRemoveUntil(
         context,

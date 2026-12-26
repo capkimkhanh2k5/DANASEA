@@ -5,6 +5,24 @@ import 'package:vendor_mobile/core/data/vendor_repositories.dart';
 import 'package:vendor_mobile/core/models/vendor_models.dart';
 
 void main() {
+  test('Finalized is unpaid and absent settlement counts remain unknown', () {
+    final summary = VendorSettlementRepository.parseSettlement({
+      'status': 'FINALIZED', 'grossAmount': 650000, 'netPayableAmount': 585000,
+    });
+    expect(summary.paid, isFalse);
+    expect(summary.orderCount, isNull);
+    final detail = VendorSettlementRepository.parseSettlement({
+      'status': 'PAID',
+      'lineItems': [
+        {'subOrderId': 's1', 'netAmount': 585000},
+        {'subOrderId': 's2', 'isExcluded': true},
+      ],
+    });
+    expect(detail.paid, isTrue);
+    expect(detail.orderCount, 1);
+    expect(detail.includedOrders!.single.net, 585000);
+  });
+
   test('Missing settlement amounts differ from real zeroes', () {
     final missing = VendorOrderRepository.parseSubOrder({'finalAmount': 300000});
     expect(missing.commissionRate, isNull);

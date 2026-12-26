@@ -25,7 +25,7 @@ class ChatListScreen extends StatefulWidget {
 class _ChatListScreenState extends State<ChatListScreen> {
   final _db = VendorStore.instance;
   String _searchQuery = '';
-  String _filter = 'all'; // all, unread, departing
+  String _filter = 'all'; // all, unread
 
   @override
   void initState() {
@@ -201,8 +201,6 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   _buildTab('all', 'Tất cả tin nhắn', _db.conversations.length),
                   const SizedBox(width: 8),
                   _buildTab('unread', 'Chưa đọc', unreadTotal),
-                  const SizedBox(width: 8),
-                  _buildTab('departing', 'Khách sắp xuất bến', 2),
                 ],
               ),
             ),
@@ -385,7 +383,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                               const SizedBox(width: 4),
                               Expanded(
                                 child: LocalizedText(
-                                  '${conv.serviceName} • 28/10',
+                                  '${conv.serviceName}',
                                   style: const TextStyle(fontSize: 10, color: AppColors.tertiary),
                                   overflow: TextOverflow.ellipsis,
                                 ),

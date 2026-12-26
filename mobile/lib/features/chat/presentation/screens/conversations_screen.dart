@@ -276,7 +276,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
       '${tr(context, 'Tất cả')} ($totalCount)',
       '${tr(context, 'Chưa đọc')} ($unreadTotal)',
       '${tr(context, 'Đang có tour')} ($withOrderCount)',
-      tr(context, 'Hỗ trợ CSKH'),
     ];
 
     final convs = _filteredConversations;

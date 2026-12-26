@@ -540,7 +540,7 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
                           ),
                           const SizedBox(width: 2),
                           Text(
-                            'Còn ${item.remainingQuota} suất',
+                            AppLanguage.instance.code == 'en' ? '${item.remainingQuota} left' : 'Còn ${item.remainingQuota} suất',
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 9.5,
@@ -601,19 +601,6 @@ class _FlashSaleSectionState extends State<FlashSaleSection> {
                                   fontSize: 10.5,
                                 ),
                           ),
-                        const SizedBox(height: 5),
-                        // PROGRESS BAR
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(3),
-                          child: const LinearProgressIndicator(
-                            value: 0.78,
-                            backgroundColor: Color(0xFFFFEBEE),
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              Color(0xFFFF5252),
-                            ),
-                            minHeight: 4,
-                          ),
-                        ),
                       ],
                     ),
                   ],

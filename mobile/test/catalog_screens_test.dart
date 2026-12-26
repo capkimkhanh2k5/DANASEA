@@ -129,7 +129,9 @@ void main() {
     expect(find.text('Exception: Unavailable'), findsNothing);
   });
 
-  testWidgets('D12 removing the last item updates cart listeners', (tester) async {
+  testWidgets('C04 cart shows the date and time, D12 removal updates listeners', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final cart = CartManager.instance;
     addTearDown(cart.clear);
     final slot = CatalogSlot(
@@ -155,7 +157,10 @@ void main() {
     cart.addListener(listener);
     addTearDown(() => cart.removeListener(listener));
     await tester.pumpWidget(const MaterialApp(home: CartScreen()));
-    await tester.tap(find.byIcon(Icons.delete_outline));
+    final date = slot.date.split('-').reversed.join('/');
+    expect(find.text('$date • 08:00 - 09:00'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byIcon(Icons.delete_rounded));
     await tester.pump();
     expect(count, 0);
   });
@@ -168,8 +173,8 @@ void main() {
     repo.pending.single.complete(const CatalogPage([], 0, 0));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.byIcon(Icons.search_off), findsOneWidget);
-    expect(find.ancestor(of: find.byIcon(Icons.search_off),
+    expect(find.byIcon(Icons.search_off_rounded), findsOneWidget);
+    expect(find.ancestor(of: find.byIcon(Icons.search_off_rounded),
         matching: find.byType(SingleChildScrollView)), findsOneWidget);
   });
 
@@ -216,7 +221,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    for (final icon in [Icons.add_shopping_cart_rounded, Icons.arrow_forward]) {
+    for (final icon in [Icons.add_shopping_cart_rounded, Icons.arrow_forward_rounded]) {
       final button = find
           .ancestor(of: find.byIcon(icon).last, matching: find.byType(InkWell))
           .first;
@@ -261,7 +266,7 @@ void main() {
     expect(find.text('public-service'), findsOneWidget);
   });
 
-  testWidgets('tapping on-sale chip sends onSale: true', (tester) async {
+  testWidgets('on-sale chip enables filtering and modal reset clears it', (tester) async {
     final repo = FakeCatalog();
     await tester.pumpWidget(MaterialApp(home: SearchScreen(repository: repo)));
     expect(repo.onSales.last, isNull);
@@ -269,13 +274,22 @@ void main() {
     repo.pending.first.complete(CatalogPage([], 0, 0));
     await tester.pumpAndSettle();
 
-    final chip = find.text('⚡ Đang ưu đãi').evaluate().isNotEmpty
-        ? find.text('⚡ Đang ưu đãi')
-        : find.text('⚡ On sale');
+    final chip = find.text('Đang ưu đãi').evaluate().isNotEmpty
+        ? find.text('Đang ưu đãi')
+        : find.text('On sale');
     await tester.ensureVisible(chip);
     await tester.tap(chip);
     await tester.pump();
 
     expect(repo.onSales.last, isTrue);
+    repo.pending.last.complete(CatalogPage([], 0, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining(RegExp(r'^(Đặt lại|Reset)$')));
+    await tester.pump();
+    expect(repo.onSales.last, isNull);
+    repo.pending.last.complete(CatalogPage([], 0, 0));
+    await tester.pumpAndSettle();
   });
 }

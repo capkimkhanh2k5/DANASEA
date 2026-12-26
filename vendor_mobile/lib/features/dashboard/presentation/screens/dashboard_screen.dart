@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -40,26 +41,53 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   final _db = VendorStore.instance;
   bool _isBalanceVisible = true;
+  bool _loadingSlots = true;
+  bool _slotsUnavailable = false;
+  Timer? _clock;
 
   @override
   void initState() {
     super.initState();
     _db.addListener(_onDbChanged);
     _loadDashboardData();
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   Future<void> _loadDashboardData() async {
+    if (!_loadingSlots) setState(() => _loadingSlots = true);
+    var failed = false;
     try {
       await Future.wait([
+        VendorNotificationRepository().getNotifications().catchError((_) => _db.notifications),
         VendorProfileRepository().getVendorProfile().catchError((_) => _db.currentVendor),
         VendorOrderRepository().getSubOrders().catchError((_) => _db.subOrders),
         VendorServiceRepository().getServices().catchError((_) => _db.services),
         VendorSettlementRepository().getSettlements().catchError((_) => _db.settlements),
       ]);
-      if (_db.services.isNotEmpty) {
-        await VendorSlotRepository().getSlotsForService(_db.services.first.serviceId, DateTime.now()).catchError((_) => <ServiceSlotModel>[]);
+      if (!mounted) return;
+      failed = _db.staleSources.contains('Dịch vụ');
+      final repo = VendorSlotRepository();
+      final ids = _db.services.map((s) => s.serviceId).where((id) => id.isNotEmpty).toSet();
+      for (final id in ids) {
+        if (!mounted) return;
+        try {
+          await repo.getSlotsForService(id, DateTime.now());
+        } catch (_) {
+          failed = true;
+        }
       }
-    } catch (_) {}
+    } catch (_) {
+      failed = true;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loadingSlots = false;
+          _slotsUnavailable = failed;
+        });
+      }
+    }
   }
 
   String _cleanVendorName(String raw) {
@@ -105,6 +133,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   void dispose() {
+    _clock?.cancel();
     _db.removeListener(_onDbChanged);
     super.dispose();
   }
@@ -198,7 +227,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final reviewCount = _db.reviews.length;
 
     // Next upcoming slot
-    final nextSlot = slots.isNotEmpty ? slots.first : null;
+    final nextSlot = _loadingSlots || _slotsUnavailable ? null : nextDeparture(slots, _db.services.map((s) => s.serviceId).toSet(), DateTime.now());
     final nextService = nextSlot != null && _db.services.isNotEmpty
         ? _db.services.firstWhere((s) => s.serviceId == nextSlot.serviceId, orElse: () => _db.services.first)
         : null;
@@ -252,6 +281,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               );
             },
           ),
+          IconButton(
+            icon: const Icon(Icons.chat_outlined),
+            onPressed: widget.onOpenChat ?? () => Navigator.pushNamed(context, '/chat'),
+          ),
           Stack(
             alignment: Alignment.center,
             children: [
@@ -259,6 +292,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 icon: const Icon(Icons.notifications_none_rounded, color: AppColors.secondary, size: 24),
                 onPressed: _openNotifications,
               ),
+              if (_db.notifications.any((item) => !item.isRead))
               Positioned(
                 top: 10,
                 right: 12,
@@ -695,7 +729,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         color: AppColors.secondary,
                                       ),
                                     ),
-                                    Container(
+                          if (nextSlot != null) Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                       decoration: BoxDecoration(
                                         color: const Color(0xFFE0F2FE),
@@ -715,7 +749,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 const SizedBox(height: 4),
                                 Text(
                                   (AppLanguage.instance.code == 'en' ? (nextService?.nameEn.isNotEmpty == true ? nextService!.nameEn : nextService?.nameVi) : nextService?.nameVi) ??
-                                      (nextSlot != null ? tr(context, 'Ca chạy đã lên lịch') : tr(context, 'Chưa có ca chạy hôm nay')),
+                                      tr(context, _loadingSlots
+                                          ? 'Đang tải lịch ca…'
+                                          : _slotsUnavailable
+                                              ? 'Không tải đủ lịch ca. Kéo xuống để thử lại.'
+                                              : 'Không có ca sắp tới hôm nay'),
                                   style: const TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.bold,
@@ -730,10 +768,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Builder(
+                      if (nextSlot != null)
+                        Builder(
                         builder: (context) {
-                          final int booked = nextSlot?.bookedCount ?? 0;
-                          final int capacity = nextSlot?.capacity ?? 0;
+                          final int booked = nextSlot.bookedCount;
+                          final int capacity = nextSlot.capacity;
                           final double fillRatio = capacity > 0
                               ? (booked / capacity).clamp(0.0, 1.0)
                               : 0.0;

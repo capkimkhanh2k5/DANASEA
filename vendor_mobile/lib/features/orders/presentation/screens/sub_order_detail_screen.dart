@@ -846,7 +846,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                                           ? _db.services.firstWhere((s) => s.id == _order.serviceId).locationName
                                           : (_db.vendor.businessAddress != null && _db.vendor.businessAddress!.isNotEmpty
                                               ? _db.vendor.businessAddress!
-                                              : '51 Võ Nguyên Giáp, Đà Nẵng'),
+                                              : tr(context, 'Chưa có địa chỉ')),
                                       style: const TextStyle(fontSize: 11, color: AppColors.tertiary, fontWeight: FontWeight.w500),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,

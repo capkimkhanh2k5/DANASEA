@@ -3,10 +3,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'core/theme/app_theme.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'features/cart/data/cart_manager.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppLanguage.instance.initialize();
+  CartManager.instance.initialize(await SharedPreferences.getInstance());
   runApp(const DanaSeaApp());
 }
 

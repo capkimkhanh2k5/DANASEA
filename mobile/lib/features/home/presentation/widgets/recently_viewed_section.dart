@@ -33,6 +33,7 @@ class _RecentlyViewedSectionState extends State<RecentlyViewedSection> {
     super.initState();
     store = widget.store ?? LibraryStore.instance;
     store.addListener(_onStoreChanged);
+    AppLanguage.instance.addListener(_languageChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) store.loadRecent();
     });
@@ -40,8 +41,20 @@ class _RecentlyViewedSectionState extends State<RecentlyViewedSection> {
 
   @override
   void dispose() {
+    AppLanguage.instance.removeListener(_languageChanged);
     store.removeListener(_onStoreChanged);
     super.dispose();
+  }
+
+  int _revision = 0;
+  final _fetching = <String>{};
+
+  void _languageChanged() {
+    _revision++;
+    _serviceCache.clear();
+    _fetching.clear();
+    store.loadRecent();
+    _onStoreChanged();
   }
 
   void _onStoreChanged() {
@@ -54,14 +67,20 @@ class _RecentlyViewedSectionState extends State<RecentlyViewedSection> {
   }
 
   Future<void> _hydrateService(String serviceId) async {
+    if (!_fetching.add(serviceId)) return;
+    final revision = _revision;
     try {
       final detail = await _catalog.detail(serviceId);
-      if (mounted) {
+      if (mounted && revision == _revision) {
         setState(() {
           _serviceCache[serviceId] = detail;
         });
       }
-    } catch (_) {}
+    } catch (_) {
+      // Retry on the next store update.
+    } finally {
+      if (revision == _revision) _fetching.remove(serviceId);
+    }
   }
 
   String _formatPrice(int price) {
@@ -140,7 +159,7 @@ class _RecentlyViewedSectionState extends State<RecentlyViewedSection> {
               InkWell(
                 onTap: widget.onClearHistory ?? store.loadRecent,
                 child: LocalizedText(
-                  'Xóa lịch sử',
+                  widget.onClearHistory == null ? 'Tải lại' : 'Xóa lịch sử',
                   style: AppTypography.labelSm(color: AppColors.outline),
                 ),
               ),

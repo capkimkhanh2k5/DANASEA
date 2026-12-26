@@ -178,7 +178,7 @@ class ServiceModel {
   final double longitude;
   final ServiceStatus status;
   final String waiverContent;
-  final bool weatherSensitive;
+  final bool? weatherSensitive;
   final double? minWindKmh;
   final double? maxWaveM;
   final double avgRating;
@@ -219,7 +219,7 @@ class ServiceModel {
     required this.longitude,
     this.status = ServiceStatus.published,
     required this.waiverContent,
-    this.weatherSensitive = true,
+    this.weatherSensitive,
     this.minWindKmh,
     this.maxWaveM,
     this.avgRating = 0.0,
@@ -573,6 +573,7 @@ class DisputeModel {
 // ==========================================
 
 class ReviewModel {
+  final String? serviceName;
   final String id;
   final String subOrderId;
   final String customerId;
@@ -593,6 +594,7 @@ class ReviewModel {
   final DateTime? updatedAt;
 
   const ReviewModel({
+    this.serviceName,
     required this.id,
     required this.subOrderId,
     required this.customerId,

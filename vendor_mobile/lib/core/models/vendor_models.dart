@@ -1811,3 +1811,21 @@ class VendorCopilotRefundModel {
 }
 
 
+
+ServiceSlotModel? nextDeparture(Iterable<ServiceSlotModel> slots, Set<String> serviceIds, DateTime now) {
+  final today = now.toUtc().add(const Duration(hours: 7)).toIso8601String().split('T').first;
+  DateTime? earliest;
+  ServiceSlotModel? result;
+  for (final slot in slots) {
+    if (!serviceIds.contains(slot.serviceId) || slot.status != SlotStatus.open) continue;
+    final day = slot.date.toIso8601String().split('T').first;
+    if (day != today) continue;
+    final start = DateTime.tryParse('${day}T${slot.startTime}+07:00');
+    if (start == null || !start.isAfter(now)) continue;
+    if (earliest == null || start.isBefore(earliest)) {
+      earliest = start;
+      result = slot;
+    }
+  }
+  return result;
+}

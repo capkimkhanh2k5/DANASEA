@@ -1,6 +1,7 @@
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'help_screen.dart';
+import '../../../reviews/presentation/screens/my_reviews_screen.dart';
 import 'partner_application_screen.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -8,7 +9,6 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../home/presentation/screens/home_screen.dart';
-import '../../../cart/data/cart_manager.dart';
 import '../../../chat/presentation/screens/ai_assistant_screen.dart';
 import '../../../chat/presentation/screens/conversations_screen.dart';
 import '../../../notifications/presentation/screens/notifications_screen.dart';
@@ -313,7 +313,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 try {
                   await AuthSession.instance.logout();
                 } catch (_) {}
-                CartManager.instance.clear();
                 if (!context.mounted) return;
                 Navigator.pop(context);
                 Navigator.pushAndRemoveUntil(
@@ -520,6 +519,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     icon: Icons.storefront_rounded,
                     title: Localizations.localeOf(context).languageCode=='en' ? 'Become a partner' : 'Đăng ký đối tác',
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PartnerApplicationScreen())),
+                  ),
+                  const Divider(height: 1),
+                  _buildMenuTile(
+                    icon: Icons.rate_review_outlined,
+                    title: tr(context, 'Đánh giá của tôi'),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyReviewsScreen())),
                   ),
                   const Divider(height: 1),
                   _buildMenuTile(

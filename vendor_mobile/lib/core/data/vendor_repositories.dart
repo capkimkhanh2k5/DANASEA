@@ -720,24 +720,20 @@ class VendorServiceRepository implements IVendorServiceRepository {
   Future<List<Map<String, String>>> getServiceImagesWithIds(
     String serviceId,
   ) async {
-    try {
-      final json = await _session.request('/api/vendor/services/$serviceId');
-      final images = <Map<String, String>>[];
-      if (json['images'] is List) {
-        for (final img in json['images']) {
-          if (img is Map) {
-            final id = (img['id'] ?? '').toString();
-            final url = (img['url'] ?? img['imageUrl'] ?? '').toString();
-            if (url.isNotEmpty) {
-              images.add({'id': id, 'url': url});
-            }
+    final json = await _session.request('/api/vendor/services/$serviceId');
+    final images = <Map<String, String>>[];
+    if (json['images'] is List) {
+      for (final img in json['images']) {
+        if (img is Map) {
+          final id = (img['id'] ?? '').toString();
+          final url = (img['url'] ?? img['imageUrl'] ?? '').toString();
+          if (url.isNotEmpty) {
+            images.add({'id': id, 'url': url});
           }
         }
       }
-      return images;
-    } catch (_) {
-      return [];
     }
+    return images;
   }
 
   @override
@@ -2334,41 +2330,37 @@ class VendorNotificationRepository implements IVendorNotificationRepository {
     String? startTime,
     String? endTime,
   }) async {
-    try {
-      final params = <String>[];
-      if (slotId != null &&
-          slotId.isNotEmpty &&
-          RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(slotId)) {
-        params.add('slotId=$slotId');
-      } else {
-        final date = bookingDate ?? DateTime.now();
-        final dateStr = date.toIso8601String().split('T').first;
-        params.add('bookingDate=$dateStr');
-        if (categoryId != null &&
-            RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(categoryId)) {
-          params.add('categoryId=$categoryId');
-        } else if (categorySlug != null && categorySlug.isNotEmpty) {
-          params.add('categorySlug=$categorySlug');
-        }
-        if (latitude != null) params.add('latitude=$latitude');
-        if (longitude != null) params.add('longitude=$longitude');
-        if (startTime != null && startTime.isNotEmpty) {
-          final st = startTime.length == 5 ? '$startTime:00' : startTime;
-          params.add('startTime=$st');
-        }
-        if (endTime != null && endTime.isNotEmpty) {
-          final et = endTime.length == 5 ? '$endTime:00' : endTime;
-          params.add('endTime=$et');
-        }
+    final params = <String>[];
+    if (slotId != null &&
+        slotId.isNotEmpty &&
+        RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(slotId)) {
+      params.add('slotId=$slotId');
+    } else {
+      final date = bookingDate ?? DateTime.now();
+      final dateStr = date.toIso8601String().split('T').first;
+      params.add('bookingDate=$dateStr');
+      if (categoryId != null &&
+          RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(categoryId)) {
+        params.add('categoryId=$categoryId');
+      } else if (categorySlug != null && categorySlug.isNotEmpty) {
+        params.add('categorySlug=$categorySlug');
       }
-      final query = params.isNotEmpty ? '?${params.join("&")}' : '';
-      final json = await _session.request(
-        '/api/weather/advance-safety-check$query',
-      );
-      return AdvanceSafetyCheckModel.fromJson(json);
-    } catch (_) {
-      return const AdvanceSafetyCheckModel();
+      if (latitude != null) params.add('latitude=$latitude');
+      if (longitude != null) params.add('longitude=$longitude');
+      if (startTime != null && startTime.isNotEmpty) {
+        final st = startTime.length == 5 ? '$startTime:00' : startTime;
+        params.add('startTime=$st');
+      }
+      if (endTime != null && endTime.isNotEmpty) {
+        final et = endTime.length == 5 ? '$endTime:00' : endTime;
+        params.add('endTime=$et');
+      }
     }
+    final query = params.isNotEmpty ? '?${params.join("&")}' : '';
+    final json = await _session.request(
+      '/api/weather/advance-safety-check$query',
+    );
+    return AdvanceSafetyCheckModel.fromJson(json);
   }
 }
 
@@ -2383,17 +2375,13 @@ class VendorDashboardRepository implements IVendorDashboardRepository {
     DateTime? from,
     DateTime? to,
   }) async {
-    try {
-      final params = <String>[];
-      if (from != null)
-        params.add('from=${from.toIso8601String().split("T").first}');
-      if (to != null) params.add('to=${to.toIso8601String().split("T").first}');
-      final query = params.isNotEmpty ? '?${params.join("&")}' : '';
-      final json = await _session.request('/api/vendor/dashboard$query');
-      return VendorDashboardModel.fromJson(json);
-    } catch (_) {
-      return const VendorDashboardModel();
-    }
+    final params = <String>[];
+    if (from != null)
+      params.add('from=${from.toIso8601String().split("T").first}');
+    if (to != null) params.add('to=${to.toIso8601String().split("T").first}');
+    final query = params.isNotEmpty ? '?${params.join("&")}' : '';
+    final json = await _session.request('/api/vendor/dashboard$query');
+    return VendorDashboardModel.fromJson(json);
   }
 }
 
@@ -2411,13 +2399,9 @@ class VendorReportRepository implements IVendorReportRepository {
   }) async {
     final fromStr = from.toIso8601String().split('T').first;
     final toStr = to.toIso8601String().split('T').first;
-    try {
-      return await _session.request(
-        '/api/vendor/reports/revenue?from=$fromStr&to=$toStr&groupBy=$groupBy',
-      );
-    } catch (_) {
-      return <String, dynamic>{};
-    }
+    return await _session.request(
+      '/api/vendor/reports/revenue?from=$fromStr&to=$toStr&groupBy=$groupBy',
+    );
   }
 
   @override
@@ -2428,13 +2412,9 @@ class VendorReportRepository implements IVendorReportRepository {
   }) async {
     final fromStr = from.toIso8601String().split('T').first;
     final toStr = to.toIso8601String().split('T').first;
-    try {
-      return await _session.request(
-        '/api/vendor/reports/bookings?from=$fromStr&to=$toStr&groupBy=$groupBy',
-      );
-    } catch (_) {
-      return <String, dynamic>{};
-    }
+    return await _session.request(
+      '/api/vendor/reports/bookings?from=$fromStr&to=$toStr&groupBy=$groupBy',
+    );
   }
 
   @override

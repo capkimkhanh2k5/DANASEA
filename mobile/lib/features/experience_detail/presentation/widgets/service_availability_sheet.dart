@@ -1112,9 +1112,9 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                 borderRadius: AppShapes.radiusFull,
               ),
               child: Text(
-                !isBookable
-                    ? 'Hết ca'
-                    : 'Còn $capacity',
+                Localizations.localeOf(context).languageCode == 'en'
+                    ? (isBookable ? '$capacity left' : 'Unavailable')
+                    : (isBookable ? 'Còn $capacity' : 'Hết ca'),
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,

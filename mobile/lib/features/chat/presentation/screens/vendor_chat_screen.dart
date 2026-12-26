@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
+import '../../../../core/data/dispute_repository.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
@@ -29,6 +32,43 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
   bool _isSending = false;
   String? _errorMessage;
   String? _pendingAttachmentUrl;
+  XFile? _pickedImage;
+  bool get _hasImage => _pickedImage != null || _pendingAttachmentUrl != null;
+
+  void _clearImage() {
+    _pickedImage = null;
+    _pendingAttachmentUrl = null;
+  }
+
+  Future<void> _chooseAttachment() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.photo_library_outlined),title: const LocalizedText('Chọn từ thư viện'),onTap: () => Navigator.pop(ctx,'gallery')),
+        ListTile(leading: const Icon(Icons.camera_alt_outlined),title: const LocalizedText('Chụp ảnh'),onTap: () => Navigator.pop(ctx,'camera')),
+        ListTile(leading: const Icon(Icons.link),title: const LocalizedText('Đính kèm đường dẫn hình ảnh'),onTap: () => Navigator.pop(ctx,'link')),
+      ])),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'link') return _promptAttachmentUrl();
+    try {
+      final image = await ImagePicker().pickImage(
+        source: choice == 'gallery' ? ImageSource.gallery : ImageSource.camera,
+        maxWidth: 2048, maxHeight: 2048, imageQuality: 85,
+      );
+      if (image == null || !mounted) return;
+      final valid = RegExp(r'\.(jpe?g|png|webp)$',caseSensitive:false).hasMatch(image.path) &&
+          await image.length() <= 5 * 1024 * 1024;
+      if (!mounted) return;
+      if (!valid) {
+        FeedbackDialog.warning.show(context, tr(context,'Chọn ảnh JPEG, PNG hoặc WebP tối đa 5 MB.'));
+        return;
+      }
+      setState(() { _pickedImage = image; _pendingAttachmentUrl = null; });
+    } catch (_) {
+      if (mounted) FeedbackDialog.error.show(context,tr(context,'Không thể mở ảnh. Vui lòng kiểm tra quyền truy cập.'));
+    }
+  }
 
   final List<String> _quickPrompts = [
     'Điểm gửi xe ở đâu?',
@@ -164,7 +204,13 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
     );
     urlController.dispose();
     if (result == null || !mounted) return;
+    final uri = Uri.tryParse(result);
+    if (result.isNotEmpty && (uri == null || uri.scheme != 'https' || uri.host.isEmpty)) {
+      FeedbackDialog.warning.show(context,tr(context,'Vui lòng nhập liên kết HTTPS hợp lệ.'));
+      return;
+    }
     setState(() {
+      _pickedImage = null;
       _pendingAttachmentUrl = result.isEmpty ? null : result;
     });
   }
@@ -173,13 +219,19 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
     if (_isSending) return;
     final rawText = customText ?? _textController.text.trim();
     final content =
-        rawText.isEmpty && _pendingAttachmentUrl != null
+        rawText.isEmpty && customText == null && _hasImage
             ? '[Hình ảnh đính kèm]'
             : rawText;
     if (content.isEmpty) return;
 
     setState(() => _isSending = true);
     try {
+      if (customText == null && _pickedImage != null && _pendingAttachmentUrl == null) {
+        // Use the same image upload as reviews. Selection alone never uploads.
+        final url = await DisputeRepository().uploadEvidenceFromPath(_pickedImage!.path);
+        if (!mounted) return;
+        _pendingAttachmentUrl = url;
+      }
       final created = await _repository.sendMessage(
         conversationId: widget.conversation.id,
         content: content,
@@ -190,7 +242,7 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
         _messages = [..._messages, created];
         if (customText == null) {
           _textController.clear();
-          _pendingAttachmentUrl = null;
+          _clearImage();
         }
       });
       _scrollToBottom();
@@ -268,12 +320,7 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                       ),
                     ],
                   ),
-                  LocalizedText(
-                    'Đang hoạt động trên biển',
-                    style: AppTypography.bodySm(
-                      color: AppColors.secondary,
-                    ).copyWith(fontSize: 10),
-                  ),
+                    if (conv.isOnline) const LocalizedText('Đang trực tuyến'),
                 ],
               ),
             ),
@@ -285,15 +332,6 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
             icon: const Icon(Icons.sync_rounded, color: AppColors.secondary),
             onPressed:
                 _isLoading ? null : () => _loadMessages(incremental: true),
-          ),
-          IconButton(
-            icon: const Icon(
-              Icons.phone_rounded,
-              color: AppColors.tertiary,
-            ),
-            onPressed: () {
-              FeedbackDialog.info.show(context, 'Liên hệ trực tiếp đối tác ${conv.vendorName} qua kênh tin nhắn này');
-            },
           ),
         ],
       ),
@@ -493,14 +531,16 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                     ),
           ),
 
-          if (_pendingAttachmentUrl != null)
+          if (_hasImage)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
               color: AppColors.secondaryContainer.withValues(alpha: 0.4),
               child: Row(
                 children: [
-                  const Icon(
+                  if (_pickedImage != null)
+                    Image.file(File(_pickedImage!.path), width: 44, height: 44, cacheWidth: 120, fit: BoxFit.cover)
+                  else const Icon(
                     Icons.attachment_rounded,
                     size: 22,
                     color: AppColors.secondary,
@@ -508,7 +548,7 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      _pendingAttachmentUrl!,
+                      _pickedImage?.name ?? _pendingAttachmentUrl!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.bodySm(color: AppColors.onSurface),
@@ -519,7 +559,7 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                     onPressed:
-                        () => setState(() => _pendingAttachmentUrl = null),
+                        _isSending ? null : () => setState(_clearImage),
                   ),
                 ],
               ),
@@ -574,12 +614,12 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
               children: [
                 IconButton(
                   icon: Icon(
-                    _pendingAttachmentUrl != null
+                    _hasImage
                         ? Icons.photo_library_rounded
                         : Icons.add_photo_alternate_rounded,
                     color: AppColors.tertiary,
                   ),
-                  onPressed: _isSending ? null : _promptAttachmentUrl,
+                  onPressed: _isSending ? null : _chooseAttachment,
                 ),
                 Expanded(
                   child: Container(

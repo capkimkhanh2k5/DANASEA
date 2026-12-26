@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vendor_mobile/core/data/vendor_repositories.dart';
+import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:vendor_mobile/core/models/vendor_models.dart';
 import 'package:vendor_mobile/features/slots/presentation/screens/slot_config_screen.dart';
 
@@ -47,6 +48,8 @@ class _FakeEquipmentRepo extends VendorEquipmentRepository {
 class _FakeSlotRepo extends VendorSlotRepository {
   final List<ServiceSlotModel> savedSlots = [];
   final List<List<Map<String, dynamic>>> batchTemplatesCalls = [];
+  List<String>? batchDays;
+  Duration? batchDuration;
   bool returnPersistedEquipment = true;
 
   @override
@@ -65,6 +68,8 @@ class _FakeSlotRepo extends VendorSlotRepository {
     required List<Map<String, dynamic>> slotTemplates,
   }) async {
     batchTemplatesCalls.add(slotTemplates);
+    batchDays = daysOfWeek;
+    batchDuration = startDate == null ? null : endDate?.difference(startDate);
     final tpl = slotTemplates.first;
     final rawUnits = (tpl['units'] as List? ?? []);
     final responseUnits = rawUnits.map((u) {
@@ -94,7 +99,7 @@ Future<void> _assignEquipmentInUi(
   WidgetTester tester,
   String equipmentName,
 ) async {
-  final assignBtn = find.byIcon(Icons.add).first;
+  final assignBtn = find.byIcon(Icons.add_rounded).first;
   await tester.ensureVisible(assignBtn);
   await tester.tap(assignBtn);
   await tester.pumpAndSettle();
@@ -130,6 +135,77 @@ Future<void> _tapSaveButton(WidgetTester tester, {required bool isBatch}) async 
 }
 
 void main() {
+  testWidgets('editing a vehicle slot keeps its equipment and fixed capacity', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repo = _FakeSlotRepo();
+    final slot = ServiceSlotModel(
+      id: '11111111-1111-4111-8111-111111111111',
+      serviceId: 'srv-1',
+      date: DateTime.now().add(const Duration(days: 1)),
+      startTime: '08:00',
+      endTime: '09:00',
+      inventoryType: 'SHARED_CAPACITY_UNITS',
+      capacity: 8,
+      units: const [
+        {'unitNumber': 1, 'capacity': 8, 'equipmentId': 'eq-1', 'equipmentName': 'Cano A'},
+      ],
+    );
+    await tester.pumpWidget(MaterialApp(home: SlotConfigScreen(
+      slot: slot,
+      serviceId: slot.serviceId,
+      serviceRepository: _FakeServiceRepo(const []),
+      equipmentRepository: _FakeEquipmentRepo([
+        VendorEquipmentModel(
+          id: 'eq-1',
+          name: 'Cano A',
+          compatibilityGroup: 'VESSEL',
+          capacity: 8,
+        ),
+      ]),
+      slotRepository: repo,
+    )));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Cano A'), findsOneWidget);
+    expect(find.text('Cố định: 8 khách'), findsOneWidget);
+    expect(find.textContaining('Tổng sức chứa:'), findsNothing);
+    expect(find.byIcon(Icons.remove_rounded), findsNothing);
+    expect(find.byIcon(Icons.add_rounded), findsNothing);
+    await _tapSaveButton(tester, isBatch: false);
+    expect(repo.savedSlots.single.units, slot.units);
+    expect(repo.savedSlots.single.capacity, 8);
+  });
+
+  testWidgets('weekly presets and interval update the summary and saved schedule', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repo = _FakeSlotRepo();
+    await tester.pumpWidget(MaterialApp(home: SlotConfigScreen(
+      serviceId: 'srv-1',
+      initialMode: 1,
+      serviceRepository: _FakeServiceRepo(const []),
+      equipmentRepository: _FakeEquipmentRepo(const []),
+      slotRepository: repo,
+    )));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('T2')).dy, tester.getTopLeft(find.text('CN')).dy);
+    for (final label in ['T2 - T6', 'Cả tuần', 'Cuối tuần (T7, CN)', '2 tuần tới']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('Tạo hàng loạt 4 ca'), findsOneWidget);
+    expect(find.textContaining('thứ ×'), findsNothing);
+    expect(find.text('05:00 – 07:00'), findsNothing);
+    await tester.tap(find.text('T7'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CN'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tạo hàng loạt 2 ca'), findsOneWidget);
+    await _tapSaveButton(tester, isBatch: true);
+    expect(repo.batchDays, ['SUNDAY']);
+    expect(repo.batchDuration, const Duration(days: 14));
+  });
+
   testWidgets(
     'single slot sends only vendor-selected compatible optionIds (A selected, B deselected)',
     (tester) async {
@@ -235,11 +311,30 @@ void main() {
         isFalse,
       );
       expect(
-        find.text('Vui lòng chọn ít nhất 1 gói bán tương thích cho ca này.'),
+        find.text('Chọn ít nhất 1 gói phù hợp.'),
         findsOneWidget,
       );
+      expect(find.text('05:00 – 07:00'), findsNothing);
+      final now = DateTime.now().toUtc().add(const Duration(hours: 7));
+      final hour = now.hour < 5 || now.hour >= 21 ? 5 : now.hour + 1;
+      expect(find.text('${hour.toString().padLeft(2, '0')}:00'), findsOneWidget);
+      expect(find.text('${(hour + 2).toString().padLeft(2, '0')}:00'), findsOneWidget);
+      Finder mode(String label) => find.byWidgetPredicate(
+        (widget) => widget is LocalizedText && widget.data == label,
+      );
+      await tester.ensureVisible(mode('Từng phương tiện'));
+      await tester.tap(mode('Từng phương tiện'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hãy gán phương tiện để xác định sức chứa.'), findsOneWidget);
+      expect(find.text('Chọn ít nhất 1 gói phù hợp.'), findsNothing);
+      expect(find.text('Sức chứa ca chạy hiện bằng 0.'), findsNothing);
+      expect(find.textContaining('Tổng sức chứa:'), findsNothing);
+      expect(tester.widget<Checkbox>(find.byKey(const Key('option-checkbox-opt-a'))).onChanged, isNull);
+      await tester.tap(mode('Tổng số khách'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chọn ít nhất 1 gói phù hợp.'), findsOneWidget);
 
-      await _tapSaveButton(tester, isBatch: false);
+      expect(tester.widget<ElevatedButton>(find.byType(ElevatedButton).last).onPressed, isNull);
       expect(slotRepo.savedSlots, isEmpty);
     },
   );
@@ -337,7 +432,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final remove = find.byTooltip('Gỡ thiết bị');
+      if (remove.evaluate().isNotEmpty) {
+        await tester.ensureVisible(remove);
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('Hãy gán phương tiện'), findsOneWidget);
+      expect(find.text('Chọn ít nhất 1 gói phù hợp.'), findsNothing);
+      expect(find.textContaining('Chưa cấu hình phương tiện'), findsNothing);
+      expect(find.textContaining('Tổng sức chứa:'), findsNothing);
       await _assignEquipmentInUi(tester, 'Cano 4 chỗ');
+      expect(find.textContaining('Hãy gán phương tiện'), findsNothing);
+      expect(find.text('Tổng sức chứa: 4 khách'), findsOneWidget);
       await _tapSaveButton(tester, isBatch: true);
 
       expect(slotRepo.batchTemplatesCalls, hasLength(1));
@@ -423,6 +530,9 @@ void main() {
       expect(tester.widget<Checkbox>(cbShared).onChanged, isNull);
 
       // Interacting with form (tapping locked option) must NOT clear pending slots
+      await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(cbShared);
       await tester.tap(cbShared);
       await tester.pumpAndSettle();
 
@@ -490,6 +600,11 @@ void main() {
       expect(tester.widget<Checkbox>(cbA).value, isTrue);
       expect(tester.widget<Checkbox>(cbB).value, isFalse);
 
+      expect(find.text(existingSlot.slotDate), findsOneWidget);
+      expect(find.text('08:00 – 10:00'), findsOneWidget);
+      expect(find.text('Từng phương tiện'), findsNothing);
+      await tester.tap(find.text('Temporarily closed'));
+      await tester.pumpAndSettle();
       // Switch from opt-a to opt-b
       await tester.ensureVisible(cbA);
       await tester.tap(cbA);
@@ -502,6 +617,7 @@ void main() {
 
       expect(slotRepo.savedSlots, hasLength(1));
       expect(slotRepo.savedSlots.single.optionIds, ['opt-b']);
+      expect(slotRepo.savedSlots.single.isBlocked, isTrue);
     },
   );
 }

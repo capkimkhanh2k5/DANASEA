@@ -1,3 +1,4 @@
+import '../../../../core/utils/flash_sale_countdown.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -14,11 +15,13 @@ import '../../../../shared/widgets/app_pill_button.dart';
 class ReviewExperienceScreen extends StatefulWidget {
   final SubOrderModel subOrder;
   final ReviewModel? existingReview;
+  final ReviewRepository? repository;
 
   const ReviewExperienceScreen({
     super.key,
     required this.subOrder,
     this.existingReview,
+    this.repository,
   });
 
   @override
@@ -26,7 +29,7 @@ class ReviewExperienceScreen extends StatefulWidget {
 }
 
 class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
-  final ReviewRepository _repository = ReviewRepository();
+  late final _repository = widget.repository ?? ReviewRepository();
   ReviewModel? _existingReview;
   int _rating = 5;
   final TextEditingController _commentController = TextEditingController();
@@ -63,24 +66,18 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
       ..addAll(review.images.take(5));
   }
 
+  bool _lookupFailed = false;
+
   Future<void> _checkExistingSubOrderReview() async {
-    final serviceId = widget.subOrder.serviceId.trim();
-    if (serviceId.isEmpty) return;
-    setState(() => _checkingExisting = true);
+    setState(() {
+      _checkingExisting = true;
+      _lookupFailed = false;
+    });
     try {
-      final page = await _repository.getServiceReviews(
-        serviceId,
-        page: 0,
-        size: 50,
-      );
-      if (!mounted) return;
-      for (final rev in page.content) {
-        if (rev.subOrderId == widget.subOrder.id) {
-          setState(() => _applyExistingReview(rev));
-          break;
-        }
-      }
+      final review = await _repository.forSubOrder(widget.subOrder.id);
+      if (mounted && review != null) _applyExistingReview(review);
     } catch (_) {
+      if (mounted) _lookupFailed = true;
     } finally {
       if (mounted) setState(() => _checkingExisting = false);
     }
@@ -94,7 +91,10 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
 
   Future<void> _promptAddPhotoUrl() async {
     if (_photos.length >= 5) {
-      FeedbackDialog.warning.show(context, 'Tối đa 5 hình ảnh cho mỗi đánh giá.');
+      FeedbackDialog.warning.show(
+        context,
+        'Tối đa 5 hình ảnh cho mỗi đánh giá.',
+      );
       return;
     }
     final source = await showModalBottomSheet<ImageSource>(
@@ -114,16 +114,26 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: LocalizedText(
                   'Tải ảnh chuyến đi lên Cloud',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.onSurface),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.onSurface,
+                  ),
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_rounded, color: AppColors.tertiary),
+                leading: const Icon(
+                  Icons.photo_library_rounded,
+                  color: AppColors.tertiary,
+                ),
                 title: const LocalizedText('Chọn ảnh từ Thư viện'),
                 onTap: () => Navigator.pop(ctx, ImageSource.gallery),
               ),
               ListTile(
-                leading: const Icon(Icons.camera_alt_rounded, color: AppColors.secondary),
+                leading: const Icon(
+                  Icons.camera_alt_rounded,
+                  color: AppColors.secondary,
+                ),
                 title: const LocalizedText('Chụp ảnh từ Camera'),
                 onTap: () => Navigator.pop(ctx, ImageSource.camera),
               ),
@@ -134,9 +144,14 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
     );
     if (source == null || !mounted) return;
     try {
-      final picked = await ImagePicker().pickImage(source: source, imageQuality: 85);
+      final picked = await ImagePicker().pickImage(
+        source: source,
+        imageQuality: 85,
+      );
       if (picked == null || !mounted) return;
-      final cloudUrl = await DisputeRepository().uploadEvidenceFromPath(picked.path);
+      final cloudUrl = await DisputeRepository().uploadEvidenceFromPath(
+        picked.path,
+      );
       if (!mounted) return;
       setState(() {
         if (_photos.length < 5) {
@@ -153,7 +168,10 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
     if (_submitting) return;
     final comment = _commentController.text.trim();
     if (comment.isEmpty) {
-      FeedbackDialog.warning.show(context, 'Vui lòng chia sẻ cảm nhận của bạn.');
+      FeedbackDialog.warning.show(
+        context,
+        'Vui lòng chia sẻ cảm nhận của bạn.',
+      );
       return;
     }
 
@@ -166,48 +184,28 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
       ReviewModel saved;
       final existing = _existingReview;
       if (existing != null) {
-        if (existing.id.isNotEmpty) {
-          saved = await _repository.updateReview(
-            reviewId: existing.id,
-            rating: _rating,
-            comment: comment,
-            images: _photos,
-          );
-        } else {
-          saved = await _repository.updateReviewBySubOrder(
-            subOrderId: widget.subOrder.id,
-            rating: _rating,
-            comment: comment,
-            images: _photos,
-          );
-        }
+        saved = await _repository.updateReviewBySubOrder(
+          subOrderId: widget.subOrder.id,
+          rating: _rating,
+          comment: comment,
+          images: _photos,
+        );
       } else {
-        try {
-          saved = await _repository.createReview(
-            subOrderId: widget.subOrder.id,
-            rating: _rating,
-            comment: comment,
-            images: _photos,
-          );
-        } on AuthFailure catch (e) {
-          if (e.status == 409 ||
-              e.payload?['code']?.toString() == 'DUPLICATE_REVIEW') {
-            saved = await _repository.updateReviewBySubOrder(
-              subOrderId: widget.subOrder.id,
-              rating: _rating,
-              comment: comment,
-              images: _photos,
-            );
-          } else {
-            rethrow;
-          }
-        }
+        saved = await _repository.createReview(
+          subOrderId: widget.subOrder.id,
+          rating: _rating,
+          comment: comment,
+          images: _photos,
+        );
       }
 
       if (!mounted) return;
-      FeedbackDialog.success.show(context, existing != null
-                ? 'Đã cập nhật đánh giá trải nghiệm biển!'
-                : 'Cảm ơn bạn đã gửi đánh giá trải nghiệm biển!');
+      FeedbackDialog.success.show(
+        context,
+        existing != null
+            ? 'Đã cập nhật đánh giá trải nghiệm biển!'
+            : 'Cảm ơn bạn đã gửi đánh giá trải nghiệm biển!',
+      );
       Navigator.pop(context, saved);
     } on AuthFailure catch (e) {
       if (!mounted) return;
@@ -228,7 +226,13 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
   @override
   Widget build(BuildContext context) {
     final sub = widget.subOrder;
-    final isEditing = _existingReview != null;
+    final existing = _existingReview;
+    final isEditing = existing != null;
+    final expired =
+        existing != null &&
+        existing.createdAt
+            .add(const Duration(days: 7))
+            .isBefore(FlashSaleCountdown.serverNow());
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -240,13 +244,21 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
           onPressed: _submitting ? null : () => Navigator.pop(context),
         ),
         title: LocalizedText(
-          isEditing ? 'Chỉnh sửa đánh giá' : 'Đánh giá trải nghiệm',
+          isEditing && !expired ? 'Chỉnh sửa đánh giá' : 'Đánh giá trải nghiệm',
           style: AppTypography.headlineSm(color: AppColors.onSurface),
         ),
         centerTitle: true,
       ),
       body: _checkingExisting
           ? const Center(child: CircularProgressIndicator())
+          : _lookupFailed
+          ? Center(
+              child: TextButton.icon(
+                onPressed: _checkExistingSubOrderReview,
+                icon: const Icon(Icons.refresh),
+                label: const LocalizedText('Không tải được đánh giá. Thử lại'),
+              ),
+            )
           : SingleChildScrollView(
               padding: const EdgeInsets.all(AppShapes.gutterMobile),
               child: Column(
@@ -372,7 +384,7 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                                     : Icons.star_border_rounded,
                                 color: AppColors.iconRating,
                               ),
-                              onPressed: _submitting
+                              onPressed: expired || _submitting
                                   ? null
                                   : () {
                                       setState(() => _rating = starNum);
@@ -407,7 +419,7 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                     ),
                     child: TextField(
                       controller: _commentController,
-                      enabled: !_submitting,
+                      enabled: !expired && !_submitting,
                       maxLines: 4,
                       decoration: InputDecoration(
                         hintText: tr(
@@ -435,7 +447,9 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                     runSpacing: 10,
                     children: [
                       InkWell(
-                        onTap: _submitting ? null : _promptAddPhotoUrl,
+                        onTap: expired || _submitting
+                            ? null
+                            : _promptAddPhotoUrl,
                         borderRadius: BorderRadius.circular(10),
                         child: Container(
                           width: 72,
@@ -483,7 +497,7 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                               top: 2,
                               right: 2,
                               child: InkWell(
-                                onTap: _submitting
+                                onTap: expired || _submitting
                                     ? null
                                     : () => setState(() => _photos.remove(p)),
                                 child: Container(
@@ -507,17 +521,21 @@ class _ReviewExperienceScreenState extends State<ReviewExperienceScreen> {
                   ),
                   const SizedBox(height: 24),
 
-                  // SUBMIT BUTTON
-                  AppPillButton(
-                    label: _submitting
-                        ? 'Đang gửi đánh giá...'
-                        : (isEditing
-                              ? 'Cập nhật đánh giá'
-                              : 'Gửi đánh giá trải nghiệm'),
-                    variant: AppButtonVariant.primary,
-                    width: double.infinity,
-                    onPressed: _submitting ? null : _submitReview,
-                  ),
+                  if (expired)
+                    const LocalizedText(
+                      'Đã hết thời hạn chỉnh sửa đánh giá (7 ngày).',
+                    )
+                  else
+                    AppPillButton(
+                      label: _submitting
+                          ? 'Đang gửi đánh giá...'
+                          : (isEditing
+                                ? 'Cập nhật đánh giá'
+                                : 'Gửi đánh giá trải nghiệm'),
+                      variant: AppButtonVariant.primary,
+                      width: double.infinity,
+                      onPressed: expired || _submitting ? null : _submitReview,
+                    ),
                 ],
               ),
             ),

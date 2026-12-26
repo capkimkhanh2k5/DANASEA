@@ -9,40 +9,11 @@ import '../../../../shared/widgets/app_pill_button.dart';
 import '../../../checkout/presentation/screens/checkout_screen.dart';
 import '../../../experience_detail/presentation/widgets/service_availability_sheet.dart';
 import '../../data/cart_manager.dart';
+import '../../../orders/presentation/screens/order_detail_screen.dart';
+import '../../data/cart_item.dart';
 import '../../../../core/utils/service_promotion_helper.dart';
 
-class CartItemData {
-  final String id;
-  final ServiceModel service;
-  ServiceSlotModel slot;
-  int quantity;
-  int? packageCount;
-  bool isSelected;
-  String? optionId;
-  bool allowSplit;
-  String? flashSaleId;
-  int? unitPrice;
-  int? originalUnitPrice;
-
-  CartItemData({
-    required this.id,
-    required this.service,
-    required this.slot,
-    required this.quantity,
-    this.packageCount,
-    this.isSelected = true,
-    this.optionId,
-    this.allowSplit = false,
-    this.flashSaleId,
-    this.unitPrice,
-    this.originalUnitPrice,
-  });
-
-  int get effectiveUnitPrice => unitPrice ?? service.price;
-  // quantity is the number of people, billing and inventory use sale units.
-  int get units => slot.perPackage ? packageCount ?? slot.unitsFor(quantity) : quantity;
-  int get subtotal => effectiveUnitPrice * units;
-}
+export '../../data/cart_item.dart';
 
 class CartScreen extends StatefulWidget {
   final VoidCallback? onBack;
@@ -60,14 +31,24 @@ class _CartScreenState extends State<CartScreen> {
   void initState() {
     super.initState();
     _items = CartManager.instance.items;
+    CartManager.instance.addListener(_cartChanged);
+    CartManager.instance.reconcilePayments();
+  }
+
+  void _cartChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    CartManager.instance.removeListener(_cartChanged);
+    super.dispose();
   }
 
   int get _selectedSubtotal => _items
-      .where((i) => i.isSelected)
+      .where((i) => i.isSelected && i.pendingOrders.isEmpty)
       .fold(0, (sum, i) => sum + i.subtotal);
 
   int get _selectedCount =>
-      _items.where((i) => i.isSelected).length;
+      _items.where((i) => i.isSelected && i.pendingOrders.isEmpty).length;
 
   String _formatPrice(int price) {
     final str = price.toString();
@@ -100,6 +81,7 @@ class _CartScreenState extends State<CartScreen> {
           editingId: item.id,
           onUpdateCart: (newSlot, newGuests, units) {
             setState(() {
+              item.pendingOrders.clear();
               item.slot = ServiceSlotModel(
                 id: newSlot.id,
                 pricingUnit: newSlot.pricingUnit,
@@ -120,6 +102,7 @@ class _CartScreenState extends State<CartScreen> {
               item.unitPrice=promo.effectivePrice;
               item.originalUnitPrice=promo.strikethroughPrice ?? promo.basePrice;
               item.flashSaleId=promo.bestFlashSale?.flashSaleId;
+              CartManager.instance.saveChanges();
             });
           },
         );
@@ -167,7 +150,7 @@ class _CartScreenState extends State<CartScreen> {
                       vertical: 8,
                     ),
                     children: [
-                      // URGENCY INVENTORY LOCK ALERT
+                      if (_items.any((item) => item.pendingOrders.isEmpty))
                       Container(
                         padding: const EdgeInsets.all(AppShapes.spaceSm),
                         decoration: BoxDecoration(
@@ -301,7 +284,7 @@ class _CartScreenState extends State<CartScreen> {
                                   MaterialPageRoute(
                                     builder: (_) => CheckoutScreen(
                                       selectedItems: _items
-                                          .where((i) => i.isSelected)
+                                          .where((i) => i.isSelected && i.pendingOrders.isEmpty)
                                           .toList(),
                                     ),
                                   ),
@@ -333,14 +316,26 @@ class _CartScreenState extends State<CartScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          for (final orderId in item.pendingOrders)
+            TextButton.icon(
+              icon: const Icon(Icons.receipt_long_outlined),
+              label: const LocalizedText('Kiểm tra đơn và tiếp tục thanh toán'),
+              onPressed: () async {
+                await Navigator.push<void>(context, MaterialPageRoute(
+                  builder: (_) => OrderDetailScreen(orderId: orderId),
+                ));
+                if (mounted) CartManager.instance.reconcilePayments();
+              },
+            ),
           // Vendor Header Row
           Row(
             children: [
               Checkbox(
-                value: item.isSelected,
+                value: item.isSelected && item.pendingOrders.isEmpty,
                 activeColor: AppColors.secondary,
-                onChanged: (val) {
-                  setState(() => item.isSelected = val ?? false);
+                onChanged: item.pendingOrders.isNotEmpty ? null : (val) {
+                  item.isSelected = val ?? false;
+                  CartManager.instance.saveChanges();
                 },
               ),
               SizedBox(

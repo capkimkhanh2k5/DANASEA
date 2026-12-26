@@ -1,3 +1,5 @@
+import 'checkout_return.dart';
+import '../../../cart/data/cart_manager.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'dart:io';
 import 'package:mobile/core/l10n/app_localizations.dart';
@@ -36,7 +38,7 @@ class OrderDetailScreen extends StatefulWidget {
   State<OrderDetailScreen> createState() => _OrderDetailScreenState();
 }
 
-class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindingObserver {
+class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindingObserver, CheckoutReturn<OrderDetailScreen> {
   final OrderRepository _repository = OrderRepository();
   final PaymentRepository _paymentRepository = PaymentRepository();
   MasterOrderModel? _order;
@@ -80,6 +82,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
     });
     try {
       final order = await _repository.detail(_targetOrderId);
+      if (!mounted || generation != _generation) return;
+      CartManager.instance.applyOrder(order);
       final serviceNames = <String, String>{
         for (final sub in order.subOrders) sub.id: sub.serviceName,
       };
@@ -138,22 +142,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
     setState(() => _openingPayment = true);
     try {
       final detail = await _paymentRepository.getPaymentDetail(summary.id);
+      if (detail.masterOrderId != order.id || detail.id != summary.id) {
+        throw AuthFailure('Không thể xác nhận mã giao dịch.');
+      }
       if (!mounted) return;
 
       final url = detail.paymentUrl?.trim();
       final isPending = detail.status.toUpperCase() == 'PENDING';
-      if (isPending && url != null && (url.startsWith('http://') || url.startsWith('https://'))) {
-        try {
-          final uri = Uri.parse(url);
-          final launched = await launchUrl(
-            uri,
-            mode: LaunchMode.externalApplication,
-          );
-          if (launched) return;
-        } catch (_) {}
-      }
-
-      if (!mounted) return;
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
@@ -161,6 +156,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
             masterOrder: order,
             provider: PaymentRepository.providerFromBackend(detail.provider),
             isSuccess: detail.status.toUpperCase() == 'SUCCESS',
+            openGateway: isPending && url != null &&
+                (url.startsWith('https://') || url.startsWith('http://')),
             initialPayment: detail,
             paymentId: detail.id,
           ),
@@ -1118,7 +1115,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                     ),
                   ),
       ),
-      bottomNavigationBar: masterOrder != null &&
+      bottomNavigationBar: !_loading &&
+              masterOrder != null &&
               masterOrder.status == MasterOrderStatus.pendingPayment
           ? Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1188,17 +1186,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
                             vertical: 12,
                           ),
                         ),
-                        onPressed: () async {
-                          await Navigator.push<void>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => CheckoutScreen(
-                                masterOrder: masterOrder,
-                              ),
-                            ),
-                          );
-                          if (mounted) _loadDetail();
-                        },
+                        onPressed: () => openCheckout(
+                          CheckoutScreen(masterOrder: masterOrder),
+                          _loadDetail,
+                        ),
                         icon: const Icon(
                           Icons.payment_rounded,
                           size: 22,
@@ -1259,8 +1250,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
     MasterOrderModel masterOrder,
     SubOrderModel sub,
   ) {
-    final isConfirmed = sub.status == SubOrderStatus.confirmed ||
-        sub.status == SubOrderStatus.completed;
+    final isConfirmed = sub.status == SubOrderStatus.confirmed;
     final isCompleted = sub.status == SubOrderStatus.completed;
     final isPendingPayment =
         masterOrder.status == MasterOrderStatus.pendingPayment;

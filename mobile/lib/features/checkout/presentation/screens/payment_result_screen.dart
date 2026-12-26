@@ -1,8 +1,12 @@
+import '../../../../core/data/vnpay_sandbox.dart';
+import 'vnpay_sandbox_screen.dart';
 import '../widgets/payment_logo.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import '../../../cart/data/cart_manager.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/auth/auth_session.dart';
@@ -20,6 +24,7 @@ class PaymentResultScreen extends StatefulWidget {
   final MasterOrderModel masterOrder;
   final PaymentProvider provider;
   final bool isSuccess;
+  final bool openGateway;
   final PaymentIntentModel? paymentIntent;
   final OrderPaymentRecord? initialPayment;
   final String? paymentId;
@@ -29,6 +34,7 @@ class PaymentResultScreen extends StatefulWidget {
     required this.masterOrder,
     required this.provider,
     this.isSuccess = false,
+    this.openGateway = false,
     this.paymentIntent,
     this.initialPayment,
     this.paymentId,
@@ -62,23 +68,18 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
       widget.paymentIntent?.paymentId;
 
   String get _effectiveStatus {
-    final raw = _payment?.status ?? widget.paymentIntent?.status;
-    if (raw != null && raw.isNotEmpty) {
-      return raw.toUpperCase();
-    }
     if (_order.status == MasterOrderStatus.paid ||
         _order.status == MasterOrderStatus.partiallyCompleted ||
         _order.status == MasterOrderStatus.completed) {
       return 'SUCCESS';
     }
+    if (_order.status == MasterOrderStatus.cancelled) return 'CANCELLED';
+    final raw = _payment?.status ?? widget.paymentIntent?.status;
+    if (raw != null && raw.isNotEmpty) return raw.toUpperCase();
     return widget.isSuccess ? 'SUCCESS' : 'PENDING';
   }
 
-  bool get _isConfirmedSuccess =>
-      _effectiveStatus == 'SUCCESS' ||
-      _order.status == MasterOrderStatus.paid ||
-      _order.status == MasterOrderStatus.partiallyCompleted ||
-      _order.status == MasterOrderStatus.completed;
+  bool get _isConfirmedSuccess => _effectiveStatus == 'SUCCESS';
 
   bool get _isPending => !_isConfirmedSuccess && _effectiveStatus == 'PENDING';
 
@@ -108,8 +109,28 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     _paypalOrderController = TextEditingController(
       text: widget.initialPayment?.providerOrderId ?? '',
     );
-    _refreshPaymentState();
-    _startPolling();
+    if (_isConfirmedSuccess) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncCart();
+      });
+    }
+    if (widget.openGateway && !_isConfirmedSuccess) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openPaymentUrl();
+      });
+    } else {
+      _refreshPaymentState();
+      _startPolling();
+    }
+  }
+
+  void _syncCart() {
+    final cart = CartManager.instance;
+    cart.applyOrder(_order);
+    if (_order.customerId != AuthSession.instance.profile?['id']) return;
+    if (_payment?.masterOrderId == _order.id && _payment?.status.toUpperCase() == 'SUCCESS') {
+      cart.finishOrder(_order.id, paid: true);
+    }
   }
 
   void _startPolling() {
@@ -139,8 +160,21 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     super.dispose();
   }
 
+  int _captureRevision = 0;
+  bool _refreshInFlight = false;
+
+  Future<T?> _optional<T>(Future<T> request) async {
+    try {
+      return await request;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _refreshPaymentState({bool isSilent = false}) async {
-    if (_loadingStatus) return;
+    if (_refreshInFlight || _capturingPayPal || _gatewayBusy) return;
+    _refreshInFlight = true;
+    final captureRevision = _captureRevision;
     if (!isSilent) {
       setState(() {
         _loadingStatus = true;
@@ -149,30 +183,37 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     }
     try {
       final pid = _effectivePaymentId;
-      OrderPaymentRecord? detail;
-      if (pid != null && pid.isNotEmpty) {
-        detail = await _paymentRepository.getPaymentDetail(pid);
+      final orderId = _order.id;
+      // A missing provider detail must not discard a confirmed order response.
+      final (detail, payments, fresh) = await (
+        pid == null || pid.isEmpty
+            ? Future<OrderPaymentRecord?>.value()
+            : _optional(_paymentRepository.getPaymentDetail(pid)),
+        _optional(_paymentRepository.getOrderStatus(orderId)),
+        _optional(_orderRepository.detail(orderId)),
+      ).wait;
+      if (!mounted || _capturingPayPal || _captureRevision != captureRevision) return;
+      final validOrder = fresh?.id == orderId && fresh?.customerId == _order.customerId;
+      final history = payments?.where((p) => p.masterOrderId == orderId).toList();
+      final matchingDetail = detail?.masterOrderId == orderId && detail?.id == pid ? detail : null;
+      if (!validOrder && matchingDetail == null && (history == null || history.isEmpty)) {
+        throw AuthFailure('Không tải được trạng thái thanh toán. Vui lòng thử lại.');
       }
-      final results = await Future.wait<dynamic>([
-        _paymentRepository.getOrderStatus(_order.id),
-        _orderRepository.detail(_order.id),
-      ]);
-      if (!mounted) return;
-      final statusList = results[0] as List<OrderPaymentRecord>;
-      final refreshedOrder = results[1] as MasterOrderModel;
-      final resolvedPayment =
-          detail ?? (statusList.isNotEmpty ? statusList.first : _payment);
+      final resolvedPayment = history?.where((p) => p.status.toUpperCase() == 'SUCCESS').firstOrNull ??
+          matchingDetail ?? history?.where((p) => pid == null || p.id == pid).firstOrNull ?? _payment;
       setState(() {
-        _order = refreshedOrder;
-        _orderPayments = statusList;
+        if (validOrder) _order = fresh!;
+        if (history != null) _orderPayments = history;
         _payment = resolvedPayment;
+        if (_isConfirmedSuccess) _error = null;
         if (_paypalOrderController.text.trim().isEmpty &&
             resolvedPayment?.providerOrderId != null &&
             resolvedPayment!.providerOrderId!.isNotEmpty) {
           _paypalOrderController.text = resolvedPayment.providerOrderId!;
         }
       });
-      if (_isConfirmedSuccess) {
+      _syncCart();
+      if (_isConfirmedSuccess || _order.status == MasterOrderStatus.cancelled) {
         _pollingTimer?.cancel();
       }
     } on AuthFailure catch (e) {
@@ -186,6 +227,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
         );
       }
     } finally {
+      _refreshInFlight = false;
       if (mounted && !isSilent) {
         setState(() => _loadingStatus = false);
       }
@@ -206,6 +248,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     }
 
     setState(() {
+      _captureRevision++;
       _capturingPayPal = true;
       _error = null;
     });
@@ -215,12 +258,13 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
         paypalOrderId: paypalOrderId,
         idempotencyKey: _captureIdempotencyKey,
       );
-      final refreshedOrder = await _orderRepository.detail(_order.id);
       if (!mounted) return;
-      setState(() {
-        _payment = captured;
-        _order = refreshedOrder;
-      });
+      if (captured.masterOrderId != _order.id || captured.id != pid) {
+        throw AuthFailure('Không thể xác nhận mã giao dịch.');
+      }
+      setState(() => _payment = captured);
+      _syncCart();
+      if (_isConfirmedSuccess) _pollingTimer?.cancel();
       if (captured.status.toUpperCase() == 'SUCCESS') {
         FeedbackDialog.success.show(context, 'Xác nhận thanh toán PayPal thành công!');
       }
@@ -253,7 +297,11 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
       final receipt = await _orderRepository.receipt(_order.id);
       final pdfBytes = await _orderRepository.receiptPdf(_order.id);
       if (!mounted) return;
-      FeedbackDialog.success.show(context, 'Đã tải biên nhận PDF (${(pdfBytes.lengthInBytes / 1024).toStringAsFixed(1)} KB) cho biên nhận #${receipt.receiptCode}.');
+      final code = receipt.receiptCode.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile.fromData(pdfBytes, mimeType: 'application/pdf')],
+        fileNameOverrides: ['DANASEA_Receipt_$code.pdf'],
+      ));
     } on AuthFailure catch (e) {
       if (mounted) {
         FeedbackDialog.error.show(context, e.message);
@@ -269,25 +317,54 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     }
   }
 
-  Future<void> _openPaymentUrl() async {
-    final urlStr = _paymentUrl;
-    if (urlStr == null || urlStr.isEmpty) return;
+  bool _gatewayBusy = false;
+  bool get _sandbox => _effectiveProvider == PaymentProvider.vnpay &&
+      VnpaySandbox.isSandbox(Uri.tryParse(_paymentUrl ?? '') ?? Uri());
+
+  Future<void> _openPaymentUrl({bool importReturn = false}) async {
+    final url = _paymentUrl;
+    if (_gatewayBusy || _isConfirmedSuccess || url == null || url.isEmpty) return;
+    setState(() => _gatewayBusy = true);
+    _pollingTimer?.cancel();
     try {
-      final uri = Uri.parse(urlStr);
-      final launched = await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (!launched) {
-        Clipboard.setData(ClipboardData(text: urlStr));
-        if (mounted) {
-          FeedbackDialog.warning.show(context, 'Không thể tự mở trình duyệt. Đã sao chép liên kết!');
+      final uri = Uri.parse(url);
+      if (_sandbox) {
+        final session = AuthSession.instance;
+        if (session.profile?['id'] != _order.customerId) {
+          throw AuthFailure('Tài khoản đã thay đổi. Vui lòng mở lại đơn hàng.');
+        }
+        final flow = VnpaySandbox.parse(session, uri, _effectivePaymentId ?? '');
+        if (!await flow.enabled()) {
+          throw AuthFailure('Máy chủ chưa bật xác minh VNPAY Sandbox.');
+        }
+        if (!mounted) return;
+        if (importReturn) {
+          final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+          final callback = Uri.tryParse(text?.trim() ?? '');
+          if (callback == null || !flow.matches(callback)) {
+            throw AuthFailure('Hãy sao chép địa chỉ trang DANASEA sau khi VNPAY chuyển về.');
+          }
+          await flow.verify(callback);
+        } else {
+          await Navigator.of(context).push<void>(MaterialPageRoute(
+            builder: (_) => VnpaySandboxScreen(flow: flow),
+          ));
+        }
+      } else if (!importReturn) {
+        if (!const {'http', 'https'}.contains(uri.scheme) ||
+            !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+          throw AuthFailure('Không thể mở trang thanh toán.');
         }
       }
+    } on AuthFailure catch (e) {
+      if (mounted) FeedbackDialog.error.show(context, tr(context,e.message));
     } catch (_) {
-      Clipboard.setData(ClipboardData(text: urlStr));
+      if (mounted) FeedbackDialog.error.show(context, tr(context,'Không thể mở trang thanh toán.'));
+    } finally {
       if (mounted) {
-        FeedbackDialog.success.show(context, 'Đã sao chép liên kết thanh toán vào bộ nhớ tạm!');
+        setState(() => _gatewayBusy = false);
+        _startPolling();
+        await _refreshPaymentState();
       }
     }
   }
@@ -549,7 +626,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Cổng thanh toán ${_getProviderName(_effectiveProvider)} đã sẵn sàng',
+                                _sandbox ? 'VNPAY Sandbox' : 'Cổng thanh toán ${_getProviderName(_effectiveProvider)} đã sẵn sàng',
                                 style: AppTypography.labelMd(
                                   color: AppColors.onSurface,
                                   fontWeight: FontWeight.w700,
@@ -557,7 +634,9 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'Nhấn để mở trình duyệt hoàn tất thanh toán hoặc sao chép liên kết.',
+                                _sandbox
+                                    ? tr(context,'Thanh toán trong ứng dụng. Nếu đã trả trên Chrome, hãy sao chép địa chỉ trang kết quả DANASEA rồi chọn dán bên dưới.')
+                                    : 'Nhấn để mở trình duyệt hoàn tất thanh toán hoặc sao chép liên kết.',
                                 style: AppTypography.bodySm(
                                   color: AppColors.onSurfaceVariant,
                                 ).copyWith(fontSize: 11),
@@ -578,7 +657,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                           ),
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
-                        onPressed: _openPaymentUrl,
+                        onPressed: _gatewayBusy ? null : () => _openPaymentUrl(),
                         icon: const Icon(
                           Icons.open_in_browser_rounded,
                           size: 22,
@@ -595,6 +674,13 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                       ),
                     ),
                     const SizedBox(height: 8),
+                    if (_sandbox)
+                      Center(child: TextButton.icon(
+                        onPressed: _gatewayBusy ? null : () => _openPaymentUrl(importReturn: true),
+                        icon: const Icon(Icons.content_paste),
+                        label: const LocalizedText('Dán liên kết kết quả để xác minh'),
+                      ))
+                    else
                     Center(
                       child: TextButton.icon(
                         onPressed: () {
@@ -752,7 +838,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
               AppPillButton(
                 label: _downloadingReceipt
                     ? 'Đang tải biên nhận...'
-                    : 'Tải hóa đơn điện tử (PDF)',
+                    : 'Lưu hoặc chia sẻ biên nhận (PDF)',
                 variant: AppButtonVariant.secondary,
                 leadingIcon: Icons.receipt_long_rounded,
                 width: double.infinity,

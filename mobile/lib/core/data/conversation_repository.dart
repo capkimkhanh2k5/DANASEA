@@ -255,7 +255,7 @@ class ConversationRepository {
       lastMessageTime: lastMessageTime,
       createdAt: createdAt,
       unreadCount: _asInt(map['unreadCount']) ?? 0,
-      isOnline: true,
+      isOnline: map['isOnline'] == true,
     );
   }
 

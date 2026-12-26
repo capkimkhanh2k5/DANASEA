@@ -1,8 +1,10 @@
+import 'order_support_reply.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../auth/presentation/screens/login_register_screen.dart';
 import 'assistant_hold_card.dart';
+import 'assistant_details.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -504,7 +506,6 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     });
   }
 
-  // ignore: unused_element
   Future<void> _openItinerariesSheet() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -517,7 +518,6 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     );
   }
 
-  // ignore: unused_element
   Future<void> _openPreferencesSheet() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -530,7 +530,6 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     );
   }
 
-  // ignore: unused_element
   Future<void> _openSupportSheet() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -539,7 +538,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => _AiSupportSheet(repository: _repository),
+      builder: (_) => AiSupportSheet(repository: _repository),
     );
   }
 
@@ -988,7 +987,16 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
               ],
             ),
           ),
-          // New Chat Button
+          if (!_guest)
+            PopupMenuButton<VoidCallback>(
+              tooltip: tr(context, 'Tiện ích AI'),
+              onSelected: (open) => open(),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: _openItinerariesSheet, child: const LocalizedText('Lịch trình')),
+                PopupMenuItem(value: _openPreferencesSheet, child: const LocalizedText('Sở thích du lịch')),
+                PopupMenuItem(value: _openSupportSheet, child: const LocalizedText('Yêu cầu hỗ trợ')),
+              ],
+            ),
           SizedBox.square(
             dimension: 42,
             child: IconButton(
@@ -2651,7 +2659,7 @@ class _AiItinerariesSheetState extends State<_AiItinerariesSheet> {
                                     children: [
                                       Expanded(
                                         child: Text(
-                                          '${resolveEntityDisplayCodeWithHash(item.itineraryCode, item.id, prefix: DisplayCodePrefix.itinerary)} • ${item.lifecycle} • v${item.version}',
+                                          '${resolveEntityDisplayCodeWithHash(item.itineraryCode, item.id, prefix: DisplayCodePrefix.itinerary)} • ${itineraryLabel(context, item.lifecycle)} • v${item.version}',
                                           style: AppTypography.labelMd(
                                             color: AppColors.secondary,
                                             fontWeight: FontWeight.w700,
@@ -2682,6 +2690,16 @@ class _AiItinerariesSheetState extends State<_AiItinerariesSheet> {
                                   Wrap(
                                     spacing: 8,
                                     children: [
+                                      TextButton.icon(
+                                        icon: const Icon(Icons.history),
+                                        onPressed: () async {
+                                          await Navigator.push<void>(context, MaterialPageRoute(
+                                            builder: (_) => AssistantDetails.itinerary(repository: widget.repository, id: item.id),
+                                          ));
+                                          if (mounted) _load();
+                                        },
+                                        label: const LocalizedText('Chi tiết và lịch sử'),
+                                      ),
                                       TextButton(
                                         onPressed: () => _accept(item),
                                         child: const LocalizedText('Chốt lịch'),
@@ -2911,22 +2929,23 @@ class _AiPreferencesSheetState extends State<_AiPreferencesSheet> {
   }
 }
 
-class _AiSupportSheet extends StatefulWidget {
+class AiSupportSheet extends StatefulWidget {
   final AssistantRepository repository;
-  const _AiSupportSheet({required this.repository});
+  final OrderRepository? orders;
+  const AiSupportSheet({super.key, required this.repository, this.orders});
 
   @override
-  State<_AiSupportSheet> createState() => _AiSupportSheetState();
+  State<AiSupportSheet> createState() => _AiSupportSheetState();
 }
 
-class _AiSupportSheetState extends State<_AiSupportSheet> {
+class _AiSupportSheetState extends State<AiSupportSheet> {
   final TextEditingController _msgCtrl = TextEditingController();
   List<MasterOrderModel> _orders = const [];
   List<AiSupportRequestModel> _requests = const [];
   String? _selectedOrderId;
   bool _loading = true;
   bool _submitting = false;
-  String? _aiReply;
+  Map<String, dynamic>? _aiReply;
   String? _error;
 
   @override
@@ -2948,7 +2967,7 @@ class _AiSupportSheetState extends State<_AiSupportSheet> {
     });
     try {
       final results = await Future.wait([
-        OrderRepository().list(page: 0, size: 20),
+        (widget.orders ?? OrderRepository()).list(page: 0, size: 20),
         widget.repository.listSupportRequests(),
       ]);
       if (!mounted) return;
@@ -2992,11 +3011,7 @@ class _AiSupportSheetState extends State<_AiSupportSheet> {
       );
       if (!mounted) return;
       setState(() {
-        _aiReply =
-            res['answer']?.toString() ??
-            res['summary']?.toString() ??
-            res['message']?.toString() ??
-            res.toString();
+        _aiReply = res;
         _submitting = false;
       });
     } on AuthFailure catch (e) {
@@ -3080,16 +3095,16 @@ class _AiSupportSheetState extends State<_AiSupportSheet> {
         ),
         child: SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.72,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: ListView(
+            padding: EdgeInsets.zero,
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  LocalizedText(
+                  Expanded(child: LocalizedText(
                     'Hỗ trợ đơn hàng AI & CSKH',
                     style: AppTypography.headlineSm(color: AppColors.onSurface),
-                  ),
+                  )),
                   IconButton(
                     icon: const Icon(Icons.close_rounded, color: AppColors.tertiary),
                     onPressed: () => Navigator.pop(context),
@@ -3097,13 +3112,12 @@ class _AiSupportSheetState extends State<_AiSupportSheet> {
                 ],
               ),
               if (_loading)
-                const Expanded(
-                  child: Center(child: CircularProgressIndicator()),
-                )
+                const Center(child: CircularProgressIndicator())
               else ...[
                 if (_orders.isNotEmpty)
                   DropdownButtonFormField<String>(
                     initialValue: _selectedOrderId,
+                    isExpanded: true,
                     decoration: InputDecoration(
                       labelText: tr(context, 'Đơn hàng cần hỗ trợ'),
                       border: const OutlineInputBorder(),
@@ -3120,11 +3134,12 @@ class _AiSupportSheetState extends State<_AiSupportSheet> {
                               ),
                             )
                             .toList(),
-                    onChanged: (v) => setState(() => _selectedOrderId = v),
+                    onChanged: _submitting ? null : (v) => setState(() { _selectedOrderId = v; _aiReply = null; _error = null; }),
                   ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _msgCtrl,
+                    enabled: !_submitting,
                   decoration: InputDecoration(
                     hintText: tr(
                       context,
@@ -3177,20 +3192,21 @@ class _AiSupportSheetState extends State<_AiSupportSheet> {
                       ),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Text(
-                      _aiReply!,
-                      style: AppTypography.bodySm(color: AppColors.onSurface),
-                    ),
+                    child: OrderSupportReply(data: _aiReply!),
                   ),
                 ],
                 const SizedBox(height: 10),
-                Expanded(
-                  child: ListView.separated(
+                ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
                     itemCount: _requests.length,
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (_, idx) {
                       final r = _requests[idx];
                       return ListTile(
+                        onTap: () => Navigator.push<void>(context, MaterialPageRoute(
+                          builder: (_) => AssistantDetails.support(repository: widget.repository, id: r.id),
+                        )),
                         contentPadding: EdgeInsets.zero,
                         title: Text(
                           '${r.kind} • ${r.status}',
@@ -3212,7 +3228,6 @@ class _AiSupportSheetState extends State<_AiSupportSheet> {
                                 : null,
                       );
                     },
-                  ),
                 ),
               ],
             ],

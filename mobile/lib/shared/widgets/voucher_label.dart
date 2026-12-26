@@ -8,6 +8,22 @@ class VoucherLabel extends StatelessWidget {
 
   final String label;
 
+  String _displayLabel(BuildContext context) {
+    if (Localizations.localeOf(context).languageCode != 'en') return label;
+    final match = RegExp(
+      r'^Mã (.+) -([^ ]+)(?: • Đơn từ (\S+))?$',
+    ).firstMatch(label);
+    if (match == null) return tr(context, label);
+    String amount(String text) => text.endsWith('tr')
+        ? '${text.substring(0, text.length - 2)}M VND'
+        : text.endsWith('K')
+        ? '$text VND'
+        : tr(context, text);
+    final minimum = match[3];
+    final offer = 'Code ${match[1]} -${amount(match[2]!)}';
+    return minimum == null ? offer : '$offer • Min. ${amount(minimum)}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Row(
@@ -20,9 +36,9 @@ class VoucherLabel extends StatelessWidget {
         ),
         const SizedBox(width: 4),
         Flexible(
-          child: LocalizedText(
-            label,
-            maxLines: 1,
+          child: Text(
+            _displayLabel(context),
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: AppTypography.labelSm(
               color: AppColors.primary,

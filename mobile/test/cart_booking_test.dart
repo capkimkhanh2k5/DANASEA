@@ -9,7 +9,46 @@ import 'package:mobile/core/data/booking_repository.dart';
 import 'package:mobile/core/data/order_repository.dart';
 import 'package:mobile/core/l10n/translations.dart';
 
+class _OrderSession extends Fake implements AuthSession {
+  @override
+  Future<Map<String, dynamic>> request(
+    String path, {
+    String method = 'GET',
+    Map<String, dynamic>? data,
+    Map<String, String>? headers,
+    bool retry = true,
+    bool authenticated = true,
+  }) async {
+    const departure = {
+      'slotId': 'a', 'date': '2026-12-27',
+      'startTime': '08:30:00', 'endTime': '10:30:00',
+    };
+    return {
+      'id': 'order', 'customerId': 'customer', 'status': 'CANCELLED',
+      'totalAmount': 100, 'createdAt': '2026-12-24T10:00:00',
+      'items': [
+        {'slotId': 'a', 'departure': departure, 'slotStartTime': '01:00', 'slotEndTime': '02:00'},
+        {'slotId': 'b', 'departure': departure},
+        {'slotId': 'a', 'departure': {...departure, 'date': '2026-02-30'}},
+        {'slotId': 'c', 'slotStartTime': '09:00', 'slotEndTime': '11:00'},
+        {'slotId': 'd'},
+      ],
+    };
+  }
+}
+
 void main() {
+  test('C05 uses the matching departure and never substitutes order date or ID', () async {
+    final order = await OrderRepository(session: _OrderSession()).detail('order');
+    expect(order.subOrders.map((sub) => sub.departureLabel), [
+      '08:30 - 10:30 • 27/12/2026',
+      'Chưa có thông tin',
+      'Chưa có thông tin',
+      '09:00 - 11:00',
+      'Chưa có thông tin',
+    ]);
+  });
+
   test('D30 check-in windows override ambiguous server messages only for known codes', () {
     String notice(String code) => ETicketQrScreen.checkinMessage(
       AuthFailure('Thông báo máy chủ', 400, {'code': code}),

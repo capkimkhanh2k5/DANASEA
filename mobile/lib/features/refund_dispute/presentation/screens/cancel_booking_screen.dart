@@ -28,7 +28,6 @@ class CancelBookingScreen extends StatefulWidget {
 class _CancelBookingScreenState extends State<CancelBookingScreen> {
   late final _repository = widget.repository ?? OrderRepository();
   RefundReason _selectedReason = RefundReason.customerCancel;
-  final TextEditingController _noteController = TextEditingController();
   OrderCancellationPreview? _preview;
   WeatherSnapshotModel? _weatherSnapshot;
   bool _loadingPreview = true;
@@ -46,12 +45,6 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
     WeatherRepository.instance.getCurrentWeather().then((snap) {
       if (mounted) setState(() => _weatherSnapshot = snap);
     }).catchError((_) {});
-  }
-
-  @override
-  void dispose() {
-    _noteController.dispose();
-    super.dispose();
   }
 
   bool _coversWholeOrder(Iterable<String> ids) {
@@ -123,7 +116,7 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
     });
     final reasonCode = _selectedReason == RefundReason.customerCancel
         ? 'CUSTOMER_CANCEL'
-        : 'CUSTOMER_REQUEST';
+        : 'WEATHER';
     try {
       final refunds = await _repository.requestRefund(
         widget.order.id,
@@ -419,32 +412,6 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
                     ),
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // EXPLANATION NOTE TEXTFIELD
-            LocalizedText(
-              'Ghi chú thêm (không bắt buộc)',
-              style: AppTypography.labelLg(color: AppColors.onSurface),
-            ),
-            const SizedBox(height: 6),
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainerLowest,
-                borderRadius: AppShapes.radiusDefault,
-                border: Border.all(color: AppColors.borderSubtle),
-              ),
-              child: TextField(
-                controller: _noteController,
-                enabled: !_submitting && !_uncertain,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  hintText: tr(context, 'Nhập lý do cụ thể hoặc yêu cầu hỗ trợ đặc biệt...'),
-                  hintStyle: AppTypography.bodySm(color: AppColors.outline),
-                  contentPadding: const EdgeInsets.all(12),
-                  border: InputBorder.none,
-                ),
               ),
             ),
             const SizedBox(height: 16),

@@ -11,6 +11,7 @@ import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../shared/widgets/app_bottom_nav_bar.dart';
 import '../../../cart/presentation/screens/cart_screen.dart';
+import '../../../cart/data/cart_manager.dart';
 import '../../../chat/presentation/screens/ai_assistant_screen.dart';
 import '../../../experience_detail/presentation/screens/catalog_detail_screen.dart';
 import '../../../notifications/presentation/screens/notifications_screen.dart';
@@ -37,7 +38,12 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) CartManager.instance.recoverPayments();
+  }
+
   int _currentNavIndex = 0;
   final GlobalKey<MyOrdersScreenState> _ordersKey =
       GlobalKey<MyOrdersScreenState>();
@@ -57,12 +63,13 @@ class _HomeScreenState extends State<HomeScreen> {
   String _formatDuration(int minutes) {
     if (minutes <= 0) return '';
     if (minutes >= 60 && minutes % 60 == 0) {
-      return '${minutes ~/ 60} giờ';
+      return AppLanguage.instance.code == 'en' ? '${minutes ~/ 60} h' : '${minutes ~/ 60} giờ';
     }
     if (minutes >= 60) {
+      if (AppLanguage.instance.code == 'en') return '${(minutes / 60).toStringAsFixed(1)} h';
       return '${(minutes / 60).toStringAsFixed(1)} giờ';
     }
-    return '$minutes phút';
+    return AppLanguage.instance.code == 'en' ? '$minutes min' : '$minutes phút';
   }
 
   Future<void> _refreshFlashSales() async {
@@ -83,7 +90,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  int _catalogRevision = 0;
+
   Future<void> _loadCatalog() async {
+    final revision = ++_catalogRevision;
     setState(() {
       _loading = true;
       _error = null;
@@ -93,7 +103,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _catalog.search(size: 7, sortBy: 'recommended'),
         _refreshFlashSales(),
       ]);
-      if (!mounted) return;
+      if (!mounted || revision != _catalogRevision) return;
       final apiServices = (results[0] as CatalogPage).items;
       setState(() {
         _ratings.seed(apiServices);
@@ -125,15 +135,16 @@ class _HomeScreenState extends State<HomeScreen> {
             .toList();
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && revision == _catalogRevision) setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && revision == _catalogRevision) setState(() => _loading = false);
     }
   }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _exploreScrollController = ScrollController();
     _exploreScrollController.addListener(() {
       final scrolled = _exploreScrollController.hasClients &&
@@ -143,6 +154,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     });
     _loadCatalog();
+    AppLanguage.instance.addListener(_loadCatalog);
     _library.addListener(_libraryChanged);
   }
 
@@ -152,7 +164,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _exploreScrollController.dispose();
+    AppLanguage.instance.removeListener(_loadCatalog);
     _library.removeListener(_libraryChanged);
     super.dispose();
   }

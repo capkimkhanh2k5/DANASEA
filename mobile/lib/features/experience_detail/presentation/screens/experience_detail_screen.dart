@@ -895,13 +895,15 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                 value: guestsText,
               ),
             ),
-            _buildMetricDivider(),
-            Expanded(
-              child: _buildMetricCell(
-                icon: Icons.health_and_safety_rounded,
-                value: service.weatherSensitive ? 'An toàn biển' : 'Tiêu chuẩn',
+            if (service.weatherSensitive != null) ...[
+              _buildMetricDivider(),
+              Expanded(
+                child: _buildMetricCell(
+                  icon: Icons.health_and_safety_rounded,
+                  value: tr(context, service.weatherSensitive! ? 'An toàn biển' : 'Tiêu chuẩn'),
+                ),
               ),
-            ),
+            ],
             if (cancellationText.isNotEmpty) ...[
               _buildMetricDivider(),
               Expanded(
@@ -1137,7 +1139,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                 })),
             ]),
           if (sale != null)
-            Text('Flash Sale • Còn ${sale.remainingQuota} suất'
+            LocalizedText('Flash Sale • Còn ${sale.remainingQuota} suất'
                 '${sale.maxPerUser == null ? "" : " • Tối đa ${sale.maxPerUser} suất/tài khoản"}',
                 style: AppTypography.bodySm(color: AppColors.primary)),
           // 3. GUEST COUNTER ROW
@@ -2039,8 +2041,16 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                           const SizedBox(width: 8),
                           _buildTopNavButton(
                             icon: Icons.share_rounded,
-                            onTap: () {
-                              FeedbackDialog.success.show(context, 'Đã sao chép liên kết chia sẻ!');
+                            onTap: () async {
+                              const web = String.fromEnvironment('WEB_BASE_URL');
+                              final base = web.isEmpty ? AuthSession.instance.baseUrl : web;
+                              final url = Uri.parse(base).resolve('/experience/${Uri.encodeComponent(widget.service.id)}');
+                              try {
+                                await Clipboard.setData(ClipboardData(text: url.toString()));
+                                if (context.mounted) FeedbackDialog.success.show(context, 'Đã sao chép liên kết chia sẻ!');
+                              } catch (_) {
+                                if (context.mounted) FeedbackDialog.error.show(context, 'Không thể sao chép liên kết.');
+                              }
                             },
                           ),
                           const SizedBox(width: 8),

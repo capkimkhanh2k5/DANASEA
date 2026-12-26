@@ -1,3 +1,4 @@
+import '../../../cart/data/cart_manager.dart';
 import '../widgets/payment_logo.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
@@ -16,8 +17,6 @@ import '../../../../core/utils/service_promotion_helper.dart';
 import '../../../../shared/widgets/app_pill_button.dart';
 import '../../../cart/presentation/screens/cart_screen.dart';
 import 'payment_result_screen.dart';
-import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class CheckoutScreen extends StatefulWidget {
   final List<CartItemData> selectedItems;
@@ -173,6 +172,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ]);
       if (!mounted) return;
       final loadedOrder = results[0] as MasterOrderModel;
+      CartManager.instance.applyOrder(loadedOrder);
       final payments = results[1] as List<OrderPaymentRecord>;
       setState(() {
         _order = loadedOrder;
@@ -681,6 +681,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ? (preview!.code.isEmpty ? _discountController.text.trim() : preview.code)
               : null,
         );
+        await CartManager.instance.trackOrder(order, widget.selectedItems);
         if (!mounted) return;
         _order = order;
         _discountPreview = null;
@@ -782,60 +783,26 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         provider: _selectedProvider,
         idempotencyKey: idempotencyKey,
       );
+      if (intent.orderId != order.id) throw AuthFailure('Không thể xác nhận mã giao dịch.');
       OrderPaymentRecord? detail;
       try {
         detail = await _paymentRepository.getPaymentDetail(intent.paymentId);
       } catch (_) {}
+      if (detail != null && (detail.masterOrderId != order.id || detail.id != intent.paymentId)) {
+        throw AuthFailure('Không thể xác nhận mã giao dịch.');
+      }
 
       if (!mounted) return;
       final confirmedSuccess =
-          detail?.status.toUpperCase() == 'SUCCESS' ||
-          intent.status.toUpperCase() == 'SUCCESS';
+          (detail?.masterOrderId == order.id && detail?.status.toUpperCase() == 'SUCCESS') ||
+          (intent.orderId == order.id && intent.status.toUpperCase() == 'SUCCESS');
+      if (confirmedSuccess && order.customerId == AuthSession.instance.profile?['id']) {
+        CartManager.instance.finishOrder(order.id, paid: true);
+      }
 
-      // Nếu là thanh toán qua link (PayPal, VNPay, v.v.), chuyển hướng trực tiếp sang Chrome và không cần hiện trang kết quả
       final redirectUrl = (detail?.paymentUrl != null && detail!.paymentUrl!.trim().isNotEmpty)
           ? detail.paymentUrl!.trim()
           : (intent.hasRedirectUrl ? intent.paymentReference.trim() : null);
-
-      if (redirectUrl != null &&
-          (redirectUrl.startsWith('http://') || redirectUrl.startsWith('https://')) &&
-          !confirmedSuccess) {
-        try {
-          final uri = Uri.parse(redirectUrl);
-          final launched = await launchUrl(
-            uri,
-            mode: LaunchMode.externalApplication,
-          );
-          if (!launched) {
-            Clipboard.setData(ClipboardData(text: redirectUrl));
-            if (mounted) {
-              FeedbackDialog.warning.show(context, 'Không thể tự mở trình duyệt. Đã sao chép liên kết thanh toán!');
-            }
-          }
-        } catch (_) {
-          Clipboard.setData(ClipboardData(text: redirectUrl));
-          if (mounted) {
-            FeedbackDialog.success.show(context, 'Đã sao chép liên kết thanh toán vào bộ nhớ tạm!');
-          }
-        }
-
-        if (!mounted) return;
-        // Sau khi điều hướng sang bên thứ 3 thì mở trang chờ thanh toán
-        await Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => PaymentResultScreen(
-              masterOrder: order,
-              provider: _selectedProvider,
-              isSuccess: false,
-              paymentIntent: intent,
-              initialPayment: detail,
-              paymentId: intent.paymentId,
-            ),
-          ),
-        );
-        return;
-      }
 
       await Navigator.pushReplacement(
         context,
@@ -844,6 +811,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             masterOrder: order,
             provider: _selectedProvider,
             isSuccess: confirmedSuccess,
+            openGateway: !confirmedSuccess && redirectUrl != null &&
+                (redirectUrl.startsWith('https://') || redirectUrl.startsWith('http://')),
             paymentIntent: intent,
             initialPayment: detail,
             paymentId: intent.paymentId,

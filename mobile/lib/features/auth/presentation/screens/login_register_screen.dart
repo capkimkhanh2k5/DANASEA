@@ -285,35 +285,23 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
                               ],
                             ),
                             const SizedBox(height: 20),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                _social(
-                                  'Facebook',
-                                  const Icon(
-                                    Icons.facebook,
-                                    color: Color(0xFF1877F2),
-                                    size: 28,
-                                  ),
+                            Center(
+                              child: IconButton(
+                                tooltip: 'Google',
+                                onPressed: _busy ? null : _googleLogin,
+                                icon: Image.asset(
+                                  'assets/brands/google.png',
+                                  width: 24,
+                                  height: 24,
+                                  fit: BoxFit.contain,
                                 ),
-                                const SizedBox(width: 18),
-                                _social(
-                                  'Google',
-                                  Image.asset(
-                                    'assets/brands/google.png',
-                                    width: 24, height: 24, fit: BoxFit.contain,
-                                  ),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  fixedSize: const Size(54, 54),
                                 ),
-                              ],
+                              ),
                             ),
                             const SizedBox(height: 12),
-                            LocalizedText(
-                              'Facebook sắp ra mắt',
-                              textAlign: TextAlign.center,
-                              style: AppTypography.bodySm(
-                                color: AppColors.outline,
-                              ).copyWith(fontSize: 11),
-                            ),
                             if (_isLogin && widget.showGuestChat)
                               TextButton.icon(
                                 icon: const Icon(Icons.smart_toy_rounded, color: AppColors.secondary),
@@ -597,15 +585,6 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
     ],
   );
 
-  Widget _social(String provider, Widget icon) => IconButton(
-    tooltip: provider == 'Google' ? 'Google' : 'Facebook — Sắp ra mắt',
-    onPressed: provider == 'Google' && !_busy ? _googleLogin : null,
-    icon: icon,
-    style: IconButton.styleFrom(
-      backgroundColor: Colors.white,
-      fixedSize: const Size(54, 54),
-    ),
-  );
 }
 
 class _LoginHeaderClipper extends CustomClipper<Path> {

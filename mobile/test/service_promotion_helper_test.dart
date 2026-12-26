@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile/core/auth/auth_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/core/data/catalog_repository.dart';
+import 'package:mobile/core/data/booking_repository.dart';
 import 'package:mobile/core/models/danasea_models.dart';
 import 'package:mobile/core/utils/service_promotion_helper.dart';
 import 'package:mobile/features/cart/data/cart_manager.dart';
@@ -19,7 +20,72 @@ class _FakeSlotsCatalogRepository extends CatalogRepository {
 }
 
 void main() {
-  test('computes effective Flash Sale price and Shop Voucher eligibility', () {
+  testWidgets('Cart editing keeps two guests in one five-person package', (tester) async {
+    final day = DateTime.now().add(const Duration(days: 1));
+    final service = CatalogRepository.serviceFromJson({
+      'id': 'boat', 'name': 'Boat', 'price': 1000000,
+      'options': [{'id': 'opt', 'name': 'Private', 'status': 'ACTIVE'}],
+      'slots': [{'slotId': 'slot', 'optionId': 'opt', 'price': 1000000,
+        'startTime': '09:00', 'endTime': '10:00',
+        'date': day.toIso8601String().split('T').first, 'pricingUnit': 'PER_PACKAGE',
+        'maxPaxPerPackage': 5, 'availableCapacity': 2, 'bookable': true}],
+    });
+    (int, int)? result;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: ServiceAvailabilitySheet(
+        service: service, initialDate: day, initialSlotId: 'slot',
+        initialQuantity: 2, initialUnits: 1, isCartEdit: true,
+        onUpdateCart: (_, guests, units) => result = (guests, units),
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Tối đa 5 khách'), findsOneWidget);
+    expect(find.textContaining('2.000.000'), findsNothing);
+    await tester.tap(find.byIcon(Icons.check_rounded).last);
+    await tester.pump();
+    expect(result, (2, 1));
+  });
+
+  test('Package price and hold respect separate guest and unit counts', () {
+    final service = CatalogRepository.serviceFromJson({
+      'id': 'boat', 'name': 'Boat', 'price': 1000000,
+      'slots': [{'slotId': 'slot', 'date': '2027-01-01', 'pricingUnit': 'PER_PACKAGE',
+        'maxPaxPerPackage': 5, 'availableCapacity': 2, 'bookable': true}],
+    });
+    final cart = CartManager.instance..clear();
+    addTearDown(cart.clear);
+    final slot = service.catalogSlots.single;
+    expect(cart.addItem(service: service, slot: slot, quantity: 2), isTrue);
+    expect(cart.items.single.subtotal, 1000000);
+    expect(cart.items.single.units, 1);
+    expect(cart.addItem(service: service, slot: slot, quantity: 4), isTrue);
+    expect(cart.items.single.subtotal, 2000000);
+    expect(cart.items.single.quantity, 6);
+    final rows = BookingRepository.holdRows(slotId: 'slot', optionId: 'opt',
+        units: 2, guests: 7, perPackage: true);
+    expect(rows.map((row) => row['participantsCount']), [4, 3]);
+    expect(rows.map((row) => row['quantity']), [1, 1]);
+  });
+
+  test('Flash sale caps all slots and credits the line being edited', () {
+    final sale = FlashSaleModel.fromJson({'flashSaleId': 'fs', 'maxPerUser': 1, 'remainingQuota': 5});
+    final service = CatalogRepository.serviceFromJson({
+      'id': 'fish', 'name': 'Fishing', 'price': 750000,
+      'flashSales': [{'flashSaleId': 'fs', 'maxPerUser': 1, 'remainingQuota': 5,
+        'endsAt': '2099-01-01T00:00:00Z', 'salePrice': 730000}],
+    });
+    final cart = CartManager.instance..clear();
+    addTearDown(cart.clear);
+    const slot = CatalogSlot(id: 'a', date: '2027-01-01', startTime: '09:00',
+        endTime: '10:00', availableCapacity: 10, bookable: true);
+    expect(cart.addItem(service: service, slot: slot, quantity: 2, flashSaleId: 'fs'), isFalse);
+    expect(cart.addItem(service: service, slot: slot, quantity: 1, flashSaleId: 'fs'), isTrue);
+    expect(cart.availableUnits(10, sale), 0);
+    expect(cart.availableUnits(10, sale, editingId: cart.items.single.id), 1);
+    expect(cart.availableUnits(10, FlashSaleModel.fromJson({'remainingQuota': 5})), 5);
+  });
+
+  testWidgets('Flash Sale price matches detail header and Shop Voucher eligibility', (tester) async {
     final now = DateTime.now();
     final service = ServiceModel(
       id: 'srv-1',
@@ -77,6 +143,15 @@ void main() {
     expect(opt2Promo.bestFlashSale, isNull);
     expect(opt2Promo.effectivePrice, 650000);
     expect(opt2Promo.strikethroughPrice, isNull);
+    await tester.pumpWidget(MaterialApp(
+      home: ExperienceDetailScreen(
+        service: service,
+        catalogRepository: _FakeSlotsCatalogRepository([]),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byWidgetPredicate((w) => w is RichText &&
+        w.text.toPlainText().startsWith('500.000 đ /khách')), findsOneWidget);
   });
 
   test('does not compute estimatedAfterVoucherPrice when minOrderAmount is not met', () {
@@ -349,6 +424,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(slotPill);
       await tester.pumpAndSettle();
+      final packageLabel = find.text('Service package');
+      final summary = find.ancestor(of: packageLabel, matching: find.byType(Column)).first;
+      expect(find.descendant(of: summary, matching: find.text('Gói cao cấp')), findsOneWidget);
 
       // Tap Add to Cart button
       final addBtn = find.byIcon(Icons.add_shopping_cart_rounded);
