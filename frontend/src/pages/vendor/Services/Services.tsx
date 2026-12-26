@@ -496,7 +496,9 @@ export function Services() {
               <tr className="bg-[#f8f9fa] text-slate-600 text-xs font-semibold border-b border-slate-200/80">
                 <th className="py-3.5 px-4">Tên dịch vụ &amp; trải nghiệm</th>
                 <th className="py-3.5 px-4 w-[130px]">Danh mục</th>
-                <th className="py-3.5 px-4 text-right whitespace-nowrap">Đơn giá</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">
+                  <span className="relative -left-[70px]">Đơn giá</span>
+                </th>
                 <th className="py-3.5 px-4 w-[120px]">Thời lượng</th>
                 <th className="py-3.5 px-4 w-[130px]">Sức chứa / ca</th>
                 <th className="py-3.5 px-4 text-center w-[110px]">Đánh giá</th>
