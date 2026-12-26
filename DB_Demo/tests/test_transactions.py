@@ -284,7 +284,16 @@ class TransactionDatasetContract(unittest.TestCase):
                 key = (a['slot_id'], a['unit_number'])
                 self.assertNotIn(key, active_units, f"Conflicting unit allocation on slot {a['slot_id']} unit {a['unit_number']}")
                 active_units[key] = a['id']
-        self.assertEqual(23, len(active_units))
+        # Active allocation history includes provisional holds. Only confirmed
+        # bookings contribute to PostgreSQL booked_count. A partial refund keeps its unit.
+        retained = [a for a in allocs if a['id'] in active_units.values()]
+        pending = [a for a in retained if sub_by_item[a['booking_item_id']]['status'] == 'PENDING']
+        partial = [a for a in retained if sub_by_item[a['booking_item_id']]['status'] == 'PARTIALLY_REFUNDED']
+        self.assertEqual(3, len(pending))
+        self.assertEqual(21, len(retained) - len(pending))
+        self.assertEqual([('00020000-0000-0000-0000-000000000044', 3, 2)],
+                         [(sub_by_item[a['booking_item_id']]['id'], a['unit_number'], a['allocated_seats'])
+                          for a in partial])
 
 
 if __name__ == '__main__':

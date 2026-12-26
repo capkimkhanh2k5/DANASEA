@@ -838,12 +838,109 @@ class DemoDatabaseAcceptance(unittest.TestCase):
             self.assertEqual(0, apply_clean.returncode, apply_clean.stdout + apply_clean.stderr)
             self.assertEqual('CLEANUP_SUCCESS', json.loads(apply_clean.stdout)['status'])
             self.assertEqual(0, self.sql("SELECT to_json(count(*)) FROM bookings"))
-            self.assertEqual(0, self.sql("SELECT to_json(count(*)) FROM flash_sales"))
+            self.assertEqual(0, self.sql("SELECT to_json(count(*)) FROM flash_sales WHERE status = 'DRAFT'"))
+            self.assertEqual(2, self.sql("SELECT to_json(count(*)) FROM flash_sales WHERE status <> 'DRAFT'"))
             self.assertEqual(0, self.sql("SELECT to_json(count(*)) FROM reviews"))
             self.assertGreater(self.sql("SELECT to_json(count(*)) FROM system_configs"), 0)
 
             # Re-seed so test suite leaves a healthy database regardless of test execution order
             self.replace()
+
+    def test_14_unified_replace_and_runtime_restore_round_trip(self):
+        """Runtime.audit_package_schema -> rehearse -> replace (Unified V81) -> restore round-trip on PostgreSQL 17."""
+        import sys
+
+        if 'fcntl' not in sys.modules and importlib.util.find_spec('fcntl') is None:
+            sys.modules['fcntl'] = unittest.mock.MagicMock()
+        for p in [str(ROOT / 'scripts'), str(ROOT / 'scripts/demo'), str(ROOT / 'scripts/ops')]:
+            if p not in sys.path:
+                sys.path.insert(0, p)
+                self.addCleanup(lambda p=p: sys.path.remove(p) if p in sys.path else None)
+
+        from demo_data import Journal
+        from demo_runtime import Runtime
+
+        self.sql("""
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'demo_recovery_app') THEN
+                    CREATE ROLE demo_recovery_app LOGIN;
+                END IF;
+            END $$;
+            GRANT CONNECT ON DATABASE demo_acceptance TO demo_recovery_app;
+            GRANT USAGE ON SCHEMA public TO demo_recovery_app;
+            GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO demo_recovery_app;
+            REVOKE INSERT, UPDATE, DELETE ON flyway_schema_history FROM demo_recovery_app;
+        """)
+        self.replace()
+        before_configs = self.sql("SELECT json_agg(to_jsonb(t) ORDER BY id) FROM system_configs t")
+        before_knowledge = self.sql("SELECT json_agg(to_jsonb(t) ORDER BY id) FROM ai_knowledge_documents t")
+
+        state = Path(self.folder.name) / 'unified-recovery'
+        state.mkdir(mode=0o700, exist_ok=True)
+        backups = state / 'source-backups'
+        runtime = Runtime({'app_dir': str(ROOT)}, state)
+        runtime.container = self.container
+        runtime.admin = 'postgres'
+        runtime.database = 'demo_acceptance'
+        runtime.runtime_role = 'demo_recovery_app'
+        runtime.body = {'sha': 'a' * 40}
+        runtime.backup_config = {'directory': str(backups), 'container': self.container}
+        runtime.audit_queues = lambda: None
+        runtime.redis_keys = lambda: []
+        runtime.journal = Journal(state / 'journal.json', phase='guarded')
+        runtime.journal.save()
+
+        runtime.baseline = runtime.fingerprints()
+        runtime.config_fingerprint = runtime.baseline['configuration_sha256']
+        runtime.audit_package_schema()
+        self.assertEqual(31205, runtime.expected_canonical_records)
+        runtime.gate(runtime.journal)
+        self.addCleanup(lambda: runtime.ungate(runtime.journal))
+
+        point = runtime.snapshot(state)
+        runtime.rehearse(point, 'local-acceptance-secret')
+        result = runtime.replace(point, 'local-acceptance-secret', state)
+        try:
+            self.assertEqual('COMMITTED', result['transaction'])
+            self.assertEqual(31205, result['totalVerifiedInDb'])
+            self.assertEqual(runtime.baseline['schema_sha256'], runtime.fingerprints()['schema_sha256'])
+            self.assertEqual(runtime.config_fingerprint, runtime.fingerprints()['configuration_sha256'])
+            self.assertEqual(before_configs, self.sql("SELECT json_agg(to_jsonb(t) ORDER BY id) FROM system_configs t"))
+            self.assertEqual(before_knowledge, self.sql("SELECT json_agg(to_jsonb(t) ORDER BY id) FROM ai_knowledge_documents t"))
+            self.assertEqual(0, self.sql("SELECT to_json(count(*)) FROM users WHERE email='admin_demo@danasea.test'"))
+            self.assertEqual(1, self.sql("SELECT to_json(count(*)) FROM users WHERE email='admin@danasea.com' AND password_hash IS NOT NULL"))
+            self.assertEqual(1, self.sql("SELECT to_json(count(*)) FROM users WHERE email='vender_1@danasea.test' AND password_hash IS NOT NULL"))
+
+            reconcile = self.sql((ROOT / 'DB_Demo/tests/reconcile_359.sql').read_text(encoding='utf8'))
+            for zero_key in (
+                'notificationMismatch', 'notCanonical', 'commissionMismatch',
+                'lineErrors', 'incompleteSettlement', 'doublePaid', 'periodMismatch',
+                'paidPending', 'unclassifiedCancelled', 'missingContact',
+            ):
+                self.assertEqual(0, reconcile[zero_key], zero_key)
+            expected_protected_null_ratings = self.sql(
+                "SELECT to_json(count(*)) FROM vendors "
+                "WHERE id='eeeeeeee-0000-0000-0000-000000000007' AND (rating_count IS NULL OR rating_avg IS NULL)"
+            )
+            self.assertEqual(expected_protected_null_ratings, reconcile['ratingMismatch'])
+            self.assertEqual(0, self.sql(
+                "SELECT to_json(count(*)) FROM vendors v "
+                "WHERE v.id <> 'eeeeeeee-0000-0000-0000-000000000007' "
+                "AND (v.rating_count::bigint, v.rating_avg) IS DISTINCT FROM "
+                "(SELECT row(count(*), coalesce(round(avg(r.rating), 2), 0)) FROM reviews r WHERE r.vendor_id = v.id AND r.is_visible)"
+            ))
+            self.assertEqual(1, reconcile['heldByConstraint'])
+            self.assertEqual(214, reconcile['reviews'])
+            self.assertEqual(298, reconcile['masters'])
+            self.assertEqual(358, reconcile['subs'])
+        finally:
+            # Restoring the pre-unified backup cleans up demo_pending_settlement_correction and restores baseline.
+            runtime.restore(point)
+            runtime.ungate(runtime.journal)
+
+        self.assertEqual(runtime.baseline, runtime.fingerprints())
+        self.assertEqual(0, self.sql("SELECT to_json(count(*)) FROM pg_constraint WHERE conrelid='public.payout_requests'::regclass AND conname='demo_pending_settlement_correction'"))
+        self.assertEqual(1, self.sql("SELECT to_json(count(*)) FROM users WHERE email='admin_demo@danasea.test'"))
 
 
 if __name__ == '__main__':

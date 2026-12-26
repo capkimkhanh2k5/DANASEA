@@ -1,0 +1,10 @@
+!tests/
+!tests/test_*.py
+!tests/reconcile_359.sql
+!tests/settlement_adjustments.sql
+!tests/document_gaps.sql
+__pycache__/
+*.pyc
+*.dump
+*.zip
+.env*

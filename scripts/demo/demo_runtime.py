@@ -108,7 +108,8 @@ class Runtime:
           'constraints', (SELECT json_agg(json_build_array(c.relname,k.conname,pg_get_constraintdef(k.oid))
                            ORDER BY c.relname,k.conname) FROM pg_constraint k
                            JOIN pg_class c ON c.oid=k.conrelid
-                           JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public'))""")
+                           JOIN pg_namespace n ON n.oid=c.relnamespace
+                           WHERE n.nspname='public' AND k.conname<>'demo_pending_settlement_correction'))""")
         configuration = self.sql("""SELECT json_build_object(
           'system', (SELECT json_agg(row_to_json(x) ORDER BY key) FROM system_configs x),
           'safety', (SELECT json_agg(row_to_json(x) ORDER BY id) FROM category_safety_rules x),
@@ -188,19 +189,25 @@ class Runtime:
     def audit_package_schema(self):
         # Ordinary preflight rejects business conflicts which replacement intentionally removes.
         # Count normalized fixtures from the verified package and review the schema read-only.
-        code = """import importlib.util,json,sys,types
+        code = """import importlib.util,json,pathlib,sys,types
+sys.path.insert(0,str(pathlib.Path(sys.argv[1]).resolve().parent))
 spec=importlib.util.spec_from_file_location('demo_importer',sys.argv[1])
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+import unified_v81 as u
 m.manifest()
-base, transactions, _ = m.load_fixtures()
+_, unified_rows = u.load()
+reviewed=json.loads((m.ROOT/'expected_database_schema.json').read_text())
+v81=reviewed['unifiedMigration']
 a=types.SimpleNamespace(docker_container=sys.argv[2],database=sys.argv[3],user=sys.argv[4])
 s=m.Session(a,readonly=True)
 try:
  actual=s.query(m.RESET_INVENTORY_SQL)
- m.require(actual==json.loads((m.ROOT/'expected_database_schema.json').read_text())['schema'],'Unreviewed reset schema')
+ m.require(actual==reviewed['schema'],'Unreviewed reset schema')
+ v81_ok=s.query(f"SELECT to_json(EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.settlement_line_items'::regclass AND conname='chk_settlement_line_items_exclusion' AND convalidated AND (md5(pg_get_constraintdef(oid))={u.lit(v81['constraintFingerprint'])} OR pg_get_constraintdef(oid)={u.lit(u.restored_exclusion_check(v81))})))")
+ m.require(v81_ok,'Missing V81 settlement exclusion constraint')
  s.finish(commit=False)
 finally:s.close()
-expected = sum(len(rows) for rows in base.values()) + sum(len(rows) for rows in transactions.values())
+expected = sum(len(rows) for rows in unified_rows.values())
 print(json.dumps(expected))
 """
         output = self.command([sys.executable, '-I', '-c', code, str(self.package / 'install_demo_data.py'),
@@ -334,7 +341,7 @@ print(json.dumps(expected))
         if apply and self.expected_canonical_records is None:
             raise ValueError('Missing canonical record count from verified demo package')
         archive = self.state / 'backups' / point['backup_id']
-        arguments = [sys.executable, '-I', str(self.package / 'install_demo_data.py'), '--replace',
+        arguments = [sys.executable, '-I', str(self.package / 'install_demo_data.py'), '--unified', '--replace',
                      '--apply' if apply else '--dry-run', '--docker-container', self.container,
                      '--database', database, '--user', self.admin, '--backup-file', str(archive),
                      '--ownership-file', str(ownership), '--demo-password-stdin']
@@ -380,7 +387,8 @@ print(json.dumps(expected))
             raise ValueError('Missing recovery table inventory')
         with tempfile.TemporaryFile(dir=self.state) as script:
             os.fchmod(script.fileno(), 0o600)
-            script.write(('TRUNCATE TABLE ' + ','.join(tables) + ' RESTART IDENTITY;\n').encode())
+            script.write(('ALTER TABLE public.payout_requests DROP CONSTRAINT IF EXISTS demo_pending_settlement_correction;\n'
+                          + 'TRUNCATE TABLE ' + ','.join(tables) + ' RESTART IDENTITY;\n').encode())
             script.flush()
             # pg_restore emits COPY data, trigger guards and sequence values as SQL.
             with archive.open('rb') as stream:
@@ -435,8 +443,8 @@ print(json.dumps(expected))
         if not isinstance(catalog.get('content'), list) or demo and not catalog['content']:
             raise ValueError('Catalog read failed')
         if demo:
-            login = self.internal('/api/auth/login', {'email': 'admin_demo@danasea.test', 'password': password})
-            if not login.get('accessToken') or login.get('email') != 'admin_demo@danasea.test':
+            login = self.internal('/api/auth/login', {'email': 'admin@danasea.com', 'password': password})
+            if not login.get('accessToken') or login.get('email') != 'admin@danasea.com':
                 raise ValueError('Demo login failed')
         # Representative unauthenticated list read must work before opening public access.
         self.internal('/api/categories')

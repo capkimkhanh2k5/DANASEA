@@ -35,6 +35,16 @@ class ReplacementContract(unittest.TestCase):
             with self.subTest(flags=flags), self.assertRaises(ValueError):
                 validate(parser.parse_args(flags))
 
+    def test_showcase_archive_is_not_a_transaction(self):
+        transactions = ROOT / 'transactions'
+        data = json.loads((transactions / 'reviews.json').read_text(encoding='utf8'))
+        orders = json.loads((transactions / 'demo_transactions.json').read_text(encoding='utf8'))['sub_orders']
+        ids = {s['id'] for s in orders}
+        self.assertEqual((33,435), (len(data['reviews']),len(data['showcase_reviews'])))
+        self.assertTrue(all(r['sub_order_id'] in ids for r in data['reviews']))
+        self.assertTrue(all(r['sub_order_id'] not in ids for r in data['showcase_reviews']))
+        self.assertEqual(len({r['id'] for r in data['reviews']+data['showcase_reviews']}),468)
+
     def test_pending_receipt_is_private_durable_and_never_overwritten(self):
         create = getattr(MODULE, 'write_pending_receipt', None)
         self.assertTrue(callable(create), 'Missing durable receipt journal')
