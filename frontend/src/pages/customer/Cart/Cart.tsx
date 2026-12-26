@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BookingStepper } from "../../../components/customer/BookingStepper";
 import { useCartStore, isCartItemExpired, formatCartItemTitle } from "../../../store/useCartStore";
+import { useAuthStore } from "../../../store/useAuthStore";
 import { useLanguageStore } from "../../../store/useLanguageStore";
+import { toast } from "../../../store/useToastStore";
+import { bookingService } from "../../../services/bookingService";
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
+import type { BookingDetailResponse } from "../../../types/booking";
+import { formatDisplayCode } from "../../../utils/displayCode";
+import { extractErrorMessage } from "../../../utils/errorHandler";
 import { FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import {
   ShoppingCart,
@@ -24,7 +30,106 @@ export function Cart() {
   const navigate = useNavigate();
   const { language } = useLanguageStore();
   const isEn = language === 'en';
+  const { isAuthenticated, accessToken } = useAuthStore();
   const { items, removeItem, removeExpiredItems, updateQuantity } = useCartStore();
+
+  const [activeHolds, setActiveHolds] = useState<BookingDetailResponse[]>([]);
+  const [cancellingHoldId, setCancellingHoldId] = useState<string | null>(null);
+  const [holdTickNow, setHoldTickNow] = useState<number>(Date.now);
+
+  useEffect(() => {
+    if (!isAuthenticated || !accessToken) return;
+    let active = true;
+    bookingService
+      .getMyBookings({ status: 'HOLD', page: 0, size: 10, sortBy: 'createdAt', sortDir: 'desc' })
+      .then(async (holdRes) => {
+        if (!active) return;
+        const nowMs = Date.now();
+        const unexpired = (holdRes?.content ?? []).filter(
+          (h) => h.holdExpiresAt && Date.parse(h.holdExpiresAt) > nowMs
+        );
+        if (unexpired.length === 0) {
+          setActiveHolds([]);
+          return;
+        }
+        const detailResults = await Promise.allSettled(
+          unexpired.map((h) => bookingService.getBookingDetail(h.bookingId))
+        );
+        if (!active) return;
+        const stillNow = Date.now();
+        const validDetails = detailResults
+          .filter((r): r is PromiseFulfilledResult<BookingDetailResponse> => r.status === 'fulfilled')
+          .map((r) => r.value)
+          .filter((d) => {
+            if (d.status !== 'HOLD') return false;
+            const expiry = d.holdExpiresAt || d.expiresAt;
+            return Boolean(expiry) && Date.parse(expiry as string) > stillNow;
+          });
+        setHoldTickNow(stillNow);
+        setActiveHolds(validDetails);
+      })
+      .catch(() => {
+        if (active) setActiveHolds([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, accessToken]);
+
+  useEffect(() => {
+    if (activeHolds.length === 0) return;
+    const timer = window.setInterval(() => {
+      const nowMs = Date.now();
+      setHoldTickNow(nowMs);
+      setActiveHolds((prev) =>
+        prev.filter((h) => {
+          const expiry = h.holdExpiresAt || h.expiresAt;
+          return Boolean(expiry) && Date.parse(expiry as string) > nowMs;
+        })
+      );
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeHolds.length]);
+
+  const visibleActiveHolds = useMemo(() => {
+    if (!isAuthenticated || !accessToken) return [];
+    return activeHolds.filter((h) => {
+      const expiry = h.holdExpiresAt || h.expiresAt;
+      return Boolean(expiry) && Date.parse(expiry as string) > holdTickNow;
+    });
+  }, [isAuthenticated, accessToken, activeHolds, holdTickNow]);
+
+  const handleCancelHold = useCallback(
+    async (bookingId: string) => {
+      if (cancellingHoldId) return;
+      setCancellingHoldId(bookingId);
+      try {
+        await bookingService.cancelBookingHold(bookingId);
+        setActiveHolds((prev) => prev.filter((h) => h.bookingId !== bookingId));
+        toast.success(isEn ? "Booking hold cancelled" : "Đã hủy giữ chỗ");
+      } catch (err) {
+        toast.error(
+          extractErrorMessage(
+            err,
+            isEn
+              ? "Could not cancel booking hold. Please try again."
+              : "Không thể hủy giữ chỗ. Vui lòng thử lại."
+          )
+        );
+      } finally {
+        setCancellingHoldId(null);
+      }
+    },
+    [cancellingHoldId, isEn]
+  );
+
+  const formatHoldRemaining = (expiryIso: string | undefined) => {
+    if (!expiryIso) return "00:00";
+    const diffSec = Math.max(0, Math.ceil((Date.parse(expiryIso) - holdTickNow) / 1000));
+    const mins = Math.floor(diffSec / 60);
+    const secs = diffSec % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  };
 
   const expiredItems = items.filter(isCartItemExpired);
   const hasExpiredItems = expiredItems.length > 0;
@@ -35,14 +140,15 @@ export function Cart() {
     () =>
       Array.from(
         new Set(
-          items
-            .map((item) => item.serviceId)
-            .filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+          [
+            ...items.map((item) => item.serviceId),
+            ...activeHolds.flatMap((h) => (h.items || []).map((sub) => sub.serviceId)),
+          ].filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
         )
       )
         .sort()
         .join(','),
-    [items]
+    [items, activeHolds]
   );
 
   const [localizedNamesState, setLocalizedNamesState] = useState<{
@@ -113,6 +219,105 @@ export function Cart() {
                   )}
                 </p>
               </div>
+
+              {/* Active Booking Holds (cross-device sync via GET /api/bookings?status=HOLD) */}
+              {visibleActiveHolds.length > 0 && (
+                <section className="w-full flex flex-col gap-3">
+                  {visibleActiveHolds.map((hold) => {
+                    const holdCode = `#${formatDisplayCode(hold.bookingId, "BK")}`;
+                    const expiryIso = hold.holdExpiresAt || hold.expiresAt;
+                    const isCancelling = cancellingHoldId === hold.bookingId;
+                    return (
+                      <article
+                        key={hold.bookingId}
+                        className="bg-white rounded-2xl border border-amber-200/90 p-4 sm:p-5 flex flex-col gap-3.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold tracking-tight">
+                              {isEn ? "ON HOLD" : "ĐANG GIỮ CHỖ"}
+                            </span>
+                            <span className="text-xs font-mono tabular-nums text-slate-500">
+                              {holdCode}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-amber-800 text-xs font-semibold">
+                            <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                            <span>{isEn ? "Time left:" : "Còn lại:"}</span>
+                            <span className="font-mono tabular-nums text-sm font-bold">
+                              {formatHoldRemaining(expiryIso)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                          {(hold.items || []).map((holdItem) => {
+                            const holdTitle =
+                              localizedServiceNames[holdItem.serviceId] ||
+                              (isEn ? "Marine Activity" : "Trải nghiệm biển");
+                            const timeLabel = holdItem.bookingTime
+                              ? String(holdItem.bookingTime).slice(0, 5)
+                              : "";
+                            return (
+                              <div
+                                key={holdItem.id}
+                                className="flex flex-wrap items-baseline justify-between gap-2 text-sm"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-slate-900 truncate">
+                                    {holdTitle}
+                                  </p>
+                                  <p className="text-xs text-slate-500 tabular-nums mt-0.5">
+                                    {holdItem.bookingDate}
+                                    {timeLabel ? ` · ${timeLabel}` : ""}
+                                    {` · x${holdItem.quantity}`}
+                                  </p>
+                                </div>
+                                <span className="text-xs font-mono tabular-nums font-semibold text-slate-700 shrink-0">
+                                  {Number(holdItem.subtotal || 0).toLocaleString("vi-VN")} đ
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                          <div className="flex items-baseline gap-2">
+                            <span className="text-xs text-slate-500">
+                              {isEn ? "Total:" : "Tạm tính:"}
+                            </span>
+                            <span className="text-base font-bold font-mono tabular-nums text-slate-900">
+                              {Number(hold.totalAmount || 0).toLocaleString("vi-VN")} đ
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleCancelHold(hold.bookingId)}
+                              disabled={isCancelling}
+                              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              {isCancelling
+                                ? (isEn ? "Cancelling..." : "Đang hủy...")
+                                : (isEn ? "Cancel hold" : "Hủy giữ chỗ")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate(`/checkout?bookingId=${encodeURIComponent(hold.bookingId)}`)
+                              }
+                              disabled={isCancelling}
+                              className="px-4 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              {isEn ? "Continue to payment" : "Tiếp tục thanh toán"}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </section>
+              )}
 
               {/* Expired Items Alert Banner */}
               {hasExpiredItems && (

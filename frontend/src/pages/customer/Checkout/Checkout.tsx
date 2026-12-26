@@ -154,6 +154,34 @@ function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
   };
 }
 
+let pendingHoldLeaveNotice: {
+  active: boolean;
+  remainingText: string;
+  isEn: boolean;
+  skipNotice: boolean;
+} | null = null;
+
+function setPendingHoldLeaveNotice(active: boolean, remainingText: string, isEn: boolean) {
+  pendingHoldLeaveNotice = {
+    active,
+    remainingText,
+    isEn,
+    skipNotice: pendingHoldLeaveNotice?.skipNotice ?? false,
+  };
+}
+
+function suppressPendingHoldLeaveNotice() {
+  if (pendingHoldLeaveNotice) {
+    pendingHoldLeaveNotice.skipNotice = true;
+  }
+}
+
+function consumePendingHoldLeaveNotice() {
+  const current = pendingHoldLeaveNotice;
+  pendingHoldLeaveNotice = null;
+  return current;
+}
+
 export function Checkout() {
   const cart = useCartStore(state => state.items);
   const [params] = useSearchParams();
@@ -236,7 +264,6 @@ function CheckoutSession() {
   const showPhoneError = (submitAttempted || touchedFields.phone || editedPhone !== undefined) && Boolean(errors.phone);
   const showEmailError = (submitAttempted || touchedFields.email || editedEmail !== undefined) && Boolean(errors.email);
   const [resumeUnavailable, setResumeUnavailable] = useState(false);
-  const [isCancellingHold, setIsCancellingHold] = useState(false);
   const submitting = useRef(false);
   const [notes, setNotes] = useState<string>("");
   const [weatherSafetyBySlot, setWeatherSafetyBySlot] = useState<Record<string, ResolvedAdvanceSafety>>({});
@@ -465,29 +492,6 @@ function CheckoutSession() {
     setAttempt((value) => value + 1);
   }, [pendingOrderKey, holdSessionKey]);
 
-  const handleCancelHold = async () => {
-    if (pendingOrderId || !bookingHold?.bookingId || isCancellingHold) return;
-    setIsCancellingHold(true);
-    try {
-      await bookingService.cancelBookingHold(bookingHold.bookingId);
-      saveHoldId(holdSessionKey, null);
-      setBookingHold(null);
-      toast.success(isEn ? "Booking hold cancelled" : "Đã hủy giữ chỗ");
-      navigate(isBookingMode ? "/profile/orders" : "/cart");
-    } catch (err) {
-      toast.error(
-        extractErrorMessage(
-          err,
-          isEn
-            ? "Could not cancel booking hold. Please try again."
-            : "Không thể hủy giữ chỗ. Vui lòng thử lại."
-        )
-      );
-    } finally {
-      setIsCancellingHold(false);
-    }
-  };
-
   useEffect(() => {
     if (!isAuthenticated || !pendingOrderId) return;
     const controller = new AbortController();
@@ -640,6 +644,43 @@ function CheckoutSession() {
     const s = seconds % 60;
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
+
+  const hasActiveHold = !pendingOrderId && !isHoldExpired && Boolean(bookingHold?.bookingId);
+
+  useEffect(() => {
+    const secs = countdown ?? 0;
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    setPendingHoldLeaveNotice(
+      hasActiveHold,
+      `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`,
+      isEn
+    );
+  }, [hasActiveHold, countdown, isEn]);
+
+  useEffect(() => {
+    if (!hasActiveHold || isProcessingPayment) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasActiveHold, isProcessingPayment]);
+
+  useEffect(() => {
+    pendingHoldLeaveNotice = null;
+    return () => {
+      const info = consumePendingHoldLeaveNotice();
+      if (info?.active && !info.skipNotice) {
+        toast.info(
+          info.isEn
+            ? `Your spot is still held in Cart (${info.remainingText} left).`
+            : `Suất của bạn vẫn đang được giữ trong Giỏ hàng (còn ${info.remainingText}).`
+        );
+      }
+    };
+  }, []);
 
   // Promo Code Handler
   // Load real available personal vouchers + shop vouchers for services currently in cart
@@ -861,6 +902,7 @@ function CheckoutSession() {
             customerNotes: notes.trim() || undefined,
             discountCode: appliedPromoCode || undefined,
           });
+          suppressPendingHoldLeaveNotice();
           saveHoldId(holdSessionKey, null);
         }
         const orderId = orderRes.id;
@@ -1163,18 +1205,6 @@ function CheckoutSession() {
                           {countdown === undefined ? "—" : formatTime(countdown)}
                         </span>
                       </div>
-                      {!pendingOrderId && !isHoldExpired && bookingHold?.bookingId && (
-                        <button
-                          type="button"
-                          onClick={handleCancelHold}
-                          disabled={isCancellingHold || isProcessingPayment}
-                          className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          {isCancellingHold
-                            ? (isEn ? "Cancelling..." : "Đang hủy...")
-                            : (isEn ? "Cancel hold" : "Hủy giữ chỗ")}
-                        </button>
-                      )}
                     </div>
                   )}
                 </div>
