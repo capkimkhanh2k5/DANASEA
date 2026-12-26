@@ -108,10 +108,12 @@
 ### User Module — API
 - [x] GET /api/users/me
 - [x] PATCH /api/users/me
+- [x] POST /api/users/me/avatar
 - [x] POST /api/users/me/change-password
 
 ### User Module — Test
 - [x] UpdateProfileUseCaseTest (thành công, chống mass assignment)
+- [x] UploadAvatarUseCaseTest (upload ảnh hợp lệ, user không tồn tại, file không hợp lệ)
 - [x] ChangePasswordUseCaseTest (thành công, sai mật khẩu cũ, trùng mật khẩu mới, revoke toàn bộ token)
 - [x] UserControllerTest: xác nhận token cũ vô hiệu ngay sau đổi mật khẩu (test ở tầng controller/integration)
 

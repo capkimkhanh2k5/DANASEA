@@ -107,10 +107,23 @@ export const authService = {
   },
 
   /**
-   * Update current authenticated user\'s profile (fullName, avatarUrl, locale)
+   * Update current authenticated user\'s profile (fullName, phone, avatarUrl, locale)
    */
-  async updateProfile(payload: { fullName?: string; avatarUrl?: string; locale?: string }): Promise<UserProfileResponse> {
+  async updateProfile(payload: { fullName?: string; phone?: string; avatarUrl?: string; locale?: string }): Promise<UserProfileResponse> {
     const response = await apiClient.patch<UserProfileResponse>('/users/me', payload);
+    return response.data;
+  },
+
+  /**
+   * Upload avatar image file for current authenticated user
+   */
+  async uploadAvatar(file: File): Promise<UserProfileResponse> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await apiClient.post<UserProfileResponse>('/users/me/avatar', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
     return response.data;
   },
 

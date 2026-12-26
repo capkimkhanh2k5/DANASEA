@@ -4,6 +4,7 @@ import com.danasea.backend.shared.presentation.GlobalExceptionHandler;
 import com.danasea.backend.modules.account.application.usecases.ChangePasswordUseCase;
 import com.danasea.backend.modules.account.application.usecases.GetMyProfileUseCase;
 import com.danasea.backend.modules.account.application.usecases.UpdateProfileUseCase;
+import com.danasea.backend.modules.account.application.usecases.UploadAvatarUseCase;
 import com.danasea.backend.modules.account.domain.models.Role;
 import com.danasea.backend.modules.account.domain.models.User;
 import com.danasea.backend.security.authentication.domain.exceptions.InvalidCredentialsException;
@@ -16,6 +17,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -40,6 +42,9 @@ class UserControllerTest {
 
     @Mock
     private ChangePasswordUseCase changePasswordUseCase;
+
+    @Mock
+    private UploadAvatarUseCase uploadAvatarUseCase;
 
     @InjectMocks
     private UserController userController;
@@ -90,7 +95,7 @@ class UserControllerTest {
         updatedUser.setFullName("New Name");
         updatedUser.setRole(Role.CUSTOMER); // Should remain CUSTOMER
 
-        when(updateProfileUseCase.execute("test@example.com", "New Name", null, null))
+        when(updateProfileUseCase.execute("test@example.com", "New Name", null, null, null))
                 .thenReturn(updatedUser);
 
         // Sending payload with "role": "ADMIN" to attempt mass assignment
@@ -152,5 +157,60 @@ class UserControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(jsonPayload))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void updateMyProfile_WithPhone_Returns200() throws Exception {
+        Principal mockPrincipal = mock(Principal.class);
+        when(mockPrincipal.getName()).thenReturn("test@example.com");
+
+        User updatedUser = new User();
+        updatedUser.setId(UUID.randomUUID());
+        updatedUser.setEmail("test@example.com");
+        updatedUser.setPhone("0905123456");
+        updatedUser.setRole(Role.CUSTOMER);
+
+        when(updateProfileUseCase.execute("test@example.com", null, "0905123456", null, null))
+                .thenReturn(updatedUser);
+
+        String jsonPayload = """
+                {
+                  "phone": "0905123456"
+                }
+                """;
+
+        mockMvc.perform(patch("/api/users/me")
+                .principal(mockPrincipal)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(jsonPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phone").value("0905123456"));
+    }
+
+    @Test
+    void uploadMyAvatar_WithValidFile_Returns200() throws Exception {
+        Principal mockPrincipal = mock(Principal.class);
+        when(mockPrincipal.getName()).thenReturn("test@example.com");
+
+        MockMultipartFile file = new MockMultipartFile(
+                "file",
+                "avatar.png",
+                MediaType.IMAGE_PNG_VALUE,
+                new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+        );
+
+        User updatedUser = new User();
+        updatedUser.setId(UUID.randomUUID());
+        updatedUser.setEmail("test@example.com");
+        updatedUser.setAvatarUrl("https://res.cloudinary.com/demo/image/upload/avatars/avatar.png");
+        updatedUser.setRole(Role.CUSTOMER);
+
+        when(uploadAvatarUseCase.execute("test@example.com", file)).thenReturn(updatedUser);
+
+        mockMvc.perform(multipart("/api/users/me/avatar")
+                .file(file)
+                .principal(mockPrincipal))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatarUrl").value("https://res.cloudinary.com/demo/image/upload/avatars/avatar.png"));
     }
 }

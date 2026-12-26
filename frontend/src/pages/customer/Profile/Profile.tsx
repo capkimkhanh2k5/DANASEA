@@ -2,7 +2,7 @@ import { useAuthStore } from "../../../store/useAuthStore";
 import { useAuthHydrated } from "../../../hooks/useAuthHydrated";
 import { useLanguageStore } from "../../../store/useLanguageStore";
 import { useNavigate, useLocation, Navigate } from "react-router-dom";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { authService } from "../../../services/authService";
 import { refreshAccessToken } from "../../../services/apiClient";
 import { logoutSession } from "../../../services/sessionService";
@@ -29,6 +29,7 @@ import {
   SlidersHorizontal,
   Calendar,
   LifeBuoy,
+  Camera,
 } from "lucide-react";
 import { AiPreferencesPanel } from "../../../components/customer/AiPreferencesPanel";
 
@@ -43,14 +44,18 @@ export function Profile() {
   const hydrated = useAuthHydrated();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("personal");
-  const [editingField, setEditingField] = useState<"name" | null>(null);
+  const [editingField, setEditingField] = useState<"name" | "phone" | null>(null);
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   // Personal Info Form states
   const [fullName, setFullName] = useState(() => user?.fullName || "");
   const [phone, setPhone] = useState(() => user?.phone || "");
   const [tempFullName, setTempFullName] = useState(fullName);
+  const [tempPhone, setTempPhone] = useState(phone);
+  const [savingPhone, setSavingPhone] = useState(false);
   const email = user?.email || "";
 
   // Sync profile data from Backend /api/users/me
@@ -65,6 +70,7 @@ export function Profile() {
         setFullName(resolvedName);
         setTempFullName(resolvedName);
         setPhone(resolvedPhone);
+        setTempPhone(resolvedPhone);
         const currentUser = useAuthStore.getState().user;
         if (currentUser && (currentUser.fullName !== resolvedName || currentUser.phone !== resolvedPhone)) {
           useAuthStore.getState().updateUser({
@@ -201,6 +207,69 @@ export function Profile() {
     }
   };
 
+  const handleSavePhone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingPhone) return;
+    const trimmed = tempPhone.trim();
+    if (trimmed && !/^[0-9+\-\s().]{8,20}$/.test(trimmed)) {
+      toast.error(
+        isEn
+          ? "Phone number must be 8–20 valid characters (digits, spaces, +, -, parentheses)."
+          : "Số điện thoại phải gồm 8–20 ký tự hợp lệ."
+      );
+      return;
+    }
+    setSavingPhone(true);
+    try {
+      const updated = await authService.updateProfile({ phone: trimmed });
+      const nextPhone = updated.phone || "";
+      setPhone(nextPhone);
+      setTempPhone(nextPhone);
+      useAuthStore.getState().updateUser({ phone: nextPhone });
+      setEditingField(null);
+      setToastMessage(isEn ? "Phone number updated successfully!" : "Đã cập nhật số điện thoại thành công!");
+      setShowToast(true);
+      setTimeout(() => setShowToast(false), 3000);
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || (isEn ? "Failed to update phone number. Please try again!" : "Cập nhật số điện thoại thất bại, vui lòng thử lại!"));
+    } finally {
+      setSavingPhone(false);
+    }
+  };
+
+  const handleAvatarSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || uploadingAvatar) return;
+
+    const allowedTypes = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+    if (!allowedTypes.has(file.type)) {
+      toast.error(isEn ? "Please choose a JPG, PNG, or WebP image." : "Vui lòng chọn ảnh định dạng JPG, PNG hoặc WebP.");
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(isEn ? "Avatar image size must be 5MB or less." : "Kích thước ảnh đại diện tối đa là 5MB.");
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+      return;
+    }
+
+    setUploadingAvatar(true);
+    try {
+      const updated = await authService.uploadAvatar(file);
+      useAuthStore.getState().updateUser({ avatarUrl: updated.avatarUrl || "" });
+      setToastMessage(isEn ? "Profile photo updated successfully!" : "Đã cập nhật ảnh đại diện thành công!");
+      setShowToast(true);
+      setTimeout(() => setShowToast(false), 3000);
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || (isEn ? "Could not upload profile photo. Please try again." : "Không thể tải ảnh đại diện lên. Vui lòng thử lại."));
+    } finally {
+      setUploadingAvatar(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+    }
+  };
+
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isChangingPassword) return;
@@ -250,7 +319,21 @@ export function Profile() {
             
             {/* Header / Identity Snippet */}
             <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
-              <div className="relative w-12 h-12 rounded-full overflow-hidden bg-sky-100 text-sky-800 border-2 border-white shadow-xs shrink-0 flex items-center justify-center font-bold text-sm select-none">
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/jpg,image/webp"
+                onChange={handleAvatarSelect}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                disabled={uploadingAvatar}
+                title={isEn ? "Change profile photo" : "Đổi ảnh đại diện"}
+                aria-label={isEn ? "Change profile photo" : "Đổi ảnh đại diện"}
+                className="group relative w-12 h-12 rounded-full overflow-hidden bg-sky-100 text-sky-800 border-2 border-white shadow-xs shrink-0 flex items-center justify-center font-bold text-sm select-none cursor-pointer disabled:opacity-60"
+              >
                 {user.avatarUrl ? (
                   <img
                     alt={fullName}
@@ -267,7 +350,10 @@ export function Profile() {
                       .join("")}
                   </span>
                 )}
-              </div>
+                <span className="absolute inset-0 bg-slate-900/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                  {uploadingAvatar ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
+                </span>
+              </button>
               <div className="min-w-0 flex-1">
                 <h2 className="text-sm font-bold text-slate-900 truncate">
                   {fullName}
@@ -437,6 +523,58 @@ export function Profile() {
 
                 {/* Settings Rows */}
                 <div className="divide-y divide-slate-100">
+
+                  {/* Row 0: Ảnh đại diện */}
+                  <div className="py-4">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-11 h-11 rounded-full overflow-hidden bg-sky-100 text-sky-800 border border-slate-200 shrink-0 flex items-center justify-center font-bold text-xs">
+                          {user.avatarUrl ? (
+                            <img
+                              alt={fullName}
+                              className="w-full h-full object-cover"
+                              src={user.avatarUrl}
+                            />
+                          ) : (
+                            <span>
+                              {(fullName || email || "U")
+                                .trim()
+                                .split(/\s+/)
+                                .slice(0, 2)
+                                .map((w) => w[0]?.toUpperCase())
+                                .join("")}
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-0.5 min-w-0">
+                          <span className="text-xs font-semibold text-slate-600 block">
+                            {isEn ? "Profile Photo" : "Ảnh đại diện"}
+                          </span>
+                          <p className="text-xs text-slate-500 truncate">
+                            {isEn ? "JPG, PNG or WebP (max 5MB)" : "Định dạng JPG, PNG hoặc WebP (tối đa 5MB)"}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => avatarInputRef.current?.click()}
+                        disabled={uploadingAvatar}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0284c7] hover:underline cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        {uploadingAvatar ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>{isEn ? "Uploading..." : "Đang tải..."}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Camera className="w-3.5 h-3.5" />
+                            <span>{isEn ? "Change photo" : "Đổi ảnh"}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
                   
                   {/* Row 1: Tên pháp lý */}
                   <div className="py-4">
@@ -513,13 +651,49 @@ export function Profile() {
                         <span className="text-xs font-semibold text-slate-600">
                           {isEn ? "Contact Phone Number" : "Số điện thoại liên lạc"}
                         </span>
-                        <p className="text-sm sm:text-base font-semibold text-slate-900">
-                          {phone || (isEn ? "Not updated" : "Chưa cập nhật")}
-                        </p>
+                        {editingField === "phone" ? (
+                          <form onSubmit={handleSavePhone} className="pt-2 space-y-3">
+                            <input
+                              type="tel"
+                              value={tempPhone}
+                              onChange={(e) => setTempPhone(e.target.value)}
+                              placeholder={isEn ? "e.g. 0905123456" : "VD: 0905123456"}
+                              className="w-full max-w-md h-10 px-3.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 outline-none focus:border-[#0284c7]"
+                            />
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="submit"
+                                disabled={savingPhone}
+                                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer shadow-xs"
+                              >
+                                {savingPhone && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                                <span>{isEn ? "Save" : "Lưu thay đổi"}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingPhone}
+                                onClick={() => setEditingField(null)}
+                                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+                              >
+                                {isEn ? "Cancel" : "Hủy"}
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <p className="text-sm sm:text-base font-semibold text-slate-900">
+                            {phone || (isEn ? "Not updated" : "Chưa cập nhật")}
+                          </p>
+                        )}
                       </div>
-                      <span className="text-xs font-semibold text-slate-400 shrink-0">
-                        {isEn ? "Read-only" : "Chỉ xem"}
-                      </span>
+                      {editingField !== "phone" && (
+                        <button
+                          type="button"
+                          onClick={() => { setTempPhone(phone); setEditingField("phone"); }}
+                          className="text-xs font-bold text-[#0284c7] hover:underline cursor-pointer shrink-0"
+                        >
+                          {isEn ? "Edit" : "Chỉnh sửa"}
+                        </button>
+                      )}
                     </div>
                   </div>
 

@@ -81,4 +81,21 @@ class UpdateProfileUseCaseTest {
         assertTrue(result.getIsEmailVerified());
         assertEquals(email, result.getEmail());
     }
+
+    @Test
+    void execute_UpdatesAndClearsPhone() {
+        String email = "test@example.com";
+        User user = new User();
+        user.setEmail(email);
+        user.setRole(Role.CUSTOMER);
+
+        when(accountInternalApi.findUserByEmail(email)).thenReturn(Optional.of(user));
+        when(accountInternalApi.saveUser(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User updated = updateProfileUseCase.execute(email, null, "  0905 123 456 ", null, null);
+        assertEquals("0905 123 456", updated.getPhone());
+
+        User cleared = updateProfileUseCase.execute(email, null, "   ", null, null);
+        assertNull(cleared.getPhone());
+    }
 }
