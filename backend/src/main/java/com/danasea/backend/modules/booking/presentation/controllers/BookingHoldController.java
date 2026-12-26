@@ -96,7 +96,9 @@ public class BookingHoldController {
                         i.bookingDate(),
                         i.bookingTime(),
                         i.price(),
-                        i.subtotal()
+                        i.subtotal(),
+                        i.optionId(),
+                        i.participantsCount()
                 ))
                 .toList();
 

@@ -73,15 +73,61 @@ export function saveHoldId(key: string, holdId: string | null) {
   write(key, holdId);
 }
 
+export interface ComparableHoldItem {
+  slotId: string;
+  quantity: number;
+  optionId?: string | null;
+  participantsCount?: number | null;
+}
+
+function holdItemMatchKey(item: ComparableHoldItem): string {
+  const opt = item.optionId ?? "";
+  const pax = item.participantsCount ?? item.quantity;
+  return `${item.slotId}:${opt}:${item.quantity}:${pax}`;
+}
+
+export interface MatchedHoldCartResult<
+  THold extends ComparableHoldItem,
+  TCart extends ComparableHoldItem & { id: string }
+> {
+  entries: Array<{ holdItem: THold; matchedCartItem: TCart | null }>;
+  matchedCartItemIds: Set<string>;
+}
+
+export function matchHoldItemsToCart<
+  THold extends ComparableHoldItem,
+  TCart extends ComparableHoldItem & { id: string }
+>(
+  holdItems: ReadonlyArray<THold>,
+  cartItems: ReadonlyArray<TCart>,
+  alreadyMatchedIds: ReadonlySet<string> = new Set()
+): MatchedHoldCartResult<THold, TCart> {
+  const usedIds = new Set(alreadyMatchedIds);
+  const matchedCartItemIds = new Set<string>();
+  const entries = holdItems.map((holdItem) => {
+    const targetKey = holdItemMatchKey(holdItem);
+    const match =
+      cartItems.find(
+        (cartItem) => !usedIds.has(cartItem.id) && holdItemMatchKey(cartItem) === targetKey
+      ) ?? null;
+    if (match) {
+      usedIds.add(match.id);
+      matchedCartItemIds.add(match.id);
+    }
+    return { holdItem, matchedCartItem: match };
+  });
+  return { entries, matchedCartItemIds };
+}
+
 export function doesHoldMatchCartItems(
-  holdItems: ReadonlyArray<{ slotId: string; quantity: number }>,
-  cartItems: ReadonlyArray<{ slotId: string; quantity: number }>
+  holdItems: ReadonlyArray<ComparableHoldItem>,
+  cartItems: ReadonlyArray<ComparableHoldItem>
 ): boolean {
   if (holdItems.length === 0 || holdItems.length !== cartItems.length) {
     return false;
   }
-  const normalize = (items: ReadonlyArray<{ slotId: string; quantity: number }>) =>
-    items.map((item) => `${item.slotId}:${item.quantity}`).sort();
+  const normalize = (items: ReadonlyArray<ComparableHoldItem>) =>
+    items.map(holdItemMatchKey).sort();
   const a = normalize(holdItems);
   const b = normalize(cartItems);
   return a.every((entry, idx) => entry === b[idx]);

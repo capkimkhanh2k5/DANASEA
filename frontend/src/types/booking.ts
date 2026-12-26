@@ -21,6 +21,8 @@ export interface BookingHoldItemResponse {
   bookingTime: string;
   price: number;
   subtotal: number;
+  optionId?: string | null;
+  participantsCount?: number | null;
 }
 
 export interface BookingHoldResponse {

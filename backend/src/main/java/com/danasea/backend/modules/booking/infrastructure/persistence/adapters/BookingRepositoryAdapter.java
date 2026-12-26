@@ -130,4 +130,10 @@ public class BookingRepositoryAdapter implements BookingRepositoryPort {
                 .map(bookingMapper::toDomain)
                 .toList();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasActiveHold(UUID customerId, OffsetDateTime now) {
+        return jpaBookingRepository.hasActiveHold(customerId, now);
+    }
 }

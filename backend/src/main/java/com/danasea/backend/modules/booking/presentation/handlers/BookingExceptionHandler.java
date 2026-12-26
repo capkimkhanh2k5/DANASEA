@@ -5,6 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import com.danasea.backend.modules.booking.domain.exceptions.ActiveBookingHoldExistsException;
 import com.danasea.backend.modules.booking.domain.exceptions.BookingDomainException;
 import com.danasea.backend.modules.booking.domain.exceptions.BookingHoldExpiredException;
 import com.danasea.backend.modules.booking.domain.exceptions.BookingNotFoundException;
@@ -17,6 +18,12 @@ import com.danasea.backend.shared.presentation.LocalizedExceptionHandlerSupport;
 
 @RestControllerAdvice
 public class BookingExceptionHandler extends LocalizedExceptionHandlerSupport {
+
+    @ExceptionHandler(ActiveBookingHoldExistsException.class)
+    public ResponseEntity<ErrorResponse> handleActiveBookingHoldExists(ActiveBookingHoldExistsException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(error("ACTIVE_BOOKING_HOLD_EXISTS"));
+    }
 
     @ExceptionHandler(InsufficientInventoryException.class)
     public ResponseEntity<ErrorResponse> handleInsufficientInventory(InsufficientInventoryException ex) {

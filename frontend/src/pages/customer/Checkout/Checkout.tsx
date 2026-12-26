@@ -103,7 +103,7 @@ interface CheckoutPaymentError {
 }
 
 interface HoldErrorDetail {
-  kind: "insufficient" | "unavailable" | "server";
+  kind: "active_hold" | "insufficient" | "unavailable" | "server";
   title: string;
   message: string;
 }
@@ -113,6 +113,17 @@ function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
   const status = response?.status;
   const code = (response?.data?.code || response?.data?.errorCode || "").toUpperCase();
 
+  if (code === "ACTIVE_BOOKING_HOLD_EXISTS") {
+    return {
+      kind: "active_hold",
+      title: isEn
+        ? "You already have an active booking hold"
+        : "Bạn đang có một lượt giữ chỗ khác chưa hoàn tất",
+      message: isEn
+        ? "Each account can only hold one booking at a time. Please return to your Cart to continue payment or cancel the existing hold."
+        : "Mỗi tài khoản chỉ được giữ chỗ tối đa 1 lượt cùng lúc. Vui lòng quay lại Giỏ hàng để tiếp tục thanh toán hoặc hủy lượt giữ chỗ cũ.",
+    };
+  }
   if (code === "INSUFFICIENT_INVENTORY" || status === 409) {
     return {
       kind: "insufficient",
@@ -154,34 +165,6 @@ function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
         : "Không thể kết nối máy chủ DANASEA. Vui lòng thử lại sau ít giây."
     ),
   };
-}
-
-let pendingHoldLeaveNotice: {
-  active: boolean;
-  remainingText: string;
-  isEn: boolean;
-  skipNotice: boolean;
-} | null = null;
-
-function setPendingHoldLeaveNotice(active: boolean, remainingText: string, isEn: boolean) {
-  pendingHoldLeaveNotice = {
-    active,
-    remainingText,
-    isEn,
-    skipNotice: pendingHoldLeaveNotice?.skipNotice ?? false,
-  };
-}
-
-function suppressPendingHoldLeaveNotice() {
-  if (pendingHoldLeaveNotice) {
-    pendingHoldLeaveNotice.skipNotice = true;
-  }
-}
-
-function consumePendingHoldLeaveNotice() {
-  const current = pendingHoldLeaveNotice;
-  pendingHoldLeaveNotice = null;
-  return current;
 }
 
 export function Checkout() {
@@ -276,6 +259,12 @@ function CheckoutSession() {
   const showEmailError = (submitAttempted || touchedFields.email || editedEmail !== undefined) && Boolean(errors.email);
   const [resumeUnavailable, setResumeUnavailable] = useState(false);
   const submitting = useRef(false);
+  const pendingHoldLeaveNoticeRef = useRef<{
+    active: boolean;
+    remainingText: string;
+    isEn: boolean;
+    skipNotice: boolean;
+  } | null>(null);
   const [notes, setNotes] = useState<string>("");
   const [weatherSafetyBySlot, setWeatherSafetyBySlot] = useState<Record<string, ResolvedAdvanceSafety>>({});
   const [isCheckingWeather, setIsCheckingWeather] = useState<boolean>(false);
@@ -662,11 +651,12 @@ function CheckoutSession() {
     const secs = countdown ?? 0;
     const m = Math.floor(secs / 60);
     const s = secs % 60;
-    setPendingHoldLeaveNotice(
-      hasActiveHold,
-      `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`,
-      isEn
-    );
+    pendingHoldLeaveNoticeRef.current = {
+      active: hasActiveHold,
+      remainingText: `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`,
+      isEn,
+      skipNotice: pendingHoldLeaveNoticeRef.current?.skipNotice ?? false,
+    };
   }, [hasActiveHold, countdown, isEn]);
 
   useEffect(() => {
@@ -680,9 +670,10 @@ function CheckoutSession() {
   }, [hasActiveHold, isProcessingPayment]);
 
   useEffect(() => {
-    pendingHoldLeaveNotice = null;
+    pendingHoldLeaveNoticeRef.current = null;
     return () => {
-      const info = consumePendingHoldLeaveNotice();
+      const info = pendingHoldLeaveNoticeRef.current;
+      pendingHoldLeaveNoticeRef.current = null;
       if (info?.active && !info.skipNotice) {
         toast.info(
           info.isEn
@@ -913,7 +904,9 @@ function CheckoutSession() {
             customerNotes: notes.trim() || undefined,
             discountCode: appliedPromoCode || undefined,
           });
-          suppressPendingHoldLeaveNotice();
+          if (pendingHoldLeaveNoticeRef.current) {
+            pendingHoldLeaveNoticeRef.current.skipNotice = true;
+          }
           saveHoldId(holdSessionKey, null);
         }
         const orderId = orderRes.id;

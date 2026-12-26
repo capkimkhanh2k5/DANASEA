@@ -5,6 +5,7 @@ import {
   doesHoldMatchCartItems,
   getPendingOrder,
   getSavedHoldId,
+  matchHoldItemsToCart,
   saveHoldId,
   savePendingOrder,
 } from '../checkoutPaymentSession';
@@ -93,17 +94,38 @@ describe('checkoutPaymentSession', () => {
     assert.equal(getSavedHoldId(key), null);
   });
 
-  test('doesHoldMatchCartItems compares sorted slotId:quantity pairs accurately', () => {
+  test('doesHoldMatchCartItems compares slotId, optionId, quantity, and participantsCount accurately', () => {
     assert.equal(
       doesHoldMatchCartItems(
         [
-          { slotId: 'slot-b', quantity: 2 },
-          { slotId: 'slot-a', quantity: 1 },
+          { slotId: 'slot-b', optionId: 'opt-2', quantity: 2, participantsCount: 2 },
+          { slotId: 'slot-a', optionId: 'opt-1', quantity: 1, participantsCount: 4 },
         ],
         [
-          { slotId: 'slot-a', quantity: 1 },
-          { slotId: 'slot-b', quantity: 2 },
+          { slotId: 'slot-a', optionId: 'opt-1', quantity: 1, participantsCount: 4 },
+          { slotId: 'slot-b', optionId: 'opt-2', quantity: 2, participantsCount: 2 },
         ]
+      ),
+      true
+    );
+    assert.equal(
+      doesHoldMatchCartItems(
+        [{ slotId: 'slot-a', optionId: 'opt-1', quantity: 1, participantsCount: 1 }],
+        [{ slotId: 'slot-a', optionId: 'opt-2', quantity: 1, participantsCount: 1 }]
+      ),
+      false
+    );
+    assert.equal(
+      doesHoldMatchCartItems(
+        [{ slotId: 'slot-a', optionId: 'opt-1', quantity: 1, participantsCount: 2 }],
+        [{ slotId: 'slot-a', optionId: 'opt-1', quantity: 1, participantsCount: 4 }]
+      ),
+      false
+    );
+    assert.equal(
+      doesHoldMatchCartItems(
+        [{ slotId: 'slot-a', optionId: null, quantity: 3, participantsCount: undefined }],
+        [{ slotId: 'slot-a', quantity: 3, participantsCount: 3 }]
       ),
       true
     );
@@ -132,5 +154,40 @@ describe('checkoutPaymentSession', () => {
       ),
       false
     );
+  });
+
+  test('matchHoldItemsToCart matches held items to cart items 1-to-1 and skips mismatched items', () => {
+    const cartA = { id: 'cart-1', slotId: 'slot-a', optionId: 'opt-1', quantity: 1, participantsCount: 2 };
+    const cartB = { id: 'cart-2', slotId: 'slot-b', optionId: 'opt-2', quantity: 1, participantsCount: 1 };
+
+    const partial = matchHoldItemsToCart(
+      [{ id: 'h-1', slotId: 'slot-a', optionId: 'opt-1', quantity: 1, participantsCount: 2 }],
+      [cartA, cartB]
+    );
+    assert.equal(partial.entries[0].matchedCartItem?.id, 'cart-1');
+    assert.deepEqual(Array.from(partial.matchedCartItemIds), ['cart-1']);
+
+    const full = matchHoldItemsToCart(
+      [
+        { id: 'h-2', slotId: 'slot-b', optionId: 'opt-2', quantity: 1, participantsCount: 1 },
+        { id: 'h-1', slotId: 'slot-a', optionId: 'opt-1', quantity: 1, participantsCount: 2 },
+      ],
+      [cartA, cartB]
+    );
+    assert.equal(full.entries[0].matchedCartItem?.id, 'cart-2');
+    assert.equal(full.entries[1].matchedCartItem?.id, 'cart-1');
+    assert.deepEqual(Array.from(full.matchedCartItemIds).sort(), ['cart-1', 'cart-2']);
+
+    const qtyMismatch = matchHoldItemsToCart(
+      [{ id: 'h-1', slotId: 'slot-a', optionId: 'opt-1', quantity: 2, participantsCount: 2 }],
+      [cartA]
+    );
+    assert.equal(qtyMismatch.entries[0].matchedCartItem, null);
+
+    const optMismatch = matchHoldItemsToCart(
+      [{ id: 'h-1', slotId: 'slot-a', optionId: 'opt-other', quantity: 1, participantsCount: 2 }],
+      [cartA]
+    );
+    assert.equal(optMismatch.entries[0].matchedCartItem, null);
   });
 });

@@ -4,6 +4,7 @@ import com.danasea.backend.modules.booking.application.dtos.BookingHoldItemDto;
 import com.danasea.backend.modules.booking.application.dtos.BookingHoldItemResult;
 import com.danasea.backend.modules.booking.application.dtos.BookingHoldResult;
 import com.danasea.backend.modules.booking.application.dtos.CreateBookingHoldCommand;
+import com.danasea.backend.modules.booking.domain.exceptions.ActiveBookingHoldExistsException;
 import com.danasea.backend.modules.booking.domain.exceptions.SlotNotAvailableException;
 import com.danasea.backend.modules.booking.domain.models.Booking;
 import com.danasea.backend.modules.booking.domain.models.BookingItem;
@@ -110,6 +111,10 @@ public class CreateBookingHoldUseCase {
             catch(NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
             UUID replay=flashSale.replay(command.customerId(),command.idempotencyKey(),fingerprint);
             if(replay!=null) return mapToResult(bookingRepository.findByIdWithItems(replay).orElseThrow());
+        }
+
+        if (bookingRepository.hasActiveHold(command.customerId(), OffsetDateTime.now())) {
+            throw new ActiveBookingHoldExistsException(command.customerId());
         }
 
         // 2. Aggregate quantities by (slotId, optionId, participantsCount)
@@ -351,7 +356,9 @@ public class CreateBookingHoldUseCase {
                         item.getBookingDate(),
                         item.getBookingTime(),
                         item.getPrice(),
-                        item.calculateSubtotal()
+                        item.calculateSubtotal(),
+                        item.getOptionId(),
+                        item.getParticipantsCount()
                 ))
                 .toList();
 

@@ -326,7 +326,8 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
 
         assertThat(sales.active()).isEmpty();
         assertThatThrownBy(() -> sales.publicDetail(sale)).hasMessage("FLASH_SALE_NOT_FOUND");
-        var rejected = call("POST", "/api/bookings/hold", customerToken, holdPayload(sale, shared, slot, 1), "scope-mismatch");
+        String otherCustomerToken = token(user("CUSTOMER"), "CUSTOMER");
+        var rejected = call("POST", "/api/bookings/hold", otherCustomerToken, holdPayload(sale, shared, slot, 1), "scope-mismatch");
         assertThat(rejected.statusCode()).isEqualTo(422);
         assertThat(rejected.body()).contains("CAMPAIGN_ITEM_SCOPE_MISMATCH");
         body(call("POST", "/api/orders", customerToken, Map.of("bookingId", existingHold), "scope-keeps-hold"), 201);
@@ -347,7 +348,9 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
         db.update("UPDATE system_configs SET value='0.03' WHERE key='PLATFORM_COMMISSION_RATE'");
 
         assertThat(sales.publicDetail(sale).salePrice()).isEqualByComparingTo("470000");
-        UUID newHold = hold(sale, 1);
+        String secondCustomerToken = token(user("CUSTOMER"), "CUSTOMER");
+        UUID newHold = UUID.fromString(body(call("POST", "/api/bookings/hold", secondCustomerToken,
+                holdPayload(sale, shared, slot, 1), UUID.randomUUID().toString()), 201).path("bookingId").asText());
         assertThat(db.queryForObject("SELECT commission_rate FROM flash_sale_allocations WHERE booking_id=?",
                 BigDecimal.class, newHold)).isEqualByComparingTo("0.12");
         assertThat(db.queryForObject("SELECT commission_rate FROM flash_sale_allocations WHERE booking_id=?",
@@ -379,13 +382,13 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
     @Test void quotaBudgetCancellationAndExpiryReleaseExactlyOnce() throws Exception {
         UUID sale=campaign(shared,1,300000); UUID booking=hold(sale,1);
         assertThat(sales.active()).isEmpty(); assertThat(sales.publicDetail(sale).availability()).isEqualTo("SOLD_OUT");
-        assertThat(call("POST","/api/bookings/hold",customerToken,holdPayload(sale,shared,slot,1),"quota").statusCode()).isEqualTo(422);
+        assertThat(call("POST","/api/bookings/hold",token(user("CUSTOMER"),"CUSTOMER"),holdPayload(sale,shared,slot,1),"quota").statusCode()).isEqualTo(422);
         assertThat(call("DELETE","/api/bookings/hold/"+booking,customerToken,null,null).statusCode()).isEqualTo(204);
         assertThat(call("DELETE","/api/bookings/hold/"+booking,customerToken,null,null).statusCode()).isEqualTo(204);
         assertThat(state(booking)).isEqualTo("RELEASED"); assertThat(sales.active()).hasSize(1);
         sales.cancel(sale,admin); UUID budgetSale=campaign(shared,10,30000); UUID next=hold(budgetSale,1);
         assertThat(sales.active()).isEmpty();
-        assertThat(call("POST","/api/bookings/hold",customerToken,holdPayload(budgetSale,shared,slot,1),"budget").statusCode()).isEqualTo(422);
+        assertThat(call("POST","/api/bookings/hold",token(user("CUSTOMER"),"CUSTOMER"),holdPayload(budgetSale,shared,slot,1),"budget").statusCode()).isEqualTo(422);
         body(call("POST","/api/orders",customerToken,Map.of("bookingId",next),"pending-expiry-order"),201);
         db.update("UPDATE bookings SET hold_expires_at=now()-interval '1 minute' WHERE id=?",next);
         expiry.execute(next,OffsetDateTime.now()); expiry.execute(next,OffsetDateTime.now());
@@ -395,9 +398,11 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
     }
     @Test void concurrentDifferentSlotsCannotExceedBudgetOrQuota() throws Exception {
         UUID sale=campaign(shared,3,90000); UUID another=slot("PERSON_LIMIT",100); var pool=Executors.newFixedThreadPool(8);
+        String[] customerTokens = new String[8];
+        for (int i = 0; i < 8; i++) customerTokens[i] = token(user("CUSTOMER"), "CUSTOMER");
         try {
             var ready=new CountDownLatch(1); var tasks=new ArrayList<Future<Integer>>();
-            for(int i=0;i<8;i++) { final int k=i; tasks.add(pool.submit(()-> { ready.await(); return call("POST","/api/bookings/hold",customerToken,holdPayload(sale,shared,k%2==0?slot:another,1),"concurrent-"+k).statusCode(); })); }
+            for(int i=0;i<8;i++) { final int k=i; final String tok=customerTokens[k]; tasks.add(pool.submit(()-> { ready.await(); return call("POST","/api/bookings/hold",tok,holdPayload(sale,shared,k%2==0?slot:another,1),"concurrent-"+k).statusCode(); })); }
             ready.countDown(); int accepted=0;
             for(var task:tasks) { int status=task.get(45,TimeUnit.SECONDS); assertThat(status).isIn(201,422); if(status==201) accepted++; }
             assertThat(accepted).isEqualTo(3);
@@ -427,10 +432,10 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
         assertThat(call("POST","/api/bookings/hold",null,holdPayload(null,shared,slot,1),null).statusCode()).isEqualTo(401);
         var standard=body(call("POST","/api/bookings/hold",customerToken,holdPayload(null,shared,slot,2),null),201);
         assertThat(standard.path("totalAmount").decimalValue()).isEqualByComparingTo("1000000");
-        var privateHold=body(call("POST","/api/bookings/hold",customerToken,holdPayload(null,privateOption,privateSlot,1),null),201);
+        var privateHold=body(call("POST","/api/bookings/hold",token(user("CUSTOMER"),"CUSTOMER"),holdPayload(null,privateOption,privateSlot,1),null),201);
         assertThat(privateHold.path("totalAmount").decimalValue()).isEqualByComparingTo("1000000");
         UUID sale=campaign(privateOption,2,60000);
-        var offer=body(call("POST","/api/bookings/hold",customerToken,holdPayload(sale,privateOption,privateSlot,1),"private-offer"),201);
+        var offer=body(call("POST","/api/bookings/hold",token(user("CUSTOMER"),"CUSTOMER"),holdPayload(sale,privateOption,privateSlot,1),"private-offer"),201);
         assertThat(offer.path("totalAmount").decimalValue()).isEqualByComparingTo("970000");
         assertThat(db.queryForObject("SELECT quantity FROM flash_sale_allocations",Integer.class)).isEqualTo(1);
         assertThat(db.queryForObject("SELECT count(*) FROM booking_item_allocations",Integer.class)).isEqualTo(2);
@@ -597,7 +602,7 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
         assertThat(call("PATCH", "/api/vendor/services/" + service + "/options/" + shared, vendorToken,
                 Map.of("name", "Renamed Option", "price", 500000), null).statusCode()).isEqualTo(200);
 
-        // 3. Per-user limit = 1: Customer A holds 1 (201), second hold fails (409), Customer B succeeds (201)
+        // 3. Per-user limit = 1: Customer A holds 1 (201), second concurrent hold blocked (409 ACTIVE_BOOKING_HOLD_EXISTS), Customer B succeeds (201) and after ordering hits FLASH_SALE_USER_LIMIT_EXCEEDED
         UUID bookingA = hold(saleId, 1);
         assertThat(db.queryForObject("SELECT customer_id FROM flash_sale_allocations WHERE booking_id=?",
                 UUID.class, bookingA)).isEqualTo(customer);
@@ -605,7 +610,7 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
         var secondHold = call("POST", "/api/bookings/hold", customerToken,
                 holdPayload(saleId, shared, slot, 1), UUID.randomUUID().toString());
         assertThat(secondHold.statusCode()).isEqualTo(409);
-        assertThat(secondHold.body()).contains("FLASH_SALE_USER_LIMIT_EXCEEDED");
+        assertThat(secondHold.body()).contains("ACTIVE_BOOKING_HOLD_EXISTS");
 
         // Direct DB trigger guard also enforces max_per_user even when quota remains available (used 1 < quota 5)
         UUID bypassBooking = UUID.randomUUID();
@@ -627,12 +632,19 @@ class FlashSaleHttpIntegrationTest extends BaseFlashSaleIntegrationTest {
                 FROM flash_sale_allocations WHERE booking_id = ?
                 """, bypassBooking, bypassItem, bookingA))
                 .hasMessageContaining("Flash Sale per-user limit exceeded");
+        db.update("DELETE FROM bookings WHERE id = ?", bypassBooking);
 
         UUID customerB = user("CUSTOMER");
         String customerBToken = token(customerB, "CUSTOMER");
         var holdB = call("POST", "/api/bookings/hold", customerBToken,
                 holdPayload(saleId, shared, slot, 1), UUID.randomUUID().toString());
         assertThat(holdB.statusCode()).isEqualTo(201);
+        UUID bookingB = UUID.fromString(json.readTree(holdB.body()).path("bookingId").asText());
+        body(call("POST", "/api/orders", customerBToken, Map.of("bookingId", bookingB), "order-b-limit-check"), 201);
+        var secondHoldB = call("POST", "/api/bookings/hold", customerBToken,
+                holdPayload(saleId, shared, slot, 1), UUID.randomUUID().toString());
+        assertThat(secondHoldB.statusCode()).isEqualTo(409);
+        assertThat(secondHoldB.body()).contains("FLASH_SALE_USER_LIMIT_EXCEEDED");
 
         // Cancel A's hold -> releases per-user count so A can hold again
         assertThat(call("DELETE", "/api/bookings/hold/" + bookingA, customerToken, null, null).statusCode()).isEqualTo(204);
