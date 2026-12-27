@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/app_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/data/catalog_repository.dart';
 import '../../../../core/widgets/feedback_dialog.dart';
@@ -141,13 +142,10 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
     }
     selectedSlug = categories.containsKey(_selectedSlug) ? _selectedSlug! : categories.keys.first;
 
-    await showModalBottomSheet<void>(
+    await showAppDialog<void>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      showCloseButton: false,
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
@@ -196,13 +194,11 @@ class _WeatherOceanSectionState extends State<WeatherOceanSection> {
 
             return SafeArea(
               child: Padding(
-                padding: EdgeInsets.only(
+                padding: const EdgeInsets.only(
                   left: AppShapes.gutterMobile,
                   right: AppShapes.gutterMobile,
                   top: AppShapes.gutterMobile,
-                  bottom:
-                      MediaQuery.of(sheetContext).viewInsets.bottom +
-                      AppShapes.gutterMobile,
+                  bottom: AppShapes.gutterMobile,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

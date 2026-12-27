@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import '../../../../core/auth/auth_session.dart';
 import 'dart:convert';
@@ -260,10 +261,8 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
     required List<SubOrderModel> vendorOrders,
     required bool isBelongingToAnotherVendor,
   }) {
-    return showModalBottomSheet(
+    return showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (bottomSheetContext) {
         final vendorName = _db.currentVendor.businessName.isNotEmpty
             ? _db.currentVendor.businessName
@@ -293,17 +292,6 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Bottom sheet drag handle
-                  Center(
-                    child: Container(
-                      width: 44,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: AppColors.outlineVariant,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
 
                   // Status Header Banner
                   if (hasPending)
@@ -698,83 +686,65 @@ class _QrCheckinScreenState extends State<QrCheckinScreen>
       _handleCode(code);
     }
 
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+        return Container(
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
-          child: Container(
-            decoration: const BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 14,
-              bottom: MediaQuery.of(ctx).padding.bottom + 20,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: AppColors.outlineVariant,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 14,
+            bottom: MediaQuery.of(ctx).padding.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Nhập mã vé thủ công',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.onSurface,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Nhập mã đơn con (SUB-00020036) hoặc chỉ cần gõ 4–8 ký tự cuối (ví dụ: 0036, 0036-2) khi trời chói nắng.',
+                style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                key: field,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
+                validator: (value) => (value ?? '').trim().isEmpty
+                    ? 'Vui lòng nhập mã vé.'
+                    : null,
+                autofocus: true,
+                textCapitalization: TextCapitalization.characters,
+                decoration: InputDecoration(
+                  hintText: 'SUB-00020036 hoặc 4-8 ký tự cuối (VD: 0036)...',
+                  prefixIcon: const Icon(Icons.pin_rounded, color: AppColors.tertiary),
+                  filled: true,
+                  fillColor: AppColors.surfaceContainerLow,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
                   ),
                 ),
-                const Text(
-                  'Nhập mã vé thủ công',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Nhập mã đơn con (SUB-00020036) hoặc chỉ cần gõ 4–8 ký tự cuối (ví dụ: 0036, 0036-2) khi trời chói nắng.',
-                  style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  key: field,
-                  autovalidateMode: AutovalidateMode.onUserInteraction,
-                  validator: (value) => (value ?? '').trim().isEmpty
-                      ? 'Vui lòng nhập mã vé.'
-                      : null,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: InputDecoration(
-                    hintText: 'SUB-00020036 hoặc 4-8 ký tự cuối (VD: 0036)...',
-                    prefixIcon: const Icon(Icons.pin_rounded, color: AppColors.tertiary),
-                    filled: true,
-                    fillColor: AppColors.surfaceContainerLow,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                  onFieldSubmitted: (_) => submit(ctx),
-                ),
-                const SizedBox(height: 16),
-                VendorButton(
-                  text: 'Kiểm tra mã vé',
-                  icon: Icons.search_rounded,
-                  onPressed: () => submit(ctx),
-                ),
-              ],
-            ),
+                onFieldSubmitted: (_) => submit(ctx),
+              ),
+              const SizedBox(height: 16),
+              VendorButton(
+                text: 'Kiểm tra mã vé',
+                icon: Icons.search_rounded,
+                onPressed: () => submit(ctx),
+              ),
+            ],
           ),
         );
       },

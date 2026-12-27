@@ -151,10 +151,11 @@ class AiSupportRequestModel {
 }
 
 class AssistantRepository {
-  AssistantRepository._();
-  static final AssistantRepository instance = AssistantRepository._();
+  AssistantRepository({AuthSession? session})
+    : _session = session ?? AuthSession.instance;
 
-  final AuthSession _session = AuthSession.instance;
+  static final AssistantRepository instance = AssistantRepository();
+  final AuthSession _session;
 
   static String generateIdempotencyKey([String prefix = 'ai']) {
     final rng = Random();
@@ -297,6 +298,21 @@ class AssistantRepository {
       }
     } catch (_) {}
     return const [];
+  }
+
+  Future<void> updateConversation(
+    String id, {
+    String? title,
+    bool? archived,
+  }) async {
+    await _session.requestJson(
+      '/api/assistant/conversations/${Uri.encodeComponent(id)}',
+      method: 'PATCH',
+      data: {
+        if (title != null) 'title': title,
+        if (archived != null) 'archived': archived,
+      },
+    );
   }
 
   /// DELETE /api/assistant/conversations/{id}
@@ -676,6 +692,18 @@ class AssistantRepository {
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+  }
+
+  Future<void> restoreItineraryRevision({
+    required String id,
+    required int expectedVersion,
+    required int revisionVersion,
+  }) async {
+    await _session.requestJson(
+      '/api/ai/itineraries/${Uri.encodeComponent(id)}/revisions/$revisionVersion/restore',
+      method: 'POST',
+      data: {'expectedVersion': expectedVersion},
+    );
   }
 
   /// GET /api/ai/preferences

@@ -6,6 +6,8 @@ import '../../../core/data/order_repository.dart';
 import '../../../core/models/danasea_models.dart';
 import '../../cart/data/cart_item.dart';
 
+typedef CartHold = ({String id, DateTime deadline});
+
 /// Only store identifiers. Always check the current status and deadline online.
 class CheckoutHolds {
   CheckoutHolds(this.repository, this.customer);
@@ -15,24 +17,93 @@ class CheckoutHolds {
   static final _running = <String, Future<BookingHold>>{};
 
   static String selection(List<CartItemData> items) {
-    final rows = items.expand((item) {
-      final option = item.optionId;
-      if (option == null || option.isEmpty) {
-        throw AuthFailure(
-          'Vui lòng chọn lại gói dịch vụ và khung giờ trong giỏ hàng.',
-        );
-      }
-      return BookingRepository.holdRows(
-        slotId: item.slot.id,
-        optionId: option,
-        units: item.units,
-        guests: item.quantity,
-        perPackage: item.slot.perPackage,
-        allowSplit: item.allowSplit,
-        flashSaleId: item.flashSaleId,
+    final rows = items.expand(_lineRows).toList()..sort();
+    return jsonEncode(rows);
+  }
+
+  static Iterable<String> _lineRows(CartItemData item) {
+    final option = item.optionId;
+    if (option == null || option.isEmpty) {
+      throw AuthFailure(
+        'Vui lòng chọn lại gói dịch vụ và khung giờ trong giỏ hàng.',
       );
-    }).toList();
-    return jsonEncode(rows.map(jsonEncode).toList()..sort());
+    }
+    return BookingRepository.holdRows(
+      slotId: item.slot.id,
+      optionId: option,
+      units: item.units,
+      guests: item.quantity,
+      perPackage: item.slot.perPackage,
+      allowSplit: item.allowSplit,
+      flashSaleId: item.flashSaleId,
+    ).map(jsonEncode);
+  }
+
+  // A cart lookup must never reserve inventory or extend an existing hold.
+  Future<Map<String, CartHold>> cartHolds(List<CartItemData> items) async {
+    final deadlines = <String, CartHold>{};
+    if (customer.isEmpty || items.isEmpty) return deadlines;
+    final prefs = await SharedPreferences.getInstance();
+    final entries = jsonDecode(prefs.getString(_key) ?? '{}') as Map;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final lines = <String, List<String>>{};
+    for (final item in items) {
+      if (item.pendingOrders.isNotEmpty || item.optionId?.isNotEmpty != true) {
+        continue;
+      }
+      // Each line can contribute several rows for a private package.
+      lines[item.id] = _lineRows(item).toList();
+    }
+    if (lines.isEmpty) return deadlines;
+
+    final candidates = <({String id, List<String> lines, int until})>[];
+    for (final entry in entries.entries) {
+      final id = entry.value['id'];
+      final until = entry.value['until'];
+      if (id is! String ||
+          until is! int ||
+          until <= now ||
+          prefs.containsKey('$_key.order.$id')) {
+        continue;
+      }
+      var rows = (jsonDecode(entry.key) as List).cast<String>();
+      final matched = <String>[];
+      for (final line in lines.entries) {
+        final rest = List.of(rows);
+        if (line.value.every(rest.remove)) {
+          matched.add(line.key);
+          rows = rest;
+        }
+      }
+      // Checkout can only resume a complete selection, including all packages.
+      if (matched.isNotEmpty && rows.isEmpty) {
+        candidates.add((id: id, lines: matched, until: until));
+      }
+    }
+
+    // Prefer the latest verified reservation when the same line was rebooked.
+    candidates.sort((a, b) => b.until.compareTo(a.until));
+    for (final candidate in candidates) {
+      if (candidate.lines.any(deadlines.containsKey)) continue;
+      try {
+        final booking = await repository.detail(candidate.id);
+        final end = booking.expiresAt;
+        if (booking.id != candidate.id ||
+            booking.status != 'HOLD' ||
+            end == null ||
+            !end.isAfter(DateTime.now()) ||
+            prefs.containsKey('$_key.order.${candidate.id}')) {
+          continue;
+        }
+        for (final line in candidate.lines) {
+          deadlines[line] = (id: booking.id, deadline: end);
+        }
+      } catch (_) {
+        // A failed lookup for one booking should not hide other active holds.
+        continue;
+      }
+    }
+    return deadlines;
   }
 
   Future<BookingHold> open(
@@ -63,7 +134,10 @@ class CheckoutHolds {
     Map<String, dynamic> read() => jsonDecode(prefs.getString(_key) ?? '{}');
     final previous = read()[signature];
     if (previous != null &&
-        previous['until'] > DateTime.now().millisecondsSinceEpoch) {
+        (previous['until'] > DateTime.now().millisecondsSinceEpoch ||
+            (resumePending &&
+                previous['id'] != null &&
+                prefs.containsKey('$_key.order.${previous['id']}')))) {
       if (previous['uncertain'] == true) {
         throw AuthFailure(
           'Chưa thể xác minh giữ chỗ. Vui lòng thử lại sau.',
@@ -71,7 +145,8 @@ class CheckoutHolds {
         );
       }
       final booking = await repository.detail(previous['id']);
-      if (booking.status == 'HOLD' ||
+      if ((booking.status == 'HOLD' &&
+              booking.expiresAt?.isAfter(DateTime.now()) == true) ||
           (resumePending && booking.status == 'PENDING_PAYMENT')) {
         if (booking.expiresAt == null ||
             !booking.expiresAt!.isAfter(DateTime.now())) {
@@ -91,7 +166,8 @@ class CheckoutHolds {
           409,
         );
       }
-      if (!['CANCELLED', 'EXPIRED'].contains(booking.status)) {
+      if (!['CANCELLED', 'EXPIRED', 'HOLD'].contains(booking.status) &&
+          previous['until'] > DateTime.now().millisecondsSinceEpoch) {
         throw AuthFailure(
           'Vui lòng kiểm tra Đơn hàng của tôi trước khi đặt lại.',
           409,
@@ -165,61 +241,66 @@ class CheckoutHolds {
     return quantities.values.every((n) => n == 0);
   }
 
-  static final _starting = <String, Future<MasterOrderModel>>{};
+  // Enter checkout with inventory only. Never submit an order on navigation.
+  Future<({BookingHold hold, MasterOrderModel? order})> enter({
+    required List<CartItemData> items,
+    required OrderRepository orders,
+    required String requestKey,
+  }) async {
+    final hold = await open(items, 'hold_$requestKey', resumePending: true);
+    final prefs = await SharedPreferences.getInstance();
+    final index = '$_key.order.${hold.id}';
+    final existing = prefs.getString(index);
+    if (existing != null) {
+      return (hold: hold, order: _check(await orders.detail(existing), hold));
+    }
+    if (hold.status == 'PENDING_PAYMENT') {
+      for (int page = 0; ; page++) {
+        final result = await orders.list(page: page);
+        for (final order in result.content) {
+          if (order.bookingId == hold.id) {
+            final verified = _check(order, hold);
+            await prefs.setString(index, order.id);
+            return (hold: hold, order: verified);
+          }
+        }
+        if (page + 1 >= result.totalPages) break;
+      }
+      throw AuthFailure(
+        'Bạn đã tạo đơn. Vui lòng tiếp tục thanh toán trong Đơn hàng của tôi.',
+        409,
+      );
+    }
+    if (!matches(items, hold)) {
+      throw AuthFailure(
+        'Giá hoặc lịch đã thay đổi. Vui lòng chọn lại dịch vụ.',
+        409,
+      );
+    }
+    return (hold: hold, order: null);
+  }
 
-  Future<MasterOrderModel> start({
+  static final _submissions = <String, Future<MasterOrderModel>>{};
+
+  Future<MasterOrderModel> submit({
+    required BookingHold hold,
     required List<CartItemData> items,
     required OrderRepository orders,
     required ({String name, String phone, String email}) contact,
     required String code,
-    required String requestKey,
   }) {
-    final signature = selection(items);
-    final key = '$_key/$signature';
-    return _starting.putIfAbsent(key, () async {
+    final index = '$_key.order.${hold.id}';
+    return _submissions.putIfAbsent(index, () async {
       try {
-        final hold = await open(items, 'hold_$requestKey', resumePending: true);
         final prefs = await SharedPreferences.getInstance();
-        final index = '$_key.order.${hold.id}';
         final existing = prefs.getString(index);
         if (existing != null) {
           return _check(await orders.detail(existing), hold);
         }
-        if (hold.status == 'PENDING_PAYMENT') {
-          for (int page = 0; ; page++) {
-            final result = await orders.list(page: page);
-            for (final order in result.content) {
-              if (order.bookingId == hold.id) {
-                await prefs.setString(index, order.id);
-                return _check(order, hold);
-              }
-            }
-            if (page + 1 >= result.totalPages) break;
-          }
-          throw AuthFailure(
-            'Bạn đã tạo đơn. Vui lòng tiếp tục thanh toán trong Đơn hàng của tôi.',
-            409,
-          );
-        }
-        if (!matches(items, hold)) {
-          throw AuthFailure(
-            'Giá hoặc lịch đã thay đổi. Vui lòng chọn lại dịch vụ.',
-            409,
-          );
-        }
-        if (code.isNotEmpty) {
-          final preview = await orders.previewDiscount(
-            bookingId: hold.id,
-            code: code,
-          );
-          if (!preview.valid) {
-            throw AuthFailure(
-              preview.message ?? 'Mã giảm giá không hợp lệ hoặc đã hết hạn.',
-              422,
-            );
-          }
-        }
-        if (hold.expired) {
+        if (hold.status != 'HOLD' ||
+            hold.id.isEmpty ||
+            hold.expiresAt == null ||
+            hold.expired) {
           throw AuthFailure('Thời gian giữ chỗ đã hết. Vui lòng đặt lại.', 409);
         }
         final created = await orders.createOrder(
@@ -230,15 +311,30 @@ class CheckoutHolds {
         );
         final order = _check(created, hold);
         await prefs.setString(index, order.id);
-        await prefs.setInt(
-          'checkout.guests.$customer.${order.id}',
-          items.fold<int>(0, (n, i) => n + i.quantity),
-        );
+        if (items.isNotEmpty) {
+          await prefs.setInt(
+            'checkout.guests.$customer.${order.id}',
+            items.fold<int>(0, (n, i) => n + i.quantity),
+          );
+        }
         return order;
       } finally {
-        _starting.remove(key);
+        _submissions.remove(index);
       }
     });
+  }
+
+  Future<void> rememberDeadline(String bookingId, DateTime deadline) async {
+    final prefs = await SharedPreferences.getInstance();
+    final entries =
+        jsonDecode(prefs.getString(_key) ?? '{}') as Map<String, dynamic>;
+    for (final entry in entries.values) {
+      if (entry['id'] == bookingId) {
+        entry['until'] = deadline.millisecondsSinceEpoch;
+        await prefs.setString(_key, jsonEncode(entries));
+        break;
+      }
+    }
   }
 
   MasterOrderModel _check(MasterOrderModel order, BookingHold hold) {

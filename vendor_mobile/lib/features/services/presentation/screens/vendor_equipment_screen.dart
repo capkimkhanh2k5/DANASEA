@@ -1,4 +1,5 @@
-﻿import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
+﻿import 'package:vendor_mobile/core/widgets/app_dialog.dart';
+import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import '../../../../core/data/vendor_repositories.dart';
@@ -161,38 +162,25 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
     String group = 'WATER_SPORTS';
     bool saving = false;
 
-    await showModalBottomSheet(
+    await showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      scrollable: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => Container(
           padding: EdgeInsets.only(
             left: 20,
             right: 20,
             top: 16,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 20,
+            bottom: MediaQuery.of(ctx).padding.bottom + 20,
           ),
           decoration: const BoxDecoration(
             color: AppColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
                 const Text(
                   'Đăng ký thiết bị mới (Cano / Kayak / SUP)',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.onSurface),
@@ -316,38 +304,25 @@ class _VendorEquipmentScreenState extends State<VendorEquipmentScreen> {
     bool urgent = false;
     bool saving = false;
 
-    await showModalBottomSheet(
+    await showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      scrollable: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => Container(
           padding: EdgeInsets.only(
             left: 20,
             right: 20,
             top: 16,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 20,
+            bottom: MediaQuery.of(ctx).padding.bottom + 20,
           ),
           decoration: const BoxDecoration(
             color: AppColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
                 Text(
                   'Lập lịch bảo trì: ${equipment.name}',
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.onSurface),

@@ -38,7 +38,7 @@ void main() {
     await tester.ensureVisible(find.byType(FilledButton));
     await tester.tap(find.byType(FilledButton)); await tester.pumpAndSettle();
     expect(auth.resets, 2);
-    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
     expect(find.byType(TextFormField), findsNothing);
     await tester.pumpWidget(const SizedBox());
     auth.client.close(force: true);

@@ -9,13 +9,11 @@ import '../../../../core/theme/app_typography.dart';
 
 class RecentlyViewedSection extends StatefulWidget {
   final LibraryStore? store;
-  final VoidCallback? onClearHistory;
   final ValueChanged<SavedService>? onItemTap;
 
   const RecentlyViewedSection({
     super.key,
     this.store,
-    this.onClearHistory,
     this.onItemTap,
   });
 
@@ -153,14 +151,6 @@ class _RecentlyViewedSectionState extends State<RecentlyViewedSection> {
                       ),
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              InkWell(
-                onTap: widget.onClearHistory ?? store.loadRecent,
-                child: LocalizedText(
-                  widget.onClearHistory == null ? 'Tải lại' : 'Xóa lịch sử',
-                  style: AppTypography.labelSm(color: AppColors.outline),
                 ),
               ),
             ],

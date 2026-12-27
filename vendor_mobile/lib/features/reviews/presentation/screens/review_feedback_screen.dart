@@ -1,3 +1,6 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
+import 'dart:convert';
+
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -467,6 +470,40 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
     );
   }
 
+  Future<void> _flagReview(ReviewModel review) async {
+    var draft = '';
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AppAlertDialog(
+        title: const LocalizedText('Báo cáo đánh giá'),
+        content: TextField(
+          maxLength: 255,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Lý do'),
+          onChanged: (value) => draft = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const LocalizedText('Hủy'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, draft.trim()),
+            child: const LocalizedText('Gửi báo cáo'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || reason == null || reason.isEmpty) return;
+    try {
+      await _reviewRepo.flagReview(review.id, reason);
+      if (mounted) FeedbackDialog.success.show(context, 'Đã báo cáo đánh giá.');
+      await _reviewRepo.getReviews();
+    } catch (error) {
+      if (mounted) FeedbackDialog.error.show(context, error.toString());
+    }
+  }
+
   Widget _buildReviewCard(ReviewModel review) {
     final hasReply = review.vendorReply != null && review.vendorReply!.isNotEmpty;
     final isEditing = _editingReplyReviewId == review.id;
@@ -558,6 +595,15 @@ class _ReviewFeedbackScreenState extends State<ReviewFeedbackScreen> {
             ],
           ),
           const SizedBox(height: 12),
+
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: review.isFlagged ? null : () => _flagReview(review),
+              icon: const Icon(Icons.flag_outlined),
+              label: LocalizedText(review.isFlagged ? 'Đã báo cáo' : 'Báo cáo'),
+            ),
+          ),
 
           // Rating Stars
           Row(
@@ -792,6 +838,41 @@ class _ReviewCoachingModalState extends State<_ReviewCoachingModal> {
     _loadCoaching();
   }
 
+  Future<void> _openCoachingHistory() async {
+    setState(() => _isLoading = true);
+    try {
+      final history = await _aiRepo.getReviewCoachingHistory();
+      if (!mounted) return;
+      if (history.isEmpty) {
+        FeedbackDialog.info.show(context, 'Chưa có lịch sử review coaching.');
+        return;
+      }
+      final selected = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (dialogContext) => SimpleDialog(
+          title: const LocalizedText('Lịch sử review coaching'),
+          children: [
+            for (final entry in history)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialogContext, entry),
+                child: Text(entry['createdAt']?.toString() ?? '—'),
+              ),
+          ],
+        ),
+      );
+      if (!mounted || selected == null) return;
+      final payload = jsonDecode(selected['payloadJson'] as String);
+      if (payload is! Map<String, dynamic>) {
+        throw const FormatException('Không đọc được báo cáo đã lưu.');
+      }
+      setState(() => _result = ReviewCoachingResultModel.fromJson(payload));
+    } catch (error) {
+      if (mounted) FeedbackDialog.error.show(context, error.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   Future<void> _loadCoaching() async {
     setState(() {
       _isLoading = true;
@@ -862,6 +943,11 @@ class _ReviewCoachingModalState extends State<_ReviewCoachingModal> {
               IconButton(
                 icon: const Icon(Icons.refresh_rounded, size: 22, color: AppColors.tertiary),
                 onPressed: _isLoading ? null : _loadCoaching,
+              ),
+              IconButton(
+                icon: const Icon(Icons.history),
+                tooltip: 'Lịch sử review coaching',
+                onPressed: _isLoading ? null : _openCoachingHistory,
               ),
             ],
           ),

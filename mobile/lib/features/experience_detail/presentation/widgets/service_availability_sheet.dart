@@ -1,6 +1,8 @@
 import 'package:mobile/features/chat/presentation/screens/assistant_insights.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
+import 'package:mobile/shared/widgets/app_pill_button.dart';
+import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/data/catalog_repository.dart';
@@ -21,6 +23,8 @@ class ServiceAvailabilitySheet extends StatefulWidget {
     required this.service,
     this.isCartEdit = false,
     this.initialQuantity = 1,
+    this.initialAllowSplit = false,
+    this.onSaveSplit,
     this.initialUnits = 1,
     this.initialDate,
     this.initialSlotId,
@@ -32,6 +36,8 @@ class ServiceAvailabilitySheet extends StatefulWidget {
   final ServiceModel service;
   final bool isCartEdit;
   final int initialQuantity;
+  final bool initialAllowSplit;
+  final ValueChanged<bool>? onSaveSplit;
   final int initialUnits;
   final DateTime? initialDate;
   final String? initialSlotId;
@@ -66,6 +72,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     _optionId = widget.initialOptionId ?? widget.service.options.firstOrNull?.id;
     _slots = List.of(widget.service.catalogSlots);
     _quantity = widget.initialQuantity;
+    _allowSplit = widget.initialAllowSplit;
 
     if (widget.initialDate != null) {
       _selectedDate = DateTime(
@@ -78,7 +85,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       _selectedDate = DateTime(now.year, now.month, now.day);
     }
 
-    if (_slots.isEmpty) {
+    if (widget.isCartEdit ? _getFilteredSlots().isEmpty : _slots.isEmpty) {
       _refresh();
     } else {
       _autoSelectFirstAvailableSlot();
@@ -119,15 +126,20 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       final matched = daySlots
           .where((s) => s.id == widget.initialSlotId)
           .firstOrNull;
-      if (matched != null && matched.bookable && (matched.availableCapacity ?? 0)>0) {
+      if (matched != null && matched.bookable && (matched.availableCapacity ?? 0)>0 &&
+          (!widget.isCartEdit || _remaining(matched) > 0)) {
         _select(matched);
         return;
       }
     }
 
     final bookableSlots = daySlots.where(
-      (s) => s.bookable && (s.availableCapacity ?? 0) > 0,
+      (s) => s.bookable && (s.availableCapacity ?? 0) > 0 &&
+          (!widget.isCartEdit || _remaining(s) > 0),
     );
+    if (widget.isCartEdit && bookableSlots.isEmpty) {
+      return;
+    }
     if (bookableSlots.isNotEmpty) {
       _select(bookableSlots.first);
     } else {
@@ -194,7 +206,9 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
 
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate.isBefore(firstDate) ? firstDate : _selectedDate,
+      initialDate: _selectedDate.isBefore(firstDate)
+          ? firstDate
+          : _selectedDate.isAfter(lastDate) ? lastDate : _selectedDate,
       firstDate: firstDate,
       lastDate: lastDate,
       helpText: 'CHỌN NGÀY TRẢI NGHIỆM',
@@ -219,13 +233,14 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       },
     );
 
-    if (picked != null && picked != _selectedDate) {
+    if (mounted && picked != null && picked != _selectedDate) {
       setState(() {
         _selectedDate = picked;
         final previous = _selectedSlot;
         _selectedSlot = null;
         final available = _getSlotsForDate(picked).where(
-          (s) => s.bookable && (s.availableCapacity ?? 0) > 0,
+          (s) => s.bookable && (s.availableCapacity ?? 0) > 0 &&
+              (!widget.isCartEdit || _remaining(s) > 0),
         );
         if (available.isNotEmpty) {
           _select(available.where((s)=>s.optionId==previous?.optionId && s.startTime==previous?.startTime).firstOrNull ?? available.first);
@@ -382,6 +397,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   @override
   Widget build(BuildContext context) {
     final daySlots = _getSlotsForDate(_selectedDate);
+    if (widget.isCartEdit) return _cartEditor(daySlots);
 
     // Phân loại ca
     final morningSlots =
@@ -474,6 +490,233 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     );
   }
 
+  Widget _cartEditor(List<CatalogSlot> slots) {
+    final slot = _selectedSlot;
+    final image = widget.service.imageUrls.firstOrNull;
+    final option = widget.service.options
+        .where((o) => o.id == _optionId)
+        .firstOrNull;
+    final heading = AppTypography.labelLg(fontWeight: FontWeight.w700);
+    return ColoredBox(
+      color: AppColors.surfaceContainerLowest,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 6, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: LocalizedText(
+                    'Chỉnh sửa đặt chỗ',
+                    style: AppTypography.headlineSm(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                CloseButton(onPressed: () => Navigator.pop(context)),
+              ],
+            ),
+          ),
+          Flexible(
+            child: _refreshing
+                ? const Center(
+                    child: CircularProgressIndicator(
+                      color: AppColors.secondary,
+                    ),
+                  )
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: AppShapes.radiusDefault,
+                              child: SizedBox.square(
+                                dimension: 60,
+                                child: image == null || image.trim().isEmpty
+                                    ? const MissingServiceImage()
+                                    : Image.network(
+                                        image,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, _, _) =>
+                                            const MissingServiceImage(),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(widget.service.name, style: heading),
+                                  if (option != null && option.name.isNotEmpty)
+                                    Text(
+                                      option.name,
+                                      style: AppTypography.bodySm(),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Divider(
+                          height: 28,
+                          color: AppColors.borderSubtle,
+                        ),
+                        if (_errorMessage != null) _buildErrorBanner(),
+                        if (widget.service.options.length > 1) ...[
+                          _buildOptionSelector(),
+                          const SizedBox(height: 12),
+                        ],
+                        LocalizedText('Ngày sử dụng', style: heading),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: _pickDate,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.onSurface,
+                            side: const BorderSide(
+                              color: AppColors.borderSubtle,
+                            ),
+                            minimumSize: const Size.fromHeight(48),
+                          ),
+                          icon: const Icon(
+                            Icons.calendar_today_outlined,
+                            size: 18,
+                          ),
+                          label: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  DateFormat(
+                                    'dd/MM/yyyy',
+                                  ).format(_selectedDate),
+                                ),
+                              ),
+                              const Icon(
+                                Icons.expand_more,
+                                color: AppColors.outline,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        LocalizedText('Khung giờ', style: heading),
+                        if (slots.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: LocalizedText(
+                              'Không có khung giờ trong ngày này',
+                            ),
+                          ),
+                        for (final time in slots) _editTime(time),
+                        if (slot != null) ...[
+                          const SizedBox(height: 8),
+                          _buildQuantitySection(),
+                        ],
+                        const SizedBox(height: 16),
+                      ],
+                    ),
+                  ),
+          ),
+          _buildBottomBar(),
+        ],
+      ),
+    );
+  }
+
+  Widget _editTime(CatalogSlot time) {
+    final enabled = time.bookable && _remaining(time) > 0;
+    final selected = enabled && time.id == _selectedSlot?.id;
+    String shortTime(String value) =>
+        value.length > 5 ? value.substring(0, 5) : value;
+    return InkWell(
+      onTap: enabled ? () => setState(() => _select(time)) : null,
+      child: Semantics(
+        checked: selected,
+        inMutuallyExclusiveGroup: true,
+        enabled: enabled,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Row(
+            children: [
+              Icon(
+                selected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+                size: 22,
+                color: selected ? AppColors.secondary : AppColors.outline,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '${shortTime(time.startTime)} – ${shortTime(time.endTime)}'
+                  '${enabled ? '' : ' · ${tr(context, 'Hết chỗ')}'}',
+                  style: AppTypography.bodyMd(
+                    color: enabled ? AppColors.onSurface : AppColors.outline,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _editTotal(CatalogSlot? slot, int total) {
+    final valid =
+        slot != null &&
+        slot.bookable &&
+        !_refreshing &&
+        _units * slot.guestsPerUnit <= _remaining(slot);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.borderSubtle)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              LocalizedText(
+                slot?.pricingUnit == 'PER_PACKAGE'
+                    ? 'Tổng tiền · $_packages gói'
+                    : 'Tổng tiền · $_quantity khách',
+              ),
+              Text(
+                valid ? _formatPrice(total) : '—',
+                style: AppTypography.headlineSm(color: AppColors.primary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          AppPillButton(
+            label: 'Cập nhật đặt chỗ',
+            trailingIcon: Icons.check_rounded,
+            onPressed: valid
+                ? () {
+                    widget.onSaveSplit?.call(
+                      slot.pricingUnit != 'PER_PACKAGE' &&
+                          _quantity > 1 &&
+                          _allowSplit,
+                    );
+                    widget.onUpdateCart?.call(slot, _quantity, _units);
+                    Navigator.pop(context);
+                  }
+                : null,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildHeader() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 12, 12),
@@ -495,9 +738,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     LocalizedText(
-                      widget.isCartEdit
-                          ? 'Đổi lịch & số người'
-                          : 'Đặt chỗ trải nghiệm',
+                      'Đặt chỗ trải nghiệm',
                       style: AppTypography.headlineSm(
                         color: AppColors.navyAnchor,
                         fontWeight: FontWeight.w800,
@@ -746,7 +987,27 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                 if (_quantity < _packages) _quantity = _packages;
               })),
             ]),
-          Row(
+          if (widget.isCartEdit) ...[
+            Row(
+              children: [
+                const Expanded(child: LocalizedText('Số khách')),
+                IconButton(
+                  icon: const Icon(Icons.remove_rounded),
+                  onPressed: _quantity > _packages
+                      ? () => setState(() => _quantity--)
+                      : null,
+                ),
+                Text('$_quantity'),
+                IconButton(
+                  icon: const Icon(Icons.add_rounded),
+                  onPressed: _quantity < maxCapacity
+                      ? () => setState(() => _quantity++)
+                      : null,
+                ),
+              ],
+            ),
+            Text(tr(context, 'Tối đa $maxCapacity khách'), style: AppTypography.bodySm()),
+          ] else Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Column(
@@ -1120,6 +1381,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       overrideBasePrice: slot?.price?.round(),
     );
     final totalPrice = promo.effectivePrice * _units;
+    if (widget.isCartEdit) return _editTotal(slot, totalPrice);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),
@@ -1196,53 +1458,6 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                     ),
             ),
             const SizedBox(width: 12),
-            if (widget.isCartEdit)
-              InkWell(
-                onTap: hasSelection
-                    ? () {
-                        widget.onUpdateCart?.call(slot, _quantity, _units);
-                        Navigator.of(context).pop();
-                      }
-                    : null,
-                borderRadius: AppShapes.radiusFull,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 26,
-                    vertical: 13,
-                  ),
-                  decoration: BoxDecoration(
-                    color: hasSelection
-                        ? AppColors.secondary
-                        : AppColors.surfaceVariant,
-                    borderRadius: AppShapes.radiusFull,
-                    boxShadow: hasSelection ? AppShapes.shadowLevel1 : null,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      LocalizedText(
-                        'Cập nhật',
-                        style: AppTypography.labelLg(
-                          color: hasSelection
-                              ? AppColors.onSecondary
-                              : AppColors.outline,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.check_rounded,
-                        size: 22,
-                        color: hasSelection
-                            ? AppColors.onSecondary
-                            : AppColors.tertiary,
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else ...[
               // Nút Thêm vào giỏ hàng (Icon Button)
               InkWell(
                 onTap: hasSelection && !_holding ? _addToCart : null,
@@ -1302,7 +1517,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             LocalizedText(
-                              'Kiểm tra đặt chỗ',
+                              'Đặt ngay',
                               style: AppTypography.labelLg(
                                 color: hasSelection
                                     ? AppColors.onSecondary
@@ -1322,7 +1537,6 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                         ),
                 ),
               ),
-            ],
           ],
         ),
       ),

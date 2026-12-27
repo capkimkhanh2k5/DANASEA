@@ -541,41 +541,20 @@ class _ConversationsScreenState extends State<ConversationsScreen> {
                               padding: const EdgeInsets.all(8),
                               child: Row(
                                 children: [
-                                  Stack(
-                                    children: [
-                                      CircleAvatar(
-                                        radius: 26,
-                                        backgroundColor:
-                                            AppColors.secondaryContainer,
-                                        backgroundImage:
-                                            conv.vendorAvatar != null
-                                                ? NetworkImage(
-                                                  conv.vendorAvatar!,
-                                                )
-                                                : null,
-                                        child:
-                                            conv.vendorAvatar == null
-                                                ? Text(initial)
-                                                : null,
-                                      ),
-                                      if (conv.isOnline)
-                                        Positioned(
-                                          bottom: 0,
-                                          right: 0,
-                                          child: Container(
-                                            width: 12,
-                                            height: 12,
-                                            decoration: BoxDecoration(
-                                              color: AppColors.secondary,
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: Colors.white,
-                                                width: 2,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
+                                  CircleAvatar(
+                                    radius: 26,
+                                    backgroundColor:
+                                        AppColors.secondaryContainer,
+                                    backgroundImage:
+                                        conv.vendorAvatar != null
+                                            ? NetworkImage(
+                                              conv.vendorAvatar!,
+                                            )
+                                            : null,
+                                    child:
+                                        conv.vendorAvatar == null
+                                            ? Text(initial)
+                                            : null,
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(

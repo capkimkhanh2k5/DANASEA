@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/app_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -266,16 +267,14 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
 
   void _pickGuests() {
     int tempGuests = _selectedGuests;
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      backgroundColor: Colors.transparent,
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
             return Container(
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               child: SafeArea(
@@ -283,16 +282,6 @@ class _HeroSearchWidgetState extends State<HeroSearchWidget> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFCBD5E1),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
                     const SizedBox(height: 16),
                     Row(
                       children: [

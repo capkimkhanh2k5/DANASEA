@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import '../../../../core/auth/auth_session.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -50,7 +51,7 @@ class _PartnerAccountScreenState extends State<PartnerAccountScreen> {
   void _handleLogout() async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppAlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppShapes.rXl)),
         title: const LocalizedText('Đăng xuất tài khoản'),
         content: const LocalizedText('Bạn có chắc chắn muốn đăng xuất khỏi ứng dụng DANASEA Vendor?'),

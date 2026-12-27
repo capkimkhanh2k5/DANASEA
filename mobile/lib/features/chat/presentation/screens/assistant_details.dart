@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/data/assistant_repository.dart';
+import '../../../../core/widgets/feedback_dialog.dart';
 import '../../../../core/l10n/app_localizations.dart';
 
 String itineraryLabel(BuildContext context, Object? value) {
@@ -64,6 +65,23 @@ class _AssistantDetailsState extends State<AssistantDetails> {
       _itinerary = repo.getItinerary(widget.id);
       _proposals = repo.listItineraryProposals(widget.id);
       _history = repo.listItineraryRevisions(widget.id);
+    }
+  }
+
+  Future<void> _restore(int version, int revision) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.repository.restoreItineraryRevision(
+        id: widget.id,
+        expectedVersion: version,
+        revisionVersion: revision,
+      );
+      if (mounted) setState(_load);
+    } catch (error) {
+      if (mounted) FeedbackDialog.error.show(context, error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -196,6 +214,22 @@ class _AssistantDetailsState extends State<AssistantDetails> {
             Text(
               '${total.round()} ₫',
               style: Theme.of(context).textTheme.titleMedium,
+            ),
+          if (!proposal && version is int)
+            FutureBuilder<AiSavedItineraryModel>(
+              future: _itinerary,
+              builder: (context, result) {
+                final current = result.data;
+                if (current == null ||
+                    current.lifecycle == 'ARCHIVED' ||
+                    version >= current.version) {
+                  return const SizedBox.shrink();
+                }
+                return OutlinedButton(
+                  onPressed: _busy ? null : () => _restore(current.version, version),
+                  child: const LocalizedText('Đề xuất khôi phục phiên bản này'),
+                );
+              },
             ),
           if (proposal && state == 'PENDING' && proposalId.isNotEmpty)
             FutureBuilder<AiSavedItineraryModel>(

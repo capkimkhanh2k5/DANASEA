@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 
@@ -132,7 +133,7 @@ class _ServiceSafetyCertScreenState extends State<ServiceSafetyCertScreen> {
     final label = delete ? 'Xóa' : 'Rút';
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppAlertDialog(
         title: Text('$label chứng chỉ?'),
         content: Text(doc.documentName),
         actions: [

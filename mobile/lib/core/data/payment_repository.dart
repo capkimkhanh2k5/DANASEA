@@ -11,6 +11,8 @@ class PaymentIntentModel {
     required this.amount,
     required this.status,
     required this.paymentReference,
+    this.deadline,
+    this.qrCode,
     required this.createdAt,
   });
 
@@ -20,6 +22,8 @@ class PaymentIntentModel {
   final num amount;
   final String status;
   final String paymentReference;
+  final DateTime? deadline;
+  final String? qrCode;
   final DateTime createdAt;
 
   bool get hasRedirectUrl {
@@ -37,11 +41,15 @@ class PaymentIntentModel {
     }
     return PaymentIntentModel(
       paymentId: json['paymentId'] as String,
+      deadline: DateTime.tryParse(json['danaseaDeadlineAt']?.toString() ?? ''),
+      qrCode: json['qrCodeUrl']?.toString(),
       orderId: json['orderId'] as String,
       provider: json['provider'] as String,
       amount: json['amount'] as num,
       status: json['status'] as String,
-      paymentReference: json['paymentReference']?.toString() ?? '',
+      paymentReference: (json['paymentUrl'] ?? json['paymentReference'])
+              ?.toString() ??
+          '',
       createdAt:
           DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
           DateTime.now(),
@@ -122,14 +130,31 @@ class PaymentRepository {
       (p) => providerToBackend(p)==name.toUpperCase())).map(providerFromBackend).toSet().toList();
   }
 
-  Future<PaymentIntentModel> createIntent({
+  Future<PaymentIntentModel> startPayment({
     required String orderId,
     required PaymentProvider provider,
     required String idempotencyKey,
   }) async {
+    return _requestIntent(orderId, provider, idempotencyKey, 'start-payment');
+  }
+
+  Future<PaymentIntentModel> switchProvider({
+    required String orderId,
+    required PaymentProvider provider,
+    required String idempotencyKey,
+  }) {
+    return _requestIntent(orderId, provider, idempotencyKey, 'switch-provider');
+  }
+
+  Future<PaymentIntentModel> _requestIntent(
+    String orderId,
+    PaymentProvider provider,
+    String idempotencyKey,
+    String action,
+  ) async {
     validateOrderId(orderId);
     final json = await session.request(
-      '/api/payments/${Uri.encodeComponent(orderId)}/create-intent',
+      '/api/payments/${Uri.encodeComponent(orderId)}/$action',
       method: 'POST',
       headers: {'Idempotency-Key': idempotencyKey},
       data: {'provider': providerToBackend(provider)},

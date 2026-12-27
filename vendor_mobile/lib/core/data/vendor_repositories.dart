@@ -1,6 +1,8 @@
 // Repositories for DANASEA Vendor App
 // Connected directly to unified Spring Boot REST backend APIs (/api/vendor/...)
 
+import 'dart:io';
+
 import '../auth/auth_session.dart';
 import '../models/vendor_models.dart';
 import 'vendor_store.dart';
@@ -578,6 +580,53 @@ class VendorServiceRepository with _StoreScope implements IVendorServiceReposito
     }
     _db.saveService(updated);
     return updated;
+  }
+
+  Future<String?> getServiceVideo(String serviceId) async {
+    final data = await _session.request('/api/vendor/services/$serviceId');
+    return data['videoUrl'] as String?;
+  }
+
+  Future<String> uploadServiceVideo(String serviceId, String filePath) async {
+    final file = File(filePath);
+    if (await file.length() > 30 * 1024 * 1024) {
+      throw AuthFailure('Video tối đa 30 MB.');
+    }
+    final filename = file.uri.pathSegments.last;
+    final contentType = switch (filename.split('.').last.toLowerCase()) {
+      'mp4' || 'm4v' => 'video/mp4',
+      'mov' => 'video/quicktime',
+      'webm' => 'video/webm',
+      _ => throw AuthFailure('Chọn video MP4, MOV hoặc WebM.'),
+    };
+    final data = await _session.requestMultipart(
+      '/api/vendor/services/$serviceId/video',
+      fileBytes: await file.readAsBytes(),
+      filename: filename,
+      contentType: contentType,
+      retry: false,
+    );
+    final url = data['videoUrl'];
+    if (url is! String || url.isEmpty) {
+      throw AuthFailure('Máy chủ chưa xác nhận video dịch vụ.');
+    }
+    return url;
+  }
+
+  Future<void> deleteServiceVideo(String serviceId) async {
+    await _session.requestJson(
+      '/api/vendor/services/$serviceId/video',
+      method: 'DELETE',
+    );
+  }
+
+  Future<void> deleteService(String serviceId) async {
+    await _session.requestJson(
+      '/api/vendor/services/${Uri.encodeComponent(serviceId)}',
+      method: 'DELETE',
+    );
+    _db.services.removeWhere((service) => service.serviceId == serviceId);
+    _db.notifyStoreChanged();
   }
 
   @override
@@ -1410,6 +1459,18 @@ class VendorOrderRepository with _StoreScope implements IVendorOrderRepository {
     }
   }
 
+  Future<void> earlyDispatch({
+    required String subOrderId,
+    required String targetSlotId,
+  }) async {
+    await _session.requestJson(
+      '/api/vendor/checkin/early-dispatch',
+      method: 'POST',
+      data: {'subOrderId': subOrderId, 'targetSlotId': targetSlotId},
+      retry: false,
+    );
+  }
+
   @override
   Future<Map<String, dynamic>> createRescheduleProposal({
     required String subOrderId,
@@ -1435,7 +1496,9 @@ class VendorOrderRepository with _StoreScope implements IVendorOrderRepository {
 // 7. REVIEW REPOSITORY
 // =========================================================================
 class VendorReviewRepository with _StoreScope implements IVendorReviewRepository {
-  final AuthSession _session = AuthSession.instance;
+  VendorReviewRepository({AuthSession? session}) : _session = session ?? AuthSession.instance;
+
+  final AuthSession _session;
 
   static ReviewModel parseReview(Map<String, dynamic> json) {
     return ReviewModel(
@@ -1464,6 +1527,17 @@ class VendorReviewRepository with _StoreScope implements IVendorReviewRepository
           ? DateTime.tryParse(json['createdAt'].toString()) ?? DateTime.now()
           : DateTime.now(),
     );
+  }
+
+  Future<void> flagReview(String id, String reason) async {
+    final result = await _session.request(
+      '/api/reviews/${Uri.encodeComponent(id)}/flag',
+      method: 'POST',
+      data: {'reason': reason},
+    );
+    if (result['isFlagged'] != true) {
+      throw AuthFailure('Máy chủ chưa xác nhận báo cáo đánh giá.');
+    }
   }
 
   @override
@@ -2378,7 +2452,30 @@ class VendorDashboardRepository implements IVendorDashboardRepository {
 // 15. REPORT REPOSITORY
 // =========================================================================
 class VendorReportRepository implements IVendorReportRepository {
-  final AuthSession _session = AuthSession.instance;
+  VendorReportRepository({AuthSession? session}) : _session = session ?? AuthSession.instance;
+
+  final AuthSession _session;
+
+  Future<Map<String, dynamic>> getBreakdownReport(DateTime from, DateTime to) =>
+      _getReport('breakdown', from, to);
+
+  Future<Map<String, dynamic>> getCashflowReport(DateTime from, DateTime to) =>
+      _getReport('cashflow', from, to);
+
+  Future<Map<String, dynamic>> _getReport(
+    String report,
+    DateTime from,
+    DateTime to,
+  ) {
+    final path = Uri(
+      path: '/api/vendor/reports/$report',
+      queryParameters: {
+        'from': from.toIso8601String().split('T').first,
+        'to': to.toIso8601String().split('T').first,
+      },
+    );
+    return _session.request(path.toString());
+  }
 
   @override
   Future<Map<String, dynamic>> getRevenueReport({
@@ -2412,7 +2509,9 @@ class VendorReportRepository implements IVendorReportRepository {
 // 16. EQUIPMENT REPOSITORY
 // =========================================================================
 class VendorEquipmentRepository implements IVendorEquipmentRepository {
-  final AuthSession _session = AuthSession.instance;
+  VendorEquipmentRepository({AuthSession? session}) : _session = session ?? AuthSession.instance;
+
+  final AuthSession _session;
 
   @override
   Future<List<VendorEquipmentModel>> listEquipment() async {
@@ -2448,6 +2547,17 @@ class VendorEquipmentRepository implements IVendorEquipmentRepository {
     await _session.requestJson(
       '/api/vendor/equipment/$equipmentId/slots/$slotId/units/$unitNumber',
       method: 'PUT',
+    );
+  }
+
+  Future<void> detachEquipmentFromSlot({
+    required String equipmentId,
+    required String slotId,
+    required int unitNumber,
+  }) async {
+    await _session.requestJson(
+      '/api/vendor/equipment/$equipmentId/slots/$slotId/units/$unitNumber',
+      method: 'DELETE',
     );
   }
 
@@ -2527,6 +2637,19 @@ class VendorAiRepository implements IVendorAiRepository {
     return (res as List).cast<Map<String, dynamic>>().toList();
   }
 
+  Future<void> renameConversation(
+    String id, {
+    String? title,
+  }) async {
+    await _session.requestJson(
+      '/api/vendor/ai/copilot/conversations/${Uri.encodeComponent(id)}',
+      method: 'PATCH',
+      data: {
+        if (title != null) 'title': title,
+      },
+    );
+  }
+
   @override
   Future<List<CopilotMessageModel>> getConversationHistory(
     String conversationId,
@@ -2582,6 +2705,12 @@ class VendorAiRepository implements IVendorAiRepository {
       },
     );
     return SlotAdvisorResultModel.fromJson(res);
+  }
+
+  Future<List<Map<String, dynamic>>> getReviewCoachingHistory() async {
+    final result = await _session.requestJson('/api/vendor/ai/review-coaching/history');
+    if (result is! List) throw AuthFailure('Dữ liệu lịch sử không hợp lệ.');
+    return result.whereType<Map<String, dynamic>>().toList();
   }
 
   @override

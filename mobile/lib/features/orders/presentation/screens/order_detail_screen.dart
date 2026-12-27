@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/app_dialog.dart';
 import 'checkout_return.dart';
 import '../../../cart/data/cart_manager.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
@@ -1715,13 +1716,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
         masterOrder.status == MasterOrderStatus.pendingPayment &&
         sub.status == SubOrderStatus.pending &&
         !sub.waiverAccepted;
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      showCloseButton: false,
       builder: (sheetContext) {
         return SafeArea(
           child: Padding(
@@ -1849,13 +1847,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> with WidgetsBindi
   }
 
   Future<void> _openRescheduleSheet(SubOrderModel sub) async {
-    final changed = await showModalBottomSheet<bool>(
+    final changed = await showAppDialog<bool>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      showCloseButton: false,
       builder: (_) => _SubOrderRescheduleSheet(
         subOrder: sub,
         repository: _repository,

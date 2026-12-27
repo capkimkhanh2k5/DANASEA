@@ -1,4 +1,7 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
+import '../../../../core/auth/auth_session.dart';
 import '../../../../core/data/vendor_repositories.dart';
+import '../../../../core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -30,6 +33,40 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
   String _searchQuery = '';
   String _selectedFilter = 'all'; // all, PUBLISHED, PENDING, DRAFT, PAUSED, REJECTED
   final Map<String, int> _optionCounts = {};
+
+  final Set<String> _deletingServices = {};
+
+  Future<void> _deleteService(ServiceModel service) async {
+    final id = service.serviceId;
+    if (_deletingServices.contains(id)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AppAlertDialog(
+        title: const LocalizedText('Xóa dịch vụ'),
+        content: Text(service.name),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const LocalizedText('Hủy'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const LocalizedText('Xóa'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _deletingServices.contains(id)) return;
+    setState(() => _deletingServices.add(id));
+    try {
+      await VendorServiceRepository().deleteService(id);
+      if (mounted) setState(() => _optionCounts.remove(id));
+    } on AuthFailure catch (error) {
+      if (mounted) FeedbackDialog.error.show(context, error.message);
+    } finally {
+      if (mounted) setState(() => _deletingServices.remove(id));
+    }
+  }
 
   String _normalize(String s) {
     var str = s.toLowerCase();
@@ -526,16 +563,33 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    LocalizedText(
-                      service.nameVi,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.navyAnchor,
-                        height: 1.25,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: LocalizedText(
+                            service.nameVi,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.navyAnchor,
+                              height: 1.25,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: 'Thao tác dịch vụ',
+                          enabled: !_deletingServices.contains(service.serviceId),
+                          onSelected: (_) => _deleteService(service),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: LocalizedText('Xóa dịch vụ'),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                     if (showEnglishName) ...[
                       const SizedBox(height: 2),
