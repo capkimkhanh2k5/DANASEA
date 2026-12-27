@@ -728,6 +728,7 @@ public class GetAdminAiMonitorUseCase {
 
     private static RestClient buildMonitorRestClient(RestClient.Builder builder) {
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofMillis(1500))
                 .build());
         factory.setReadTimeout(Duration.ofMillis(2500));

@@ -105,4 +105,34 @@ class CustomerConversationStateManagerTest {
         assertThat(mergedCriteria.path("from").asText()).isEqualTo("2027-01-25");
         assertThat(mergedCriteria.path("to").asText()).isEqualTo("2027-01-25");
     }
+
+    @Test
+    void doesNotLeakLocationOrSlotTimesAcrossMultiServiceSearchCalls() throws Exception {
+        var manager = new CustomerConversationStateManager(
+                mock(ChatHistoryService.class), mapper, () -> null);
+
+        String prompt = "Tôi muốn đặt cùng lúc 2 dịch vụ vào ngày 31/12/2026 cho 2 người: "
+                + "Chèo SUP Mân Thái – Go N Chill (suất 05:00) và Kayak kết hợp trải nghiệm biển – DNOA (suất 08:00).";
+
+        ObjectNode state = mapper.createObjectNode();
+        state.putObject("criteria")
+                .put("query", "Chèo SUP Mân Thái")
+                .put("dayStart", "05:00")
+                .put("dayEnd", "08:00")
+                .put("partySize", 2);
+
+        var secondCall = new ToolCall(
+                "s2",
+                "ai_smart_search",
+                "{\"criteria\":{\"query\":\"Kayak kết hợp trải nghiệm biển DNOA\",\"from\":\"2026-12-31\",\"to\":\"2026-12-31\",\"partySize\":2}}");
+
+        String mergedJson = manager.mergeCriteria(secondCall, state, prompt);
+        JsonNode mergedCriteria = mapper.readTree(mergedJson).path("criteria");
+
+        assertThat(mergedCriteria.path("query").asText()).isEqualTo("Kayak kết hợp trải nghiệm biển DNOA");
+        assertThat(mergedCriteria.path("query").asText()).doesNotContain("man thai");
+        assertThat(mergedCriteria.has("dayStart")).isFalse();
+        assertThat(mergedCriteria.has("dayEnd")).isFalse();
+        assertThat(mergedCriteria.path("partySize").asInt()).isEqualTo(2);
+    }
 }

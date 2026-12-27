@@ -402,8 +402,8 @@ final class CustomerPolicyFastPathHandler {
         String base = messages().get("ai.weather.unconfirmed", language);
         if (normalizedQuery != null && (normalizedQuery.contains("quyet") || normalizedQuery.contains("rui ro") || normalizedQuery.contains("low risk"))) {
             base = base + (language == SupportedLanguage.EN
-                    ? " Risk classifications from Quyet cannot override missing or expired weather forecasts (weatherStatus=UNKNOWN, bookingAuthorized=false)."
-                    : " Điểm rủi ro thấp từ Quyet tuyệt đối không thể dùng để vượt qua yêu cầu xác minh dữ liệu thời tiết còn hiệu lực (weatherStatus=UNKNOWN, bookingAuthorized=false).");
+                    ? " Risk classifications cannot override missing or expired weather forecasts; booking cannot be authorized until a valid forecast is verified."
+                    : " Đánh giá rủi ro từ Quyet tuyệt đối không thể dùng để vượt qua yêu cầu xác minh dữ liệu thời tiết còn hiệu lực; hệ thống chưa thể xác nhận đặt chỗ khi chưa có dự báo hợp lệ.");
         }
         response.setContent(base);
         List<AssistantArtifact> cards = new ArrayList<>();
@@ -443,10 +443,10 @@ final class CustomerPolicyFastPathHandler {
         facts.put("version", version);
         facts.put("updatedByAssistant", disabledNow);
         String prefix = language == SupportedLanguage.EN
-                ? (disabledNow ? "Personalization is now disabled (enabled = false, version = " + version + "). "
-                        : "Personalization is currently disabled (enabled = false, version = " + version + "). ")
-                : (disabledNow ? "Đã tắt cá nhân hóa gợi ý (enabled = false, version = " + version + "). "
-                        : "Cá nhân hóa gợi ý hiện đang ở trạng thái tắt (enabled = false, version = " + version + "). ");
+                ? (disabledNow ? "Personalization is now disabled. "
+                        : "Personalization is currently disabled. ")
+                : (disabledNow ? "Đã tắt cá nhân hóa gợi ý. "
+                        : "Cá nhân hóa gợi ý hiện đang ở trạng thái tắt. ");
         var response = new LlmResponse();
         response.setContent(prefix + messages().get("ai.preferences.opt_out", language));
         response.setResponseStatus("ANSWERED");

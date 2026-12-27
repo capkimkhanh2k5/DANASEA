@@ -19,8 +19,7 @@ import {
 } from '../../services/aiService';
 import {
   extractCustomerKnowledgeGroups,
-  extractServiceCards,
-  summarizeAssistantCard,
+  prepareRegularDisplayCards,
 } from './assistantCardSummary';
 import { useAiModalStore } from '../../store/useAiModalStore';
 import {
@@ -67,12 +66,20 @@ const extractApiError = (err: unknown, language: 'vi' | 'en') => {
   );
 };
 
-const ServiceThumbnail: React.FC<{ src?: string; alt: string }> = ({ src, alt }) => {
+const ServiceThumbnail: React.FC<{ src?: string; alt: string; size?: 'sm' | 'md' }> = ({
+  src,
+  alt,
+  size = 'md',
+}) => {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const showImage = Boolean(src && failedSrc !== src);
+  const sizeClass = size === 'sm' ? 'w-11 h-11' : 'w-14 h-14';
+  const iconClass = size === 'sm' ? 'w-4 h-4 text-[#00646f]/70' : 'w-5 h-5 text-[#00646f]/70';
 
   return (
-    <div className="w-14 h-14 rounded-lg overflow-hidden shrink-0 border border-slate-200/70 bg-[#eff4f5] flex items-center justify-center">
+    <div
+      className={`${sizeClass} rounded-lg overflow-hidden shrink-0 border border-slate-200/70 bg-[#eff4f5] flex items-center justify-center`}
+    >
       {showImage ? (
         <img
           src={src}
@@ -82,7 +89,7 @@ const ServiceThumbnail: React.FC<{ src?: string; alt: string }> = ({ src, alt })
           onError={() => setFailedSrc(src ?? null)}
         />
       ) : (
-        <Compass className="w-5 h-5 text-[#00646f]/70" />
+        <Compass className={iconClass} />
       )}
     </div>
   );
@@ -228,14 +235,12 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
     }
   };
 
-  const regularCards = cards.filter((card) => card.type !== 'KNOWLEDGE_SOURCES');
+  const displayCards = prepareRegularDisplayCards(cards, language);
   const knowledgeGroups = extractCustomerKnowledgeGroups(cards, language);
 
   return (
     <>
-      {regularCards.map((card) => {
-        const summary = summarizeAssistantCard(card, language);
-        const serviceCards = extractServiceCards(card, language);
+      {displayCards.map(({ card, bookingView, summary, serviceCards }) => {
         const confirmAction = card.actions?.find((a) => a.type === 'CONFIRM_BOOKING');
         const targetCardId = String(confirmAction?.parameters?.cardId || card.facts?.cardId || '');
         const outcomeKey = targetCardId || card.id;
@@ -251,14 +256,154 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
             ? (card.facts.orders as Array<{ index?: number; id?: string; orderCode?: string }>)
             : [];
 
-        if (!summary && serviceCards.length === 0 && !confirmAction && !acceptAction && !rejectAction) return null;
+        if (!bookingView && !summary && serviceCards.length === 0 && !confirmAction && !acceptAction && !rejectAction) return null;
 
         const outcome = state?.bookingOutcome ?? cardOutcomes[outcomeKey] ?? card.confirmationOutcome;
         const replacedCardId = outcome?.status === 'alternative_needed' ? outcome.newCard?.id : undefined;
+        const replacedItems = outcome?.newCard?.items;
 
         return (
           <section key={card.id} className="mt-2.5 border-t border-slate-200 pt-2.5 space-y-2 text-xs">
-            {serviceCards.length > 0 ? (
+            {bookingView ? (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[13px] font-semibold text-slate-900">{bookingView.title}</p>
+                  {bookingView.itemCount > 1 && (
+                    <span className="inline-flex items-center rounded-full bg-[#eff4f5] border border-[#00646f]/20 px-2 py-0.5 text-[10.5px] font-semibold text-[#00646f] tabular-nums">
+                      {isEn ? `${bookingView.itemCount} services` : `${bookingView.itemCount} dịch vụ`}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {bookingView.items.map((item) => {
+                    const weatherColor =
+                      item.weatherTone === 'red'
+                        ? 'text-rose-700'
+                        : item.weatherTone === 'yellow'
+                        ? 'text-amber-700'
+                        : item.weatherTone === 'green'
+                        ? 'text-emerald-700'
+                        : 'text-slate-700';
+
+                    const headerContent = (
+                      <>
+                        <ServiceThumbnail src={item.imageUrl} alt={item.serviceName} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[12.5px] font-semibold text-[#171d1e] group-hover:text-[#00646f] leading-snug line-clamp-2 transition-colors">
+                            {bookingView.itemCount > 1 && (
+                              <span className="text-[#00646f] mr-1">#{item.index}</span>
+                            )}
+                            {item.serviceName}
+                          </p>
+                          {(item.ratingText || item.durationText || item.optionName) && (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[#3e494a] tabular-nums">
+                              {item.ratingText && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Star className="w-3 h-3 fill-amber-400 text-amber-400 shrink-0" />
+                                  <span>{item.ratingText}</span>
+                                </span>
+                              )}
+                              {item.durationText && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span>{item.durationText}</span>
+                                </span>
+                              )}
+                              {item.optionName && (
+                                <span className="text-slate-500 truncate">{item.optionName}</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {item.href && (
+                          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#00646f] group-hover:translate-x-0.5 transition-all shrink-0" />
+                        )}
+                      </>
+                    );
+
+                    return (
+                      <div
+                        key={item.key}
+                        className="rounded-xl border border-slate-200/85 bg-white p-2.5 space-y-2 shadow-[0_1px_2px_rgba(0,40,46,0.03)]"
+                      >
+                        {item.href ? (
+                          <Link to={item.href} className="group flex items-center gap-2.5 no-underline">
+                            {headerContent}
+                          </Link>
+                        ) : (
+                          <div className="flex items-center gap-2.5">{headerContent}</div>
+                        )}
+
+                        <dl className="space-y-1 pt-2 border-t border-slate-100 text-[12px]">
+                          {item.departureText && (
+                            <div className="flex items-baseline justify-between gap-2">
+                              <dt className="text-slate-600">{isEn ? 'Departure' : 'Khởi hành'}</dt>
+                              <dd className="font-medium text-slate-900 text-right tabular-nums">
+                                {item.departureText}
+                              </dd>
+                            </div>
+                          )}
+                          {(item.groupingText || item.participantsText) && (
+                            <div className="flex items-baseline justify-between gap-2">
+                              <dt className="text-slate-600">
+                                {item.groupingText
+                                  ? isEn
+                                    ? 'Guests per package'
+                                    : 'Số khách từng gói'
+                                  : isEn
+                                  ? 'Guests'
+                                  : 'Số khách'}
+                              </dt>
+                              <dd className="font-medium text-slate-900 text-right tabular-nums">
+                                {item.groupingText ?? item.participantsText}
+                              </dd>
+                            </div>
+                          )}
+                          {item.weatherLabel && (
+                            <div className="flex items-baseline justify-between gap-2">
+                              <dt className="text-slate-600">{isEn ? 'Marine weather' : 'Thời tiết biển'}</dt>
+                              <dd className={`font-medium text-right ${weatherColor}`}>{item.weatherLabel}</dd>
+                            </div>
+                          )}
+                          {item.partyTotalText && (
+                            <div className="flex items-baseline justify-between gap-2">
+                              <dt className="text-slate-600">
+                                {bookingView.itemCount === 1
+                                  ? isEn
+                                    ? 'Group total'
+                                    : 'Tổng cả nhóm'
+                                  : isEn
+                                  ? 'Subtotal'
+                                  : 'Tạm tính'}
+                              </dt>
+                              <dd className="font-semibold text-[#00646f] text-right tabular-nums">
+                                {item.partyTotalText}
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {bookingView.itemCount > 1 && bookingView.grandTotalText && (
+                  <div className="pt-1.5 border-t border-slate-200/80 flex items-baseline justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-slate-700">
+                      {isEn ? 'Order total' : 'Tổng cả đơn'}
+                    </span>
+                    <span className="text-[13.5px] font-bold text-[#00646f] tabular-nums">
+                      {bookingView.grandTotalText}
+                    </span>
+                  </div>
+                )}
+
+                {bookingView.note ? (
+                  <p className="text-[11px] text-slate-500 leading-relaxed">{bookingView.note}</p>
+                ) : null}
+              </div>
+            ) : serviceCards.length > 0 ? (
               <>
                 <p className="text-[11px] font-semibold text-[#3e494a]">
                   {summary?.title || (isEn ? 'Services' : 'Dịch vụ')}
@@ -347,14 +492,16 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
             )}
 
             {/* U35 / U36 / U37 Interactive Booking Confirmation Flow */}
-            {confirmAction && conversationId && (!outcome || outcome.status === 'error') && (
+            {confirmAction &&
+              conversationId &&
+              (!outcome || outcome.status === 'error' || outcome.status === 'weather_unverified') && (
               <button
                 type="button"
                 disabled={Boolean(state?.busy)}
                 onClick={() =>
                   handleConfirmBooking(outcomeKey, targetCardId)
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00646f] hover:bg-[#087f8c] text-white font-semibold text-[11px] disabled:opacity-50 cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#00646f] hover:bg-[#087f8c] text-white font-semibold text-[12px] disabled:opacity-50 cursor-pointer transition-colors"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>
@@ -362,6 +509,10 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
                     ? isEn
                       ? 'Checking live availability...'
                       : 'Đang kiểm tra giá & chỗ...'
+                    : bookingView && bookingView.itemCount > 1
+                    ? isEn
+                      ? `Confirm hold (${bookingView.itemCount} services)`
+                      : `Xác nhận giữ chỗ (${bookingView.itemCount} dịch vụ)`
                     : isEn
                     ? 'Confirm Booking Hold'
                     : 'Xác nhận giữ chỗ'}
@@ -395,6 +546,16 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
                     {isEn ? 'New departure' : 'Ca thay thế'}: <strong>{outcome.newCard.date.replace('T', ' ')}</strong>
                   </p>
                 )}
+                {outcome.slotChanged && replacedItems && replacedItems.length > 0 && (
+                  <ul className="text-[11px] space-y-0.5 list-disc pl-4">
+                    {replacedItems.map((item, idx) => (
+                      <li key={`${item.serviceId ?? idx}-${idx}`}>
+                        {item.serviceName || (isEn ? `Service #${idx + 1}` : `Dịch vụ #${idx + 1}`)}:{' '}
+                        <strong>{item.date ? item.date.replace('T', ' ') : '—'}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {replacedCardId && conversationId && (
                   <button
                     type="button"
@@ -420,6 +581,22 @@ export const AssistantCardList: React.FC<AssistantCardListProps> = ({
               <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-1.5 text-[11px]">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 <span>{outcome.message || (isEn ? 'This departure has a RED weather alert and cannot be held.' : 'Ca này đang có cảnh báo thời tiết ĐỎ nên chưa thể giữ chỗ.')}</span>
+              </div>
+            )}
+
+            {(outcome?.status === 'weather_unverified' || outcome?.status === 'refresh_required') && (
+              <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-1.5 text-[11px]">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+                <span>
+                  {outcome.message ||
+                    (outcome.status === 'refresh_required'
+                      ? isEn
+                        ? 'Quote expired or changed — please ask the assistant to create a new confirmation card.'
+                        : 'Báo giá đã thay đổi — vui lòng nhờ trợ lý tạo lại thẻ xác nhận mới.'
+                      : isEn
+                      ? 'Marine weather could not be verified right now. Please try again.'
+                      : 'Chưa thể xác minh thời tiết biển lúc này. Vui lòng thử lại.')}
+                </span>
               </div>
             )}
 

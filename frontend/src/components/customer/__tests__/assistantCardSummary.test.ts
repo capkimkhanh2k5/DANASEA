@@ -1,8 +1,10 @@
 import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  extractBookingConfirmation,
   extractCustomerKnowledgeGroups,
   extractServiceCards,
+  prepareRegularDisplayCards,
   summarizeAssistantCard,
 } from '../assistantCardSummary.ts';
 import type { AssistantCard } from '../../../services/aiService.ts';
@@ -492,5 +494,215 @@ describe('extractServiceCards', () => {
       'vi',
     );
     assert.equal(fallbackItems[0]?.imageUrl, 'https://cdn.example.com/kayak.jpg');
+  });
+});
+
+describe('multi-item BOOKING_CONFIRMATION unified card', () => {
+  const svc1 = '11111111-1111-4111-8111-111111111111';
+  const svc2 = '22222222-2222-4222-8222-222222222222';
+
+  const multiCard: AssistantCard = {
+    id: 'multi-1',
+    type: 'BOOKING_CONFIRMATION',
+    status: 'CONFIRMATION_PENDING',
+    facts: {
+      cardId: 'card-multi',
+      itemCount: 2,
+      partyTotal: 2000000,
+      items: [
+        {
+          serviceId: svc1,
+          serviceName: 'Chèo SUP Mân Thái',
+          optionName: 'Ca sáng',
+          date: '2026-12-31T09:30',
+          participants: 4,
+          participantsPerPackage: [4],
+          partyTotal: 1000000,
+          weatherAssessment: { status: 'CAUTION', alertLevel: 'YELLOW' },
+        },
+        {
+          serviceId: svc2,
+          serviceName: 'Kayak Hoàng Hôn',
+          optionName: 'Ca chiều',
+          date: '2026-12-31T15:00',
+          participants: 4,
+          participantsPerPackage: [4],
+          partyTotal: 1000000,
+          weatherAssessment: { status: 'ACCEPTABLE', alertLevel: 'GREEN' },
+        },
+      ],
+    },
+  };
+
+  it('extracts unified multi-item confirmation view in VI and EN', () => {
+    const viewVi = extractBookingConfirmation(multiCard, 'vi');
+    assert.ok(viewVi);
+    assert.equal(viewVi.title, 'Thông tin đặt chỗ');
+    assert.equal(viewVi.itemCount, 2);
+    assert.equal(viewVi.items.length, 2);
+    assert.equal(viewVi.items[0]?.href, `/tour/${svc1}`);
+    assert.equal(viewVi.items[0]?.departureText, '2026-12-31 09:30');
+    assert.equal(viewVi.items[0]?.weatherTone, 'yellow');
+    assert.equal(viewVi.items[1]?.weatherTone, 'green');
+    assert.match(viewVi.grandTotalText ?? '', /2\.000\.000/);
+
+    const viewEn = extractBookingConfirmation(multiCard, 'en');
+    assert.ok(viewEn);
+    assert.equal(viewEn.title, 'Booking details');
+    assert.equal(viewEn.items[0]?.participantsText, '4 guests');
+    assert.match(viewEn.grandTotalText ?? '', /2,000,000/);
+  });
+
+  it('extracts unified confirmation view for single-item cards too and returns null for out_of_stock cards', () => {
+    const singleView = extractBookingConfirmation(
+      {
+        id: 'single-1',
+        type: 'BOOKING_CONFIRMATION',
+        status: 'CONFIRMATION_PENDING',
+        facts: {
+          serviceId: svc1,
+          serviceName: 'SUP',
+          averageRating: 4.89,
+          durationMinutes: 135,
+          date: '2026-12-31T09:30',
+          partyTotal: 1000000,
+        },
+      },
+      'vi',
+    );
+    assert.ok(singleView);
+    assert.equal(singleView.itemCount, 1);
+    assert.equal(singleView.items[0]?.ratingText, '4.89');
+    assert.equal(singleView.items[0]?.durationText, '135 phút');
+    assert.equal(singleView.note, undefined);
+
+    assert.equal(
+      extractBookingConfirmation({ ...multiCard, status: 'out_of_stock' }, 'vi'),
+      null,
+    );
+  });
+
+  it('summarizes multi-item BOOKING_CONFIRMATION and single-item serviceName cleanly', () => {
+    const multiSummary = summarizeAssistantCard(multiCard, 'vi');
+    assert.ok(multiSummary);
+    assert.equal(multiSummary.title, 'Thông tin đặt chỗ (2 dịch vụ)');
+    assert.equal(multiSummary.rows.length, 3);
+    assert.equal(multiSummary.rows[0]?.href, `/tour/${svc1}`);
+    assert.equal(multiSummary.rows[2]?.label, 'Tổng cả đơn');
+
+    const singleSummary = summarizeAssistantCard(
+      {
+        id: 'single-2',
+        type: 'BOOKING_CONFIRMATION',
+        status: 'CONFIRMATION_PENDING',
+        facts: {
+          serviceId: svc1,
+          serviceName: 'Chèo SUP Mân Thái',
+          optionName: 'Gói tiêu chuẩn',
+          date: '2026-12-31T09:30',
+          partyTotal: 1000000,
+        },
+      },
+      'vi',
+    );
+    assert.ok(singleSummary);
+    assert.equal(singleSummary.rows[0]?.label, 'Chèo SUP Mân Thái');
+    assert.equal(singleSummary.rows[0]?.href, `/tour/${svc1}`);
+    assert.equal(singleSummary.rows[1]?.label, 'Gói dịch vụ');
+    assert.equal(singleSummary.rows[1]?.value, 'Gói tiêu chuẩn');
+  });
+
+  it('merges duplicate SERVICE_LIST cards on search turns and prunes them when BOOKING_CONFIRMATION is present while inheriting metadata', () => {
+    const listA: AssistantCard = {
+      id: 'list-a',
+      type: 'SERVICE_LIST',
+      status: 'AVAILABLE',
+      facts: {
+        candidates: [
+          {
+            service: {
+              id: svc1,
+              name: 'Chèo SUP Mân Thái – Go N Chill',
+              primaryImageUrl: 'https://cdn.example.com/sup.jpg',
+              durationMinutes: 135,
+              averageRating: 4.89,
+            },
+            minimumPartyTotal: 300000,
+          },
+        ],
+      },
+    };
+    const listB: AssistantCard = {
+      id: 'list-b',
+      type: 'SERVICE_LIST',
+      status: 'AVAILABLE',
+      facts: {
+        candidates: [
+          {
+            service: {
+              id: svc1,
+              name: 'Chèo SUP Mân Thái – Go N Chill',
+              primaryImageUrl: 'https://cdn.example.com/sup.jpg',
+              durationMinutes: 135,
+              averageRating: 4.89,
+            },
+            minimumPartyTotal: 300000,
+          },
+          {
+            service: {
+              id: svc2,
+              name: 'Kayak kết hợp trải nghiệm biển – DNOA',
+              primaryImageUrl: 'https://cdn.example.com/kayak.jpg',
+              durationMinutes: 120,
+              averageRating: 4.8,
+            },
+            minimumPartyTotal: 400000,
+          },
+        ],
+      },
+    };
+
+    const mergedLists = prepareRegularDisplayCards([listA, listB], 'vi');
+    assert.equal(mergedLists.length, 1);
+    assert.equal(mergedLists[0]?.serviceCards.length, 2);
+    assert.equal(mergedLists[0]?.serviceCards[0]?.id, svc1);
+    assert.equal(mergedLists[0]?.serviceCards[1]?.id, svc2);
+
+    const withBooking = prepareRegularDisplayCards([listA, listB, multiCard], 'vi');
+    assert.equal(withBooking.length, 1);
+    assert.equal(withBooking[0]?.card.type, 'BOOKING_CONFIRMATION');
+    assert.equal(withBooking[0]?.bookingView?.items[0]?.imageUrl, 'https://cdn.example.com/sup.jpg');
+    assert.equal(withBooking[0]?.bookingView?.items[0]?.ratingText, '4.89');
+    assert.equal(withBooking[0]?.bookingView?.items[0]?.durationText, '135 phút');
+    assert.equal(withBooking[0]?.bookingView?.items[1]?.imageUrl, 'https://cdn.example.com/kayak.jpg');
+    assert.equal(withBooking[0]?.bookingView?.items[1]?.ratingText, '4.8');
+    assert.equal(withBooking[0]?.bookingView?.items[1]?.durationText, '120 phút');
+    assert.equal(withBooking[0]?.bookingView?.note, undefined);
+  });
+
+  test('localizes itinerary lifecycle and item weatherStatus instead of displaying raw enums', () => {
+    const summaryVi = summarizeAssistantCard(
+      {
+        id: 'it-detail',
+        type: 'ITINERARY',
+        status: 'AVAILABLE',
+        facts: {
+          version: 3,
+          lifecycle: 'ACTIVE',
+          items: [
+            { serviceName: 'Chèo SUP Mân Thái', weatherStatus: 'CAUTION' },
+            { serviceName: 'Kayak DNOA', weatherStatus: 'ACCEPTABLE' },
+          ],
+          plan: { totalPrice: 2000000 },
+        },
+      },
+      'vi',
+    );
+
+    const renderedValues = summaryVi?.rows.map((r) => r.value).join(' | ') ?? '';
+    assert.match(renderedValues, /Đang áp dụng/);
+    assert.match(renderedValues, /Vàng \(cần lưu ý\)/);
+    assert.match(renderedValues, /Xanh \(phù hợp\)/);
+    assert.doesNotMatch(renderedValues, /\bACTIVE\b|\bCAUTION\b|\bACCEPTABLE\b/);
   });
 });

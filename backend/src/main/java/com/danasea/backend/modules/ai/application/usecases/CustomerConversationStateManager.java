@@ -111,6 +111,11 @@ final class CustomerConversationStateManager {
             ObjectNode saved = (!explicitReset && state.path("criteria") instanceof ObjectNode s) ? s : null;
             ObjectNode criteria = saved != null ? saved.deepCopy() : objectMapper.createObjectNode();
             ObjectNode supplied = arguments.get("criteria") instanceof ObjectNode sup ? sup : null;
+            boolean multiServiceMessage = message != null && !message.isBlank()
+                    && (TravelQueryParser.includedActivities(message).size() > 1
+                            || TravelQueryParser.isMultiActivityOrMultiAreaRequest(message));
+            boolean llmSuppliedQuery = supplied != null && supplied.hasNonNull("query")
+                    && !coerceQueryText(supplied.get("query")).isBlank();
 
             if (saved != null && message != null && !message.isBlank()) {
                 List<String> savedActivities = TravelQueryParser.includedActivities(coerceQueryText(saved.path("query")));
@@ -129,6 +134,20 @@ final class CustomerConversationStateManager {
                     if (supplied == null || !supplied.has("interests")) {
                         criteria.remove("interests");
                     }
+                    if (supplied == null || !supplied.has("dayStart")) {
+                        criteria.remove("dayStart");
+                    }
+                    if (supplied == null || !supplied.has("dayEnd")) {
+                        criteria.remove("dayEnd");
+                    }
+                }
+            }
+            if (multiServiceMessage && llmSuppliedQuery) {
+                if (supplied == null || !supplied.has("dayStart")) {
+                    criteria.remove("dayStart");
+                }
+                if (supplied == null || !supplied.has("dayEnd")) {
+                    criteria.remove("dayEnd");
                 }
             }
 
@@ -156,7 +175,8 @@ final class CustomerConversationStateManager {
                         }
                     } catch (Exception ignored) { }
                 }
-                if (supplied == null || (!supplied.has("dayStart") && !supplied.has("dayEnd"))) {
+                if (!(multiServiceMessage && llmSuppliedQuery)
+                        && (supplied == null || (!supplied.has("dayStart") && !supplied.has("dayEnd")))) {
                     try {
                         LocalTime[] times = TravelQueryParser.times(message);
                         if (times[0] != null) criteria.put("dayStart", times[0].toString());
@@ -216,10 +236,12 @@ final class CustomerConversationStateManager {
                     msgExclusions.forEach(exNode::add);
                     criteria.set("excludedInterests", exNode);
                 }
-                String msgLocation = TravelQueryParser.locationKeyword(message);
-                String currentQuery = criteria.path("query").asText("");
-                if (msgLocation != null && TravelQueryParser.locationKeyword(currentQuery) == null) {
-                    criteria.put("query", (currentQuery + " " + msgLocation).trim());
+                if (!(multiServiceMessage && llmSuppliedQuery)) {
+                    String msgLocation = TravelQueryParser.locationKeyword(message);
+                    String currentQuery = criteria.path("query").asText("");
+                    if (msgLocation != null && TravelQueryParser.locationKeyword(currentQuery) == null) {
+                        criteria.put("query", (currentQuery + " " + msgLocation).trim());
+                    }
                 }
             }
 

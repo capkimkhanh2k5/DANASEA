@@ -435,6 +435,10 @@ class CustomerAiFeaturesTest {
                 .containsExactly(LocalTime.of(8, 0), null);
         assertThat(TravelQueryParser.times("Lúc 8h tối muốn đi câu mực"))
                 .containsExactly(LocalTime.of(20, 0), LocalTime.of(22, 0));
+        assertThat(TravelQueryParser.times("Đặt Chèo SUP (suất 05:00) và Kayak DNOA (suất 08:00)"))
+                .containsExactly(LocalTime.of(5, 0), null);
+        assertThat(TravelQueryParser.times("Đặt 2 ca 09:30 và 15:00 ngày 31/12/2026"))
+                .containsExactly(LocalTime.of(9, 30), null);
         assertThat(TravelQueryParser.requestedDayParts("Tổng ngân sách tối đa 2 triệu"))
                 .isEmpty();
         assertThat(TravelQueryParser.requestedDayParts("Đổi sang buổi chiều"))
@@ -528,5 +532,31 @@ class CustomerAiFeaturesTest {
         assertThat(TravelQueryParser.partySize("vợ chồng mình và 2 bé 3 tuổi với 7 tuổi")).isEqualTo(4);
         assertThat(TravelQueryParser.partySize("một mình tôi")).isEqualTo(1);
         assertThat(TravelQueryParser.mentionsCollectiveGroup("hội bạn thân của mình")).isTrue();
+    }
+
+    @Test void exactNameMatchRanksNamedServiceFirstOverHigherRatedSibling() {
+        var slotDate = date;
+        var slotOpt = new Option(UUID.randomUUID(), "Standard", "PER_PERSON", new BigDecimal("250000"),
+                2, new BigDecimal("500000"), "Gear",
+                List.of(new Slot(UUID.randomUUID(), slotDate, LocalTime.of(8, 0), LocalTime.of(10, 0), 10)), 4);
+        var unrelatedHigherRated = new PublishedService(
+                UUID.randomUUID(), UUID.randomUUID(), "Thuê kayak đơn hoặc đôi – DNOA", "Kayak",
+                UUID.randomUUID(), "Kayak", "kayak", "Da Nang", 16.07, 108.24, 60, false,
+                new BigDecimal("4.50"), 25, List.of(slotOpt));
+        var exactNamed = new PublishedService(
+                UUID.randomUUID(), UUID.randomUUID(), "Kayak kết hợp trải nghiệm biển – DNOA", "Kayak",
+                UUID.randomUUID(), "Kayak", "kayak", "Da Nang", 16.07, 108.24, 120, false,
+                new BigDecimal("4.20"), 20, List.of(slotOpt));
+
+        when(data.searchPage(any())).thenReturn(new SearchPage(
+                List.of(unrelatedHigherRated, exactNamed), null, true, 2, List.of()));
+        var ctx = new TravelRequest("Kayak kết hợp trải nghiệm biển DNOA", null, null, 2,
+                slotDate, slotDate, null, null, null, null, null, null, null, null, null).context();
+
+        var result = discovery.execute(ctx, "SEARCH", SupportedLanguage.VI);
+
+        assertThat(result.candidates()).hasSize(2);
+        assertThat(result.candidates().get(0).service().name())
+                .isEqualTo("Kayak kết hợp trải nghiệm biển – DNOA");
     }
 }

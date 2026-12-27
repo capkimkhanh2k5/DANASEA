@@ -377,13 +377,23 @@ class AssistantStructuredContractTest {
         assertThat(horizon.getCards().getFirst().facts()).containsEntry("bookingAuthorized", false);
 
         var priceChanged = chat.processMessage(conversation, "Khi tôi xác nhận thì giá đã tăng, hệ thống xử lý thế nào?", SupportedLanguage.VI, actor);
-        assertThat(priceChanged.getContent()).contains("PRICE_CHANGED").contains("KHÔNG âm thầm");
+        assertThat(priceChanged.getContent())
+                .contains("tái thẩm định giá")
+                .contains("KHÔNG âm thầm")
+                .doesNotContain("PRICE_CHANGED");
 
         var soldOut = chat.processMessage(conversation, "Sau khi tôi xác nhận, ca đó đã hết chỗ thì sao?", SupportedLanguage.VI, actor);
-        assertThat(soldOut.getContent()).contains("out_of_stock").contains("SLOT_UNAVAILABLE");
+        assertThat(soldOut.getContent())
+                .contains("hết chỗ")
+                .contains("khung giờ thay thế")
+                .doesNotContain("out_of_stock")
+                .doesNotContain("SLOT_UNAVAILABLE");
 
         var idemp = chat.processMessage(conversation, "Tôi đã bấm xác nhận đặt chỗ hai lần, vậy có bị tạo hai booking không?", SupportedLanguage.VI, actor);
-        assertThat(idemp.getContent()).contains("ai_confirmation_outcomes");
+        assertThat(idemp.getContent())
+                .contains("chống trùng lặp")
+                .contains("tối đa một lượt giữ chỗ")
+                .doesNotContain("ai_confirmation_outcomes");
     }
 
     @Test void preferenceOptOutDisablesEnabledConsentWithoutDeletingProfile() {
@@ -401,7 +411,10 @@ class AssistantStructuredContractTest {
         var res = chat.processMessage(conversation, "Tôi không muốn AI sử dụng sở thích và lịch sử xem của tôi để gợi ý nữa.", SupportedLanguage.VI, actor);
         verify(prefs).replace(actor, 2L, false, List.of("sup"), List.of());
         assertThat(res.getResponseStatus()).isEqualTo("ANSWERED");
-        assertThat(res.getContent()).contains("enabled = false").doesNotContain("/api/ai/preferences");
+        assertThat(res.getContent())
+                .contains("ngừng sử dụng sở thích đã lưu")
+                .doesNotContain("enabled = false")
+                .doesNotContain("/api/ai/preferences");
         assertThat(res.getCards().getFirst().facts()).containsEntry("endpoint", "/api/ai/preferences");
     }
 
@@ -424,7 +437,12 @@ class AssistantStructuredContractTest {
                 "Tôi hủy trước giờ khởi hành 36 tiếng thì được hoàn 70% hay 100%?",
                 SupportedLanguage.VI, actor);
         assertThat(result.getResponseStatus()).isEqualTo("ANSWERED");
-        assertThat(result.getContent()).contains("100%").contains("70%").contains("STANDARD_24H_V2").contains("LEGACY_TIERED_V1");
+        assertThat(result.getContent())
+                .contains("100%")
+                .contains("70%")
+                .contains("chính sách mặc định hiện hành")
+                .doesNotContain("STANDARD_24H_V2")
+                .doesNotContain("LEGACY_TIERED_V1");
     }
 
     @Test void nearbyMissingCoordsReturnsNeedsInputAndReviewSummaryAppendsIds() {
@@ -493,7 +511,10 @@ class AssistantStructuredContractTest {
             assertThat(c.status()).isEqualTo("UNKNOWN");
             assertThat(c.facts()).containsEntry("bookingAuthorized", false);
         });
-        assertThat(res.getContent()).contains("UNKNOWN").contains("bookingAuthorized=false");
+        assertThat(res.getContent())
+                .contains("chưa thể xác nhận")
+                .doesNotContain("UNKNOWN")
+                .doesNotContain("bookingAuthorized");
     }
 
     @Test void englishUsdBudgetAndNonSwimmerSearchIncludeGroundedAdvisories() {

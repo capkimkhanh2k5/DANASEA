@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -140,6 +141,18 @@ public class ConfirmBookingUseCase {
         }
     }
 
+    private record ValidatedMultiItem(
+            ConfirmationCard.Item oldItem,
+            AiCatalogReadApi.PublishedService snapshot,
+            AiCatalogReadApi.Option currentOption,
+            AiCatalogReadApi.Slot matchedSlot,
+            BigDecimal currentPrice,
+            boolean priceChanged,
+            boolean slotAvailable,
+            boolean hasSlots,
+            List<Integer> normalizedGrouping
+    ) {}
+
     private Map<String, Object> executeLocked(
             String cardId,
             UUID userId,
@@ -167,6 +180,10 @@ public class ConfirmBookingUseCase {
             throw new AiStateConflictException("Card is not in PENDING state");
         }
         SupportedLanguage language = SupportedLanguage.fromTag(card.getLocale()).orElse(null);
+
+        if (card.isMultiItem()) {
+            return executeMultiItemLocked(card, cardId, userId, language);
+        }
 
         if (catalog != null && (card.getOptionId() == null || card.getParticipantsCount() == null || card.getParticipantsCount() < 1 || card.getParticipantsCount() > 50 || card.getQuantity() == null || card.getQuantity() < 1 || card.getDate() == null || card.getDate().length() < 10)) {
             card.markCancelled(); cardStorePort.save(card);
@@ -215,15 +232,7 @@ public class ConfirmBookingUseCase {
 
         // Check if slots are completely exhausted
         if (!hasSlots) {
-            card.markCancelled();
-            cardStorePort.save(card);
-            Map<String, Object> outOfStockResponse = new HashMap<>();
-            outOfStockResponse.put("status", "out_of_stock");
-            outOfStockResponse.put("message", localizedOrLegacy(
-                    "ai.booking.out_of_stock",
-                    "The selected slot or service is no longer available. Please choose another date.", language));
-            outOfStockResponse.put("cardId", cardId);
-            return outOfStockResponse;
+            return buildOutOfStockResponse(card, cardId, language);
         }
 
         if (priceChanged || !slotAvailable) {
@@ -231,14 +240,7 @@ public class ConfirmBookingUseCase {
             int currentRetries = getRetryCount(card);
 
             if (currentRetries >= MAX_RETRIES) {
-                card.markCancelled();
-                cardStorePort.save(card);
-                Map<String, Object> errorResponse = new HashMap<>();
-                errorResponse.put("status", "error");
-                errorResponse.put("message", localizedOrLegacy(
-                        "ai.booking.too_many_changes",
-                        "Service details have changed too many times. Please start over.", language));
-                return errorResponse;
+                return buildTooManyChangesResponse(card, language);
             }
 
             int nextRetry = currentRetries + 1;
@@ -264,8 +266,10 @@ public class ConfirmBookingUseCase {
                     .conversationId(card.getConversationId())
                     .ownerId(card.getOwnerId())
                     .serviceId(card.getServiceId())
+                    .serviceName(snapshot != null ? snapshot.name() : card.getServiceName())
                     .slotId(alternativeSlotId)
                     .optionId(card.getOptionId())
+                    .optionName(currentOption != null ? currentOption.name() : card.getOptionName())
                     .participantsCount(card.getParticipantsCount())
                     .price(currentPrice)
                     .date(alternativeDate)
@@ -307,34 +311,9 @@ public class ConfirmBookingUseCase {
                     .findFirst()
                     .orElse(null);
             if (matchedSlot != null) {
-                try {
-                    var assessment = travelWeatherPort.assess(snapshot, matchedSlot);
-                    if (assessment != null && ("UNSAFE".equalsIgnoreCase(assessment.status())
-                            || "RED".equalsIgnoreCase(assessment.assessmentColour()))) {
-                        card.markCancelled();
-                        cardStorePort.save(card);
-                        Map<String, Object> unsafeResponse = new HashMap<>();
-                        unsafeResponse.put("status", "weather_unsafe");
-                        unsafeResponse.put("reason", "SLOT_WEATHER_UNSAFE");
-                        unsafeResponse.put("cardId", cardId);
-                        unsafeResponse.put("message", localizedOrLegacy(
-                                "ai.booking.weather_unsafe",
-                                "The selected slot currently has a RED marine weather alert and cannot be held. Please choose another departure.",
-                                language));
-                        return unsafeResponse;
-                    }
-                } catch (RuntimeException exception) {
-                    log.warn("Weather check failed during booking confirmation card={} slot={}: {}",
-                            cardId, card.getSlotId(), exception.getMessage());
-                    Map<String, Object> weatherUnavailableResponse = new HashMap<>();
-                    weatherUnavailableResponse.put("status", "weather_unverified");
-                    weatherUnavailableResponse.put("reason", "WEATHER_UNVERIFIED");
-                    weatherUnavailableResponse.put("cardId", cardId);
-                    weatherUnavailableResponse.put("message", localizedOrLegacy(
-                            "ai.booking.weather_unverified",
-                            "Marine weather conditions could not be verified right now. Please try confirming again shortly.",
-                            language));
-                    return weatherUnavailableResponse;
+                Map<String, Object> weatherBlock = assessSlotWeather(snapshot, matchedSlot, card, cardId, language);
+                if (weatherBlock != null) {
+                    return weatherBlock;
                 }
             }
         }
@@ -359,6 +338,276 @@ public class ConfirmBookingUseCase {
             }
         }
 
+        return finalizeSuccessConfirmation(card, cardId, userId, hold, language);
+    }
+
+    private Map<String, Object> executeMultiItemLocked(
+            ConfirmationCard card,
+            String cardId,
+            UUID userId,
+            SupportedLanguage language) {
+        if (catalog == null) {
+            card.markCancelled();
+            cardStorePort.save(card);
+            return Map.of("status", "refresh_required", "message", "Select an active option and request a new confirmation card.");
+        }
+        for (ConfirmationCard.Item item : card.getItems()) {
+            if (item == null || item.getServiceId() == null || item.getOptionId() == null
+                    || item.getSlotId() == null || item.getParticipantsCount() == null
+                    || item.getParticipantsCount() < 1 || item.getParticipantsCount() > 50
+                    || item.getQuantity() == null || item.getQuantity() < 1
+                    || item.getDate() == null || item.getDate().length() < 10) {
+                card.markCancelled();
+                cardStorePort.save(card);
+                return Map.of("status", "refresh_required", "message", "Select an active option and request a new confirmation card.");
+            }
+        }
+
+        SupportedLanguage lookupLang = language == null ? SupportedLanguage.VI : language;
+        List<ValidatedMultiItem> validated = new ArrayList<>(card.getItems().size());
+        boolean anyOutOfStock = false;
+        boolean anyPriceChanged = false;
+        boolean anySlotChanged = false;
+
+        for (ConfirmationCard.Item item : card.getItems()) {
+            LocalDate from = LocalDate.parse(item.getDate().substring(0, 10));
+            AiCatalogReadApi.PublishedService snapshot = catalog.find(
+                    item.getServiceId(),
+                    new AiCatalogReadApi.Query(null, null, from, from.plusDays(7),
+                            item.getParticipantsCount(), null, null, null, 1, lookupLang));
+            AiCatalogReadApi.Option currentOption = snapshot.options().stream()
+                    .filter(option -> option.id().equals(item.getOptionId()))
+                    .findFirst()
+                    .orElse(null);
+
+            List<Integer> normalizedGrouping = item.getParticipantsPerPackage();
+            if (currentOption != null && "PER_PACKAGE".equals(currentOption.pricingUnit())) {
+                if (normalizedGrouping == null && item.getQuantity() == 1) {
+                    normalizedGrouping = List.of(item.getParticipantsCount());
+                }
+                if (!ParticipantGrouping.valid(normalizedGrouping, item.getParticipantsCount(),
+                        currentOption.maxPaxPerPackage(), item.getQuantity())) {
+                    card.markCancelled();
+                    cardStorePort.save(card);
+                    return Map.of("status", "refresh_required", "message",
+                            "Request a new confirmation card showing the participants in each private package.");
+                }
+            }
+
+            BigDecimal currentPrice = currentOption == null || currentOption.unitPrice() == null
+                    ? BigDecimal.ZERO : currentOption.unitPrice();
+            BigDecimal itemPrice = item.getPrice() != null ? item.getPrice() : BigDecimal.ZERO;
+            boolean priceChanged = currentPrice.compareTo(itemPrice) != 0
+                    || (currentOption != null && currentOption.quantity() != item.getQuantity());
+            List<AiCatalogReadApi.Slot> optionSlots = currentOption == null || currentOption.slots() == null
+                    ? List.of() : currentOption.slots();
+            boolean hasSlots = !optionSlots.isEmpty();
+            AiCatalogReadApi.Slot matchedSlot = optionSlots.stream()
+                    .filter(slot -> slot.id().equals(item.getSlotId())
+                            && LocalDateTime.of(slot.date(), slot.start()).toString().equals(item.getDate()))
+                    .findFirst()
+                    .orElse(null);
+            boolean slotAvailable = hasSlots && matchedSlot != null;
+
+            anyOutOfStock |= !hasSlots;
+            anyPriceChanged |= priceChanged;
+            anySlotChanged |= !slotAvailable;
+
+            validated.add(new ValidatedMultiItem(
+                    item, snapshot, currentOption, matchedSlot, currentPrice,
+                    priceChanged, slotAvailable, hasSlots, normalizedGrouping));
+        }
+
+        if (anyOutOfStock) {
+            return buildOutOfStockResponse(card, cardId, language);
+        }
+
+        if (anyPriceChanged || anySlotChanged) {
+            int currentRetries = getRetryCount(card);
+            if (currentRetries >= MAX_RETRIES) {
+                return buildTooManyChangesResponse(card, language);
+            }
+            int nextRetry = currentRetries + 1;
+            recordRetryCount(card, nextRetry);
+
+            card.markCancelled();
+            cardStorePort.save(card);
+
+            BigDecimal previousTotalAmount = BigDecimal.ZERO;
+            BigDecimal newTotalAmount = BigDecimal.ZERO;
+            List<ConfirmationCard.Item> updatedItems = new ArrayList<>(validated.size());
+
+            for (ValidatedMultiItem v : validated) {
+                ConfirmationCard.Item oldItem = v.oldItem();
+                BigDecimal oldUnitPrice = oldItem.getPrice() != null ? oldItem.getPrice() : BigDecimal.ZERO;
+                previousTotalAmount = previousTotalAmount.add(oldUnitPrice.multiply(BigDecimal.valueOf(oldItem.getQuantity())));
+
+                AiCatalogReadApi.Slot targetSlot = v.slotAvailable() ? v.matchedSlot() : v.currentOption().slots().get(0);
+                String updatedDate = LocalDateTime.of(targetSlot.date(), targetSlot.start()).toString();
+                int updatedQuantity = v.currentOption() != null ? v.currentOption().quantity() : oldItem.getQuantity();
+                List<Integer> updatedGrouping = v.currentOption() != null && "PER_PACKAGE".equals(v.currentOption().pricingUnit())
+                        ? ParticipantGrouping.propose(oldItem.getParticipantsCount(), v.currentOption().maxPaxPerPackage(), updatedQuantity)
+                        : List.of();
+                BigDecimal updatedLineTotal = v.currentPrice().multiply(BigDecimal.valueOf(updatedQuantity));
+                newTotalAmount = newTotalAmount.add(updatedLineTotal);
+
+                updatedItems.add(ConfirmationCard.Item.builder()
+                        .serviceId(oldItem.getServiceId())
+                        .serviceName(v.snapshot().name() != null ? v.snapshot().name() : oldItem.getServiceName())
+                        .optionId(oldItem.getOptionId())
+                        .optionName(v.currentOption() != null && v.currentOption().name() != null
+                                ? v.currentOption().name() : oldItem.getOptionName())
+                        .slotId(targetSlot.id())
+                        .participantsCount(oldItem.getParticipantsCount())
+                        .price(v.currentPrice())
+                        .partyTotal(updatedLineTotal)
+                        .date(updatedDate)
+                        .quantity(updatedQuantity)
+                        .participantsPerPackage(updatedGrouping)
+                        .build());
+            }
+
+            String reason = anyPriceChanged ? REASON_PRICE_CHANGED : REASON_SLOT_UNAVAILABLE;
+            ConfirmationCard newCard = ConfirmationCard.builder()
+                    .id(UUID.randomUUID().toString())
+                    .conversationId(card.getConversationId())
+                    .ownerId(card.getOwnerId())
+                    .price(newTotalAmount)
+                    .quantity(updatedItems.size())
+                    .items(updatedItems)
+                    .status(ConfirmationCard.STATUS_PENDING)
+                    .createdAt(LocalDateTime.now())
+                    .retryCount(nextRetry)
+                    .reason(reason)
+                    .locale(card.getLocale())
+                    .build();
+            cardStorePort.save(newCard);
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("status", "alternative_needed");
+            response.put("message", localizedOrLegacy(
+                    "ai.booking.changed",
+                    "The price or slot has changed. Please confirm the new details.", language));
+            response.put("oldCardId", cardId);
+            response.put("newCard", newCard);
+            response.put("reason", reason);
+            response.put("previousTotalAmount", previousTotalAmount);
+            response.put("newTotalAmount", newTotalAmount);
+            response.put("priceChanged", anyPriceChanged);
+            response.put("slotChanged", anySlotChanged);
+            return response;
+        }
+
+        if (travelWeatherPort != null) {
+            for (ValidatedMultiItem v : validated) {
+                if (v.matchedSlot() != null) {
+                    Map<String, Object> weatherBlock = assessSlotWeather(v.snapshot(), v.matchedSlot(), card, cardId, language);
+                    if (weatherBlock != null) {
+                        return weatherBlock;
+                    }
+                }
+            }
+        }
+
+        BookingHoldResult hold = null;
+        if (createBookingHoldUseCase != null) {
+            if (userId == null) {
+                throw new AccessDeniedException("User is not authenticated");
+            }
+            List<BookingHoldItemDto> holdItems = new ArrayList<>();
+            BigDecimal expectedGrandTotal = BigDecimal.ZERO;
+            for (ValidatedMultiItem v : validated) {
+                ConfirmationCard.Item item = v.oldItem();
+                BigDecimal itemPrice = item.getPrice() != null ? item.getPrice() : BigDecimal.ZERO;
+                expectedGrandTotal = expectedGrandTotal.add(itemPrice.multiply(BigDecimal.valueOf(item.getQuantity())));
+                if (v.currentOption() != null && "PER_PACKAGE".equals(v.currentOption().pricingUnit())) {
+                    ParticipantGrouping.counts(v.normalizedGrouping()).forEach((pax, qty) ->
+                            holdItems.add(new BookingHoldItemDto(item.getSlotId(), qty, item.getOptionId(), pax)));
+                } else {
+                    holdItems.add(new BookingHoldItemDto(
+                            item.getSlotId(), item.getQuantity(), item.getOptionId(), item.getParticipantsCount()));
+                }
+            }
+            hold = createBookingHoldUseCase.execute(new CreateBookingHoldCommand(userId, holdItems));
+            if (hold.totalAmount().compareTo(expectedGrandTotal) != 0) {
+                cancelBookingHoldUseCase.execute(new CancelBookingHoldCommand(hold.bookingId(), userId));
+                card.markCancelled();
+                cardStorePort.save(card);
+                return Map.of("status", "refresh_required",
+                        "message", "The quote changed while inventory was checked. Request a new confirmation card.");
+            }
+        }
+
+        return finalizeSuccessConfirmation(card, cardId, userId, hold, language);
+    }
+
+    private Map<String, Object> buildOutOfStockResponse(ConfirmationCard card, String cardId, SupportedLanguage language) {
+        card.markCancelled();
+        cardStorePort.save(card);
+        Map<String, Object> outOfStockResponse = new HashMap<>();
+        outOfStockResponse.put("status", "out_of_stock");
+        outOfStockResponse.put("message", localizedOrLegacy(
+                "ai.booking.out_of_stock",
+                "The selected slot or service is no longer available. Please choose another date.", language));
+        outOfStockResponse.put("cardId", cardId);
+        return outOfStockResponse;
+    }
+
+    private Map<String, Object> buildTooManyChangesResponse(ConfirmationCard card, SupportedLanguage language) {
+        card.markCancelled();
+        cardStorePort.save(card);
+        Map<String, Object> errorResponse = new HashMap<>();
+        errorResponse.put("status", "error");
+        errorResponse.put("message", localizedOrLegacy(
+                "ai.booking.too_many_changes",
+                "Service details have changed too many times. Please start over.", language));
+        return errorResponse;
+    }
+
+    private Map<String, Object> assessSlotWeather(
+            AiCatalogReadApi.PublishedService snapshot,
+            AiCatalogReadApi.Slot matchedSlot,
+            ConfirmationCard card,
+            String cardId,
+            SupportedLanguage language) {
+        try {
+            var assessment = travelWeatherPort.assess(snapshot, matchedSlot);
+            if (assessment != null && ("UNSAFE".equalsIgnoreCase(assessment.status())
+                    || "RED".equalsIgnoreCase(assessment.assessmentColour()))) {
+                card.markCancelled();
+                cardStorePort.save(card);
+                Map<String, Object> unsafeResponse = new HashMap<>();
+                unsafeResponse.put("status", "weather_unsafe");
+                unsafeResponse.put("reason", "SLOT_WEATHER_UNSAFE");
+                unsafeResponse.put("cardId", cardId);
+                unsafeResponse.put("message", localizedOrLegacy(
+                        "ai.booking.weather_unsafe",
+                        "The selected slot currently has a RED marine weather alert and cannot be held. Please choose another departure.",
+                        language));
+                return unsafeResponse;
+            }
+            return null;
+        } catch (RuntimeException exception) {
+            log.warn("Weather check failed during booking confirmation card={} slot={}: {}",
+                    cardId, matchedSlot.id(), exception.getMessage());
+            Map<String, Object> weatherUnavailableResponse = new HashMap<>();
+            weatherUnavailableResponse.put("status", "weather_unverified");
+            weatherUnavailableResponse.put("reason", "WEATHER_UNVERIFIED");
+            weatherUnavailableResponse.put("cardId", cardId);
+            weatherUnavailableResponse.put("message", localizedOrLegacy(
+                    "ai.booking.weather_unverified",
+                    "Marine weather conditions could not be verified right now. Please try confirming again shortly.",
+                    language));
+            return weatherUnavailableResponse;
+        }
+    }
+
+    private Map<String, Object> finalizeSuccessConfirmation(
+            ConfirmationCard card,
+            String cardId,
+            UUID userId,
+            BookingHoldResult hold,
+            SupportedLanguage language) {
         Map<String, Object> response = new HashMap<>();
         response.put("status", "success");
         response.put("message", localizedOrLegacy("ai.booking.success",

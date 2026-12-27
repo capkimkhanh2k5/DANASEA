@@ -256,4 +256,227 @@ class NativeOptionBookingTest {
         assertThat(outDay30.path("weatherForecastTier").asText()).isEqualTo("WAITING_FOR_FORECAST_BEYOND_16_DAYS");
         assertThat(outDay30.path("weatherAssessment").path("status").asText()).isEqualTo("WAITING_FOR_FORECAST");
     }
+
+    @Test void multiItemConfirmationToolSavesSingleCardAndSumsTotals() throws Exception {
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        when(weatherPort.assess(any(), any())).thenReturn(
+                new TravelWeatherPort.Assessment("ACCEPTABLE", true, false, "GREEN", null, "FULL"));
+        var tool = new RequestBookingConfirmationTool(JsonMapper.builder().build(), store, null, null, catalog);
+        tool.setTravelWeatherPort(weatherPort);
+
+        UUID service2 = UUID.randomUUID();
+        UUID option2 = UUID.randomUUID();
+        UUID slot2 = UUID.randomUUID();
+        var opt2 = new Option(option2, "Standard ticket", "PER_PERSON", new BigDecimal("250000"), 4,
+                new BigDecimal("1000000"), "Gear",
+                List.of(new Slot(slot2, date, LocalTime.of(15, 0), LocalTime.of(17, 0), 10)), null);
+        when(catalog.find(eq(service2), any())).thenReturn(new PublishedService(
+                service2, null, "SUP Sunset", "Trip", null, "SUP", "sup", "Da Nang", 16.1, 108.2, 120,
+                false, null, 0, List.of(opt2)));
+
+        var out = JsonMapper.builder().build().readTree(tool.execute("""
+                {
+                  "items": [
+                    {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":3},
+                    {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":4}
+                  ]
+                }
+                """.formatted(serviceId, optionId, slotId, date, service2, option2, slot2, date), conversation));
+
+        assertThat(out.path("status").asText()).isEqualTo("CONFIRMATION_PENDING");
+        assertThat(out.path("itemCount").asInt()).isEqualTo(2);
+        assertThat(out.path("partyTotal").decimalValue()).isEqualByComparingTo("2000000");
+        assertThat(out.path("totalParticipants").asInt()).isEqualTo(7);
+        assertThat(out.path("items")).hasSize(2);
+        assertThat(out.path("items").get(0).path("serviceName").asText()).isEqualTo("Kayak");
+        assertThat(out.path("items").get(1).path("serviceName").asText()).isEqualTo("SUP Sunset");
+        verify(store, times(1)).save(argThat(c -> c.isMultiItem()
+                && c.getItems().size() == 2
+                && c.getPrice().compareTo(new BigDecimal("2000000")) == 0));
+        verifyNoInteractions(holds);
+    }
+
+    @Test void multiItemConfirmationToolRejectsIfAnySlotHasRedWeatherWithoutSavingCard() throws Exception {
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        var tool = new RequestBookingConfirmationTool(JsonMapper.builder().build(), store, null, null, catalog);
+        tool.setTravelWeatherPort(weatherPort);
+
+        UUID service2 = UUID.randomUUID();
+        UUID option2 = UUID.randomUUID();
+        UUID slot2 = UUID.randomUUID();
+        UUID altSlot2 = UUID.randomUUID();
+        var opt2 = new Option(option2, "Standard ticket", "PER_PERSON", new BigDecimal("250000"), 4,
+                new BigDecimal("1000000"), "Gear",
+                List.of(
+                        new Slot(slot2, date, LocalTime.of(15, 0), LocalTime.of(17, 0), 10),
+                        new Slot(altSlot2, date.plusDays(1), LocalTime.of(15, 0), LocalTime.of(17, 0), 10)),
+                null);
+        when(catalog.find(eq(service2), any())).thenReturn(new PublishedService(
+                service2, null, "SUP Sunset", "Trip", null, "SUP", "sup", "Da Nang", 16.1, 108.2, 120,
+                true, null, 0, List.of(opt2)));
+        when(weatherPort.assess(any(), any())).thenAnswer(invocation -> {
+            Slot assessed = invocation.getArgument(1);
+            if (assessed != null && assessed.id().equals(slot2)) {
+                return new TravelWeatherPort.Assessment("UNSAFE", false, false, "RED", "Sóng lớn", "FULL");
+            }
+            return new TravelWeatherPort.Assessment("ACCEPTABLE", true, false, "GREEN", null, "FULL");
+        });
+
+        var out = JsonMapper.builder().build().readTree(tool.execute("""
+                {
+                  "items": [
+                    {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":3},
+                    {"service_id":"%s","option_id":"%s","slot_id":"%s","date":"%s","participants":4}
+                  ]
+                }
+                """.formatted(serviceId, optionId, slotId, date, service2, option2, slot2, date), conversation));
+
+        assertThat(out.path("error").asText()).isEqualTo("SLOT_WEATHER_UNSAFE");
+        assertThat(out.path("failedItemIndex").asInt()).isEqualTo(1);
+        assertThat(out.path("serviceName").asText()).isEqualTo("SUP Sunset");
+        assertThat(out.path("alternativeSlots")).hasSize(1);
+        verify(store, never()).save(any());
+    }
+
+    @Test void confirmingMultiItemCardCreatesSingleCombinedNativeHold() {
+        UUID service2 = UUID.randomUUID(), option2 = UUID.randomUUID(), slot2 = UUID.randomUUID();
+        var opt2 = new Option(option2, "Standard", "PER_PERSON", new BigDecimal("250000"), 4,
+                new BigDecimal("1000000"), "Gear",
+                List.of(new Slot(slot2, date, LocalTime.of(15, 0), LocalTime.of(17, 0), 10)), null);
+        when(catalog.find(eq(service2), any())).thenReturn(new PublishedService(
+                service2, null, "SUP Sunset", "Trip", null, "SUP", "sup", "Da Nang", 16.1, 108.2, 120,
+                false, null, 0, List.of(opt2)));
+
+        ConfirmationCard multiCard = ConfirmationCard.builder()
+                .id("multi-card")
+                .conversationId(conversation)
+                .price(new BigDecimal("2000000"))
+                .quantity(2)
+                .items(List.of(
+                        ConfirmationCard.Item.builder()
+                                .serviceId(serviceId).serviceName("Kayak").optionId(optionId).optionName("Private package")
+                                .slotId(slotId).participantsCount(3).quantity(2).participantsPerPackage(List.of(2, 1))
+                                .price(unitPrice).partyTotal(new BigDecimal("1000000"))
+                                .date(LocalDateTime.of(date, LocalTime.of(9, 0)).toString()).build(),
+                        ConfirmationCard.Item.builder()
+                                .serviceId(service2).serviceName("SUP Sunset").optionId(option2).optionName("Standard")
+                                .slotId(slot2).participantsCount(4).quantity(4).participantsPerPackage(List.of())
+                                .price(new BigDecimal("250000")).partyTotal(new BigDecimal("1000000"))
+                                .date(LocalDateTime.of(date, LocalTime.of(15, 0)).toString()).build()))
+                .status(ConfirmationCard.STATUS_PENDING)
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        when(store.findById("multi-card")).thenReturn(Optional.of(multiCard));
+        when(store.tryAcquireProcessingLock(anyString(), any())).thenReturn(Optional.of("lock"));
+        UUID bookingId = UUID.randomUUID();
+        when(holds.execute(any())).thenReturn(new BookingHoldResult(bookingId, user, BookingStatus.HOLD,
+                new BigDecimal("2000000"), OffsetDateTime.now().plusMinutes(5), List.of(), OffsetDateTime.now()));
+
+        var result = confirm.execute("multi-card", user, "session", conversation);
+
+        assertThat(result.get("status")).isEqualTo("success");
+        assertThat(result.get("bookingId")).isEqualTo(bookingId);
+        var command = ArgumentCaptor.forClass(CreateBookingHoldCommand.class);
+        verify(holds, times(1)).execute(command.capture());
+        assertThat(command.getValue().items()).containsExactly(
+                new BookingHoldItemDto(slotId, 1, optionId, 2),
+                new BookingHoldItemDto(slotId, 1, optionId, 1),
+                new BookingHoldItemDto(slot2, 4, option2, 4));
+        assertThat(multiCard.getStatus()).isEqualTo(ConfirmationCard.STATUS_CONFIRMED);
+    }
+
+    @Test void multiItemConfirmationRequotesSingleUnifiedAlternativeCardWhenPriceChanges() {
+        UUID service2 = UUID.randomUUID(), option2 = UUID.randomUUID(), slot2 = UUID.randomUUID();
+        var opt2Updated = new Option(option2, "Standard", "PER_PERSON", new BigDecimal("300000"), 4,
+                new BigDecimal("1200000"), "Gear",
+                List.of(new Slot(slot2, date, LocalTime.of(15, 0), LocalTime.of(17, 0), 10)), null);
+        when(catalog.find(eq(service2), any())).thenReturn(new PublishedService(
+                service2, null, "SUP Sunset", "Trip", null, "SUP", "sup", "Da Nang", 16.1, 108.2, 120,
+                false, null, 0, List.of(opt2Updated)));
+
+        ConfirmationCard multiCard = ConfirmationCard.builder()
+                .id("multi-card")
+                .conversationId(conversation)
+                .price(new BigDecimal("2000000"))
+                .quantity(2)
+                .items(List.of(
+                        ConfirmationCard.Item.builder()
+                                .serviceId(serviceId).serviceName("Kayak").optionId(optionId)
+                                .slotId(slotId).participantsCount(3).quantity(2).participantsPerPackage(List.of(2, 1))
+                                .price(unitPrice).partyTotal(new BigDecimal("1000000"))
+                                .date(LocalDateTime.of(date, LocalTime.of(9, 0)).toString()).build(),
+                        ConfirmationCard.Item.builder()
+                                .serviceId(service2).serviceName("SUP Sunset").optionId(option2)
+                                .slotId(slot2).participantsCount(4).quantity(4).participantsPerPackage(List.of())
+                                .price(new BigDecimal("250000")).partyTotal(new BigDecimal("1000000"))
+                                .date(LocalDateTime.of(date, LocalTime.of(15, 0)).toString()).build()))
+                .status(ConfirmationCard.STATUS_PENDING)
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        when(store.findById("multi-card")).thenReturn(Optional.of(multiCard));
+        when(store.tryAcquireProcessingLock(anyString(), any())).thenReturn(Optional.of("lock"));
+
+        var result = confirm.execute("multi-card", user, "session", conversation);
+
+        assertThat(result.get("status")).isEqualTo("alternative_needed");
+        assertThat(result.get("reason")).isEqualTo("PRICE_CHANGED");
+        assertThat((BigDecimal) result.get("previousTotalAmount")).isEqualByComparingTo("2000000");
+        assertThat((BigDecimal) result.get("newTotalAmount")).isEqualByComparingTo("2200000");
+        ConfirmationCard replacement = (ConfirmationCard) result.get("newCard");
+        assertThat(replacement.isMultiItem()).isTrue();
+        assertThat(replacement.getItems()).hasSize(2);
+        assertThat(multiCard.getStatus()).isEqualTo(ConfirmationCard.STATUS_CANCELLED);
+        verifyNoInteractions(holds);
+    }
+
+    @Test void multiItemConfirmationBlocksHoldIfAnyItemTurnsRedWeather() {
+        UUID service2 = UUID.randomUUID(), option2 = UUID.randomUUID(), slot2 = UUID.randomUUID();
+        var opt2 = new Option(option2, "Standard", "PER_PERSON", new BigDecimal("250000"), 4,
+                new BigDecimal("1000000"), "Gear",
+                List.of(new Slot(slot2, date, LocalTime.of(15, 0), LocalTime.of(17, 0), 10)), null);
+        when(catalog.find(eq(service2), any())).thenReturn(new PublishedService(
+                service2, null, "SUP Sunset", "Trip", null, "SUP", "sup", "Da Nang", 16.1, 108.2, 120,
+                true, null, 0, List.of(opt2)));
+
+        TravelWeatherPort weatherPort = mock(TravelWeatherPort.class);
+        when(weatherPort.assess(any(), any())).thenAnswer(invocation -> {
+            Slot assessed = invocation.getArgument(1);
+            if (assessed != null && assessed.id().equals(slot2)) {
+                return new TravelWeatherPort.Assessment("UNSAFE", false, false, "RED", "Gió giật", "FULL");
+            }
+            return new TravelWeatherPort.Assessment("ACCEPTABLE", true, false, "GREEN", null, "FULL");
+        });
+        confirm.setTravelWeatherPort(weatherPort);
+
+        ConfirmationCard multiCard = ConfirmationCard.builder()
+                .id("multi-card")
+                .conversationId(conversation)
+                .price(new BigDecimal("2000000"))
+                .quantity(2)
+                .items(List.of(
+                        ConfirmationCard.Item.builder()
+                                .serviceId(serviceId).serviceName("Kayak").optionId(optionId)
+                                .slotId(slotId).participantsCount(3).quantity(2).participantsPerPackage(List.of(2, 1))
+                                .price(unitPrice).partyTotal(new BigDecimal("1000000"))
+                                .date(LocalDateTime.of(date, LocalTime.of(9, 0)).toString()).build(),
+                        ConfirmationCard.Item.builder()
+                                .serviceId(service2).serviceName("SUP Sunset").optionId(option2)
+                                .slotId(slot2).participantsCount(4).quantity(4).participantsPerPackage(List.of())
+                                .price(new BigDecimal("250000")).partyTotal(new BigDecimal("1000000"))
+                                .date(LocalDateTime.of(date, LocalTime.of(15, 0)).toString()).build()))
+                .status(ConfirmationCard.STATUS_PENDING)
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        when(store.findById("multi-card")).thenReturn(Optional.of(multiCard));
+        when(store.tryAcquireProcessingLock(anyString(), any())).thenReturn(Optional.of("lock"));
+
+        var result = confirm.execute("multi-card", user, "session", conversation);
+
+        assertThat(result.get("status")).isEqualTo("weather_unsafe");
+        assertThat(multiCard.getStatus()).isEqualTo(ConfirmationCard.STATUS_CANCELLED);
+        verifyNoInteractions(holds);
+    }
 }

@@ -439,7 +439,7 @@ def create_app(
         0.01,
         queue_wait_seconds
         if queue_wait_seconds is not None
-        else float(os.getenv("QUYET_QUEUE_WAIT_SECONDS", "0.6")),
+        else float(os.getenv("QUYET_QUEUE_WAIT_SECONDS", "4.0")),
     )
     queue_slots = threading.Semaphore(resolved_queue_depth)
     infer_lock = threading.Lock()

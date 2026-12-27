@@ -49,6 +49,92 @@ const time = (value: unknown) => {
   return parts.map((part) => String(part).padStart(2, '0')).join(':');
 };
 
+type WeatherTone = 'green' | 'yellow' | 'red' | 'neutral';
+
+function formatBookingWeather(
+  source: Record<string, unknown>,
+  language: 'vi' | 'en',
+): { label: string; tone: WeatherTone } | undefined {
+  const copy = (vi: string, en: string) => (language === 'vi' ? vi : en);
+  const weatherTier = string(source.weatherForecastTier);
+  const weatherAssessment = object(source.weatherAssessment);
+  const weatherStatus = string(weatherAssessment.status)?.toUpperCase();
+  const alertLevel = string(weatherAssessment.alertLevel)?.toUpperCase();
+  const isProvisionalWeather =
+    weatherAssessment.provisional === true ||
+    weatherTier === 'PROVISIONAL_9_TO_16_DAYS' ||
+    weatherStatus === 'PROVISIONAL';
+
+  if (weatherStatus === 'UNSAFE' || alertLevel === 'RED') {
+    return { label: copy('Cảnh báo ĐỎ (không an toàn)', 'RED alert (unsafe)'), tone: 'red' };
+  }
+  if (weatherStatus === 'WAITING_FOR_FORECAST' || weatherTier === 'WAITING_FOR_FORECAST_BEYOND_16_DAYS') {
+    return {
+      label: copy(
+        'Chưa có dự báo (>16 ngày — giám sát T-24h & T-2h)',
+        'Forecast pending (>16 days — monitored at T-24h & T-2h)',
+      ),
+      tone: 'neutral',
+    };
+  }
+  if (weatherStatus === 'CAUTION' || alertLevel === 'YELLOW') {
+    return { label: copy('Vàng (cần lưu ý)', 'YELLOW (caution)'), tone: 'yellow' };
+  }
+  if (isProvisionalWeather) {
+    return { label: copy('Xanh (dự báo tạm tính ngày 9–16)', 'GREEN (provisional days 9–16)'), tone: 'green' };
+  }
+  if (alertLevel === 'GREEN' || weatherStatus === 'ACCEPTABLE') {
+    return { label: copy('Xanh (phù hợp)', 'GREEN (favorable)'), tone: 'green' };
+  }
+  if (weatherStatus === 'NOT_REQUIRED') {
+    return { label: copy('Không yêu cầu đánh giá biển', 'Marine check not required'), tone: 'neutral' };
+  }
+  if (weatherStatus) {
+    return {
+      label: copy('Chưa xác minh — kiểm tra lại trước giờ đi', 'Unverified — recheck before departure'),
+      tone: 'neutral',
+    };
+  }
+  return undefined;
+}
+
+function formatItineraryLifecycle(raw: unknown, language: 'vi' | 'en'): string | undefined {
+  const value = string(raw)?.trim().toUpperCase();
+  if (!value) return undefined;
+  const copy = (vi: string, en: string) => (language === 'vi' ? vi : en);
+  const labels: Record<string, string> = {
+    DRAFT: copy('Bản nháp', 'Draft'),
+    ACTIVE: copy('Đang áp dụng', 'Active'),
+    ACCEPTED: copy('Đã xác nhận', 'Accepted'),
+    PROPOSED: copy('Đề xuất mới', 'Proposed'),
+    PENDING: copy('Chờ xác nhận', 'Pending'),
+    REJECTED: copy('Đã từ chối', 'Rejected'),
+    STALE: copy('Cần làm mới', 'Needs refresh'),
+    ARCHIVED: copy('Đã lưu trữ', 'Archived'),
+    SUPERSEDED: copy('Đã thay thế', 'Superseded'),
+  };
+  return labels[value] ?? copy('Đang cập nhật', 'Updating');
+}
+
+function formatItineraryWeatherStatus(raw: unknown, language: 'vi' | 'en'): string | undefined {
+  const value = string(raw)?.trim().toUpperCase();
+  if (!value) return undefined;
+  const copy = (vi: string, en: string) => (language === 'vi' ? vi : en);
+  const labels: Record<string, string> = {
+    ACCEPTABLE: copy('Xanh (phù hợp)', 'GREEN (favorable)'),
+    GREEN: copy('Xanh (phù hợp)', 'GREEN (favorable)'),
+    CAUTION: copy('Vàng (cần lưu ý)', 'YELLOW (caution)'),
+    YELLOW: copy('Vàng (cần lưu ý)', 'YELLOW (caution)'),
+    UNSAFE: copy('Cảnh báo ĐỎ (không an toàn)', 'RED alert (unsafe)'),
+    RED: copy('Cảnh báo ĐỎ (không an toàn)', 'RED alert (unsafe)'),
+    PROVISIONAL: copy('Xanh (dự báo tạm tính)', 'GREEN (provisional)'),
+    WAITING_FOR_FORECAST: copy('Chưa có dự báo (>16 ngày)', 'Forecast pending (>16 days)'),
+    NOT_REQUIRED: copy('Không yêu cầu đánh giá biển', 'Marine check not required'),
+    UNKNOWN: copy('Chưa xác minh', 'Unverified'),
+  };
+  return labels[value] ?? copy('Chưa xác minh', 'Unverified');
+}
+
 export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en'): CardSummary | null {
   if (card.status === 'UNAVAILABLE') return null;
 
@@ -243,7 +329,8 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
         const cost = numeric(plan.totalPrice);
         const removed = list(facts.removedSlotIds).length || list(activeProposal.removedSlotIds).length;
         const added = list(facts.addedSlotIds).length || list(activeProposal.addedSlotIds).length;
-        if (string(activeProposal.state)) add(copy('Trạng thái đề xuất', 'Proposal state'), string(activeProposal.state));
+        const localizedProposalState = formatItineraryLifecycle(activeProposal.state, language);
+        if (localizedProposalState) add(copy('Trạng thái đề xuất', 'Proposal state'), localizedProposalState);
         if (numeric(activeProposal.baseVersion) !== undefined) {
           add(copy('Phiên bản gốc', 'Base version'), 'v' + String(activeProposal.baseVersion));
         }
@@ -264,11 +351,13 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
       }
       if (list(facts.items).length && !list(facts.alternatives).length) {
         if (numeric(facts.version) !== undefined) add(copy('Phiên bản', 'Version'), 'v' + String(facts.version));
-        if (string(facts.lifecycle)) add(copy('Trạng thái', 'Lifecycle'), string(facts.lifecycle));
+        const localizedLifecycle = formatItineraryLifecycle(facts.lifecycle, language);
+        if (localizedLifecycle) add(copy('Trạng thái', 'Lifecycle'), localizedLifecycle);
         for (const value of list(facts.items).slice(0, 6)) {
           const item = object(value);
           add(string(item.serviceName) ?? string(item.serviceTitle) ?? copy('Hoạt động', 'Activity'),
-            [string(item.start)?.slice(11, 16), string(item.end)?.slice(11, 16)].filter(Boolean).join(' – ') || string(item.weatherStatus));
+            [string(item.start)?.slice(11, 16), string(item.end)?.slice(11, 16)].filter(Boolean).join(' – ')
+              || formatItineraryWeatherStatus(item.weatherStatus, language));
         }
         const planTotal = numeric(object(facts.plan).totalPrice);
         if (planTotal !== undefined) add(copy('Tổng dự kiến', 'Estimated total'), vnd(planTotal));
@@ -307,7 +396,7 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
         const range = [date(item.from, language), date(item.to, language)].filter(Boolean).join(' – ');
         add(
           copy(`Lịch trình #${index}`, `Itinerary #${index}`),
-          [string(item.lifecycle), ver !== undefined ? `v${ver}` : undefined, range, total !== undefined ? vnd(total) : undefined]
+          [formatItineraryLifecycle(item.lifecycle, language), ver !== undefined ? `v${ver}` : undefined, range, total !== undefined ? vnd(total) : undefined]
             .filter(Boolean)
             .join(' · ')
         );
@@ -327,12 +416,13 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
         const ver = numeric(rev.version);
         add(
           ver !== undefined ? `v${ver}` : copy('Phiên bản', 'Revision'),
-          [string(rev.lifecycle), string(rev.reason)].filter(Boolean).join(' · ')
+          [formatItineraryLifecycle(rev.lifecycle, language), string(rev.reason)].filter(Boolean).join(' · ')
         );
       });
       const restored = object(facts.restoredProposal);
       if (Object.keys(restored).length) {
-        add(copy('Đề xuất khôi phục', 'Restore proposal'), `${string(restored.state) ?? 'PENDING'} (v${String(restored.baseVersion ?? 0)})`);
+        const restoredLabel = formatItineraryLifecycle(restored.state, language) ?? copy('Chờ xác nhận', 'Pending');
+        add(copy('Đề xuất khôi phục', 'Restore proposal'), `${restoredLabel} (v${String(restored.baseVersion ?? 0)})`);
       }
       return rows.length ? {
         title: copy('Lịch sử phiên bản lịch trình', 'Itinerary Version History'),
@@ -357,43 +447,61 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
         };
       }
       if (card.status !== 'CONFIRMATION_PENDING') return null;
+
+      const multiItems = list(facts.items).map(object);
+      if (multiItems.length > 1) {
+        multiItems.forEach((item, index) => {
+          const serviceId = string(item.serviceId);
+          const serviceName = string(item.serviceName) ?? copy(`Dịch vụ #${index + 1}`, `Service #${index + 1}`);
+          const departure = string(item.date)?.replace('T', ' ');
+          const itemAmount = numeric(item.partyTotal);
+          const weather = formatBookingWeather(item, language);
+          rows.push({
+            label: `#${index + 1} · ${serviceName}`,
+            value: [departure, itemAmount !== undefined ? vnd(itemAmount) : undefined, weather?.label]
+              .filter(Boolean)
+              .join(' · '),
+            href: serviceId && /^[a-f0-9-]{36}$/i.test(serviceId) ? `/tour/${serviceId}` : undefined,
+          });
+        });
+        const grandTotal = numeric(facts.partyTotal);
+        if (grandTotal !== undefined) {
+          add(copy('Tổng cả đơn', 'Order total'), vnd(grandTotal));
+        }
+        return {
+          title: copy(`Thông tin đặt chỗ (${multiItems.length} dịch vụ)`, `Booking details (${multiItems.length} services)`),
+          rows,
+        };
+      }
+
+      const serviceId = string(facts.serviceId);
+      const serviceName = string(facts.serviceName);
+      const optionName = string(facts.optionName);
+      const serviceHref = serviceId && /^[a-f0-9-]{36}$/i.test(serviceId) ? `/tour/${serviceId}` : undefined;
+      if (serviceName) {
+        rows.push({ label: serviceName, value: '', href: serviceHref });
+      }
+      if (optionName) add(copy('Gói dịch vụ', 'Option'), optionName);
       const amount = numeric(facts.partyTotal);
       add(copy('Khởi hành', 'Departure'), string(facts.date)?.replace('T', ' '));
       if (amount !== undefined) add(copy('Tổng cả nhóm', 'Group total'), vnd(amount));
-      const serviceId = string(facts.serviceId);
-      if (serviceId && /^[a-f0-9-]{36}$/i.test(serviceId)) {
-        rows.push({ label: copy('Mở dịch vụ', 'Open service'), value: '', href: '/tour/' + serviceId });
+      if (!serviceName && serviceHref) {
+        rows.push({ label: copy('Mở dịch vụ', 'Open service'), value: '', href: serviceHref });
       }
       const grouping = list(facts.participantsPerPackage).filter((value) => numeric(value) !== undefined);
       if (grouping.length) add(copy('Số khách từng gói', 'Guests per package'), grouping.join(' + '));
-      const weatherTier = string(facts.weatherForecastTier);
-      const weatherAssessment = object(facts.weatherAssessment);
-      const weatherStatus = string(weatherAssessment.status)?.toUpperCase();
-      const alertLevel = string(weatherAssessment.alertLevel)?.toUpperCase();
-      const isProvisionalWeather = weatherAssessment.provisional === true
-        || weatherTier === 'PROVISIONAL_9_TO_16_DAYS'
-        || weatherStatus === 'PROVISIONAL';
-      let weatherLabel: string | undefined;
-      if (weatherStatus === 'UNSAFE' || alertLevel === 'RED') {
-        weatherLabel = copy('Cảnh báo ĐỎ (không an toàn)', 'RED alert (unsafe)');
-      } else if (weatherStatus === 'WAITING_FOR_FORECAST' || weatherTier === 'WAITING_FOR_FORECAST_BEYOND_16_DAYS') {
-        weatherLabel = copy('Chưa có dự báo (>16 ngày — giám sát T-24h & T-2h)', 'Forecast pending (>16 days — monitored at T-24h & T-2h)');
-      } else if (weatherStatus === 'CAUTION' || alertLevel === 'YELLOW') {
-        weatherLabel = copy('Vàng (cần lưu ý)', 'YELLOW (caution)');
-      } else if (isProvisionalWeather) {
-        weatherLabel = copy('Xanh (dự báo tạm tính ngày 9–16)', 'GREEN (provisional days 9–16)');
-      } else if (alertLevel === 'GREEN' || weatherStatus === 'ACCEPTABLE') {
-        weatherLabel = copy('Xanh (phù hợp)', 'GREEN (favorable)');
-      } else if (weatherStatus === 'NOT_REQUIRED') {
-        weatherLabel = copy('Không yêu cầu đánh giá biển', 'Marine check not required');
-      } else if (weatherStatus) {
-        weatherLabel = copy('Chưa xác minh — kiểm tra lại trước giờ đi', 'Unverified — recheck before departure');
+      const weather = formatBookingWeather(facts, language);
+      if (weather) {
+        add(copy('Thời tiết biển', 'Marine weather'), weather.label);
       }
-      if (weatherLabel) {
-        add(copy('Thời tiết biển', 'Marine weather'), weatherLabel);
-      }
-      return { title: copy('Thông tin đặt chỗ', 'Booking details'), rows,
-        note: copy('Kiểm tra giá, phân nhóm và bấm Xác nhận bên dưới khi sẵn sàng (chưa thu tiền tự động).', 'Review pricing and grouping and click Confirm below when ready (no automatic charge).') };
+      return {
+        title: copy('Thông tin đặt chỗ', 'Booking details'),
+        rows,
+        note: copy(
+          'Kiểm tra giá, phân nhóm và bấm Xác nhận bên dưới khi sẵn sàng (chưa thu tiền tự động).',
+          'Review pricing and grouping and click Confirm below when ready (no automatic charge).',
+        ),
+      };
     }
     case 'KNOWLEDGE_SOURCES': {
       const status = string(facts.status) ?? card.status;
@@ -447,6 +555,112 @@ export function summarizeAssistantCard(card: AssistantCard, language: 'vi' | 'en
     default:
       return null;
   }
+}
+
+export interface ServiceMeta {
+  name?: string;
+  imageUrl?: string;
+  ratingText?: string;
+  durationText?: string;
+}
+
+export interface BookingConfirmationItemView {
+  key: string;
+  index: number;
+  serviceName: string;
+  optionName?: string;
+  href?: string;
+  imageUrl?: string;
+  ratingText?: string;
+  durationText?: string;
+  departureText?: string;
+  participantsText?: string;
+  groupingText?: string;
+  partyTotalText?: string;
+  weatherLabel?: string;
+  weatherTone?: WeatherTone;
+}
+
+export interface BookingConfirmationView {
+  title: string;
+  itemCount: number;
+  items: BookingConfirmationItemView[];
+  grandTotalText?: string;
+  note?: string;
+}
+
+export function extractBookingConfirmation(
+  card: AssistantCard,
+  language: 'vi' | 'en',
+  serviceMetaById?: ReadonlyMap<string, ServiceMeta>,
+): BookingConfirmationView | null {
+  if (card.type !== 'BOOKING_CONFIRMATION' || card.status !== 'CONFIRMATION_PENDING') {
+    return null;
+  }
+  const facts = object(card.facts);
+  const multiItems = list(facts.items).map(object);
+  const rawItems = multiItems.length > 0 ? multiItems : [facts];
+
+  const copy = (vi: string, en: string) => (language === 'vi' ? vi : en);
+  const vnd = (amount: number) =>
+    new Intl.NumberFormat(language === 'vi' ? 'vi-VN' : 'en', {
+      style: 'currency',
+      currency: 'VND',
+    }).format(amount);
+
+  const items: BookingConfirmationItemView[] = rawItems.map((item, idx) => {
+    const serviceId = string(item.serviceId);
+    const slotId = string(item.slotId);
+    const fallbackMeta = serviceId ? serviceMetaById?.get(serviceId) : undefined;
+    const serviceName =
+      string(item.serviceName) ??
+      fallbackMeta?.name ??
+      (rawItems.length > 1 ? copy(`Dịch vụ #${idx + 1}`, `Service #${idx + 1}`) : copy('Dịch vụ đã chọn', 'Selected service'));
+    const optionName = string(item.optionName);
+    const href = serviceId && /^[a-f0-9-]{36}$/i.test(serviceId) ? `/tour/${serviceId}` : undefined;
+    const imageUrl =
+      safeImageUrl(item.primaryImageUrl ?? item.imageUrl) ??
+      firstSafeImageUrl(item.imageUrls) ??
+      fallbackMeta?.imageUrl;
+    const rating = numeric(item.averageRating ?? item.rating ?? item.avgRating);
+    const ratingText = rating !== undefined && rating > 0 ? String(rating) : fallbackMeta?.ratingText;
+    const minutes = numeric(item.durationMinutes);
+    const durationText = minutes !== undefined ? `${minutes}${copy(' phút', ' min')}` : fallbackMeta?.durationText;
+    const departureText = string(item.date)?.replace('T', ' ');
+    const participants = numeric(item.participants ?? item.participantsCount);
+    const participantsText =
+      participants !== undefined ? `${participants} ${copy('khách', participants === 1 ? 'guest' : 'guests')}` : undefined;
+    const grouping = list(item.participantsPerPackage).filter((value) => numeric(value) !== undefined);
+    const groupingText = grouping.length ? grouping.join(' + ') : undefined;
+    const partyTotal = numeric(item.partyTotal);
+    const partyTotalText = partyTotal !== undefined ? vnd(partyTotal) : undefined;
+    const weather = formatBookingWeather(item, language);
+
+    return {
+      key: `${serviceId ?? idx}-${slotId ?? idx}-${idx}`,
+      index: idx + 1,
+      serviceName,
+      optionName,
+      href,
+      imageUrl,
+      ratingText,
+      durationText,
+      departureText,
+      participantsText,
+      groupingText,
+      partyTotalText,
+      weatherLabel: weather?.label,
+      weatherTone: weather?.tone,
+    };
+  });
+
+  const grandTotal = numeric(facts.partyTotal);
+  return {
+    title: copy('Thông tin đặt chỗ', 'Booking details'),
+    itemCount: items.length,
+    items,
+    grandTotalText: grandTotal !== undefined ? vnd(grandTotal) : undefined,
+  };
 }
 
 export interface ServiceCardItem {
@@ -615,4 +829,83 @@ export function extractCustomerKnowledgeGroups(
   }
 
   return Array.from(groups.values());
+}
+
+export interface DisplayCardEntry {
+  card: AssistantCard;
+  serviceCards: ServiceCardItem[];
+  bookingView: BookingConfirmationView | null;
+  summary: CardSummary | null;
+}
+
+export function prepareRegularDisplayCards(
+  cards: AssistantCard[],
+  language: 'vi' | 'en',
+): DisplayCardEntry[] {
+  const regular = cards.filter((card) => card.type !== 'KNOWLEDGE_SOURCES');
+  const serviceMetaById = new Map<string, ServiceMeta>();
+
+  for (const card of regular) {
+    for (const item of extractServiceCards(card, language)) {
+      if (!item.id) continue;
+      const existing = serviceMetaById.get(item.id);
+      serviceMetaById.set(item.id, {
+        name: existing?.name ?? item.name,
+        imageUrl: existing?.imageUrl ?? item.imageUrl,
+        ratingText: existing?.ratingText ?? item.ratingText,
+        durationText: existing?.durationText ?? item.durationText,
+      });
+    }
+  }
+
+  const hasPendingBooking = regular.some(
+    (card) => card.type === 'BOOKING_CONFIRMATION' && card.status === 'CONFIRMATION_PENDING',
+  );
+  const visible = hasPendingBooking
+    ? regular.filter((card) => card.type !== 'SERVICE_LIST' && card.type !== 'SERVICE_DETAIL')
+    : regular;
+
+  const serviceListIndices: number[] = [];
+  const mergedServiceItems: ServiceCardItem[] = [];
+  const seenServiceKeys = new Set<string>();
+
+  visible.forEach((card, index) => {
+    if (card.type !== 'SERVICE_LIST') return;
+    serviceListIndices.push(index);
+    for (const item of extractServiceCards(card, language)) {
+      const key = item.id || item.name;
+      if (!seenServiceKeys.has(key)) {
+        seenServiceKeys.add(key);
+        mergedServiceItems.push(item);
+      }
+    }
+  });
+
+  const firstServiceListIdx = serviceListIndices[0] ?? -1;
+  const entries: DisplayCardEntry[] = [];
+
+  visible.forEach((card, index) => {
+    if (card.type === 'SERVICE_LIST') {
+      if (index !== firstServiceListIdx || mergedServiceItems.length === 0) {
+        return;
+      }
+      entries.push({
+        card,
+        serviceCards: mergedServiceItems,
+        bookingView: null,
+        summary: summarizeAssistantCard(card, language),
+      });
+      return;
+    }
+
+    const bookingView = extractBookingConfirmation(card, language, serviceMetaById);
+    entries.push({
+      card,
+      serviceCards: extractServiceCards(card, language),
+      bookingView,
+      summary: bookingView ? null : summarizeAssistantCard(card, language),
+    });
+  });
+
+  return entries;
 }
