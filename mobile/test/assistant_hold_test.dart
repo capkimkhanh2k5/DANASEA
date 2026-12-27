@@ -147,4 +147,57 @@ void main() {
     expect(find.textContaining('Cảnh báo thời tiết mức ĐỎ'), findsOneWidget);
     expect(find.byType(FilledButton), findsNothing);
   });
+
+  testWidgets('multi-item hold card renders all items, grand total, and single confirm button', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AssistantHoldCard(
+            raw: {
+              'facts': {
+                'cardId': 'multi-card-1',
+                'itemCount': 2,
+                'partyTotal': 2000000,
+                'items': [
+                  {
+                    'serviceName': 'Chèo SUP Mân Thái',
+                    'optionName': 'Ca sáng',
+                    'date': '2026-12-31T09:30',
+                    'participants': 4,
+                    'participantsPerPackage': [4],
+                    'partyTotal': 1000000,
+                    'weatherAssessment': {'status': 'CAUTION', 'alertLevel': 'YELLOW'},
+                  },
+                  {
+                    'serviceName': 'Kayak Hoàng Hôn',
+                    'optionName': 'Ca chiều',
+                    'date': '2026-12-31T15:00',
+                    'participants': 4,
+                    'participantsPerPackage': [4],
+                    'partyTotal': 1000000,
+                    'weatherAssessment': {'status': 'ACCEPTABLE', 'alertLevel': 'GREEN'},
+                  },
+                ],
+              },
+              'actions': [
+                {
+                  'type': 'CONFIRM_BOOKING',
+                  'parameters': {'cardId': 'multi-card-1'},
+                },
+              ],
+            },
+            conversationId: 'c',
+            onLogin: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Booking details (2 services)'), findsOneWidget);
+    expect(find.textContaining('#1 · Chèo SUP Mân Thái'), findsOneWidget);
+    expect(find.textContaining('#2 · Kayak Hoàng Hôn'), findsOneWidget);
+    expect(find.textContaining('Order total: 2000000 ₫'), findsOneWidget);
+    expect(find.byType(FilledButton), findsOneWidget);
+  });
 }

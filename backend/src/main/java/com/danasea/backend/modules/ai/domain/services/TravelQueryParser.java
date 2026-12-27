@@ -123,6 +123,11 @@ public final class TravelQueryParser {
     private static final Pattern ACTIVITY_CLAUSE_BOUNDARY = Pattern.compile("\\b(nhung|but|ma|instead|chon|tim|choose|find|thi|chi|only)\\b");
     private static final Pattern TIME_EXPRESSION = Pattern.compile(
             "(?<!\\d)(\\d{1,2})(?:h|gio|:)(\\d{2})?(?!\\d)(?:\\s*(morning_sang|sang|trua|chieu|buoi toi|evening_toi|dem|am|pm)(?![a-z_]))?");
+    private static final Pattern TIME_RANGE_CUE = Pattern.compile(
+            TIME_EXPRESSION.pattern()
+                    + "\\s*(?:-|–|—|~|\\b(?:den|toi|to|until|till)\\b)\\s*"
+                    + TIME_EXPRESSION.pattern());
+    private static final Pattern BETWEEN_TIME_CUE = Pattern.compile("\\b(?:giua|between)\\b");
     private static final Pattern MORNING_CUE = Pattern.compile(
             "\\b(?:buoi sang|sang som|sang nay|sang mai|binh minh|morning_sang|morning|sunrise)\\b");
     private static final Pattern AFTERNOON_CUE = Pattern.compile(
@@ -515,7 +520,14 @@ public final class TravelQueryParser {
         if (text == null || text.isBlank()) return new LocalTime[]{null, null};
         List<LocalTime> found = extractExplicitTimes(text);
         Set<DayPart> parts = requestedDayParts(text);
-        if (found.size() >= 2) return new LocalTime[]{found.getFirst(), found.get(1)};
+        if (found.size() >= 2) {
+            String prepared = prepareForTime(text);
+            if (TIME_RANGE_CUE.matcher(prepared).find() || BETWEEN_TIME_CUE.matcher(prepared).find()) {
+                return new LocalTime[]{found.getFirst(), found.get(1)};
+            }
+            LocalTime earliest = found.stream().min(LocalTime::compareTo).orElse(found.getFirst());
+            return new LocalTime[]{earliest, null};
+        }
         if (!found.isEmpty()) {
             if (BEFORE_TIME_CUE.matcher(normalize(text)).find()) return new LocalTime[]{null, found.getFirst()};
             LocalTime explicitEnd = parts.contains(DayPart.EVENING) ? EVENING_END : null;

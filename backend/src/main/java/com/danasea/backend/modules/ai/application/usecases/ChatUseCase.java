@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import com.danasea.backend.modules.ai.application.ports.AiExecutionBudget;
+import com.danasea.backend.modules.ai.application.ports.ConfirmationCardStorePort;
 import com.danasea.backend.modules.ai.application.ports.LlmClientPort;
 import com.danasea.backend.modules.ai.application.ports.ModerationPort;
 import com.danasea.backend.modules.ai.application.services.AiEntityReferenceResolver;
@@ -87,6 +88,7 @@ public class ChatUseCase {
     private final ChatHistoryService chatHistoryService;
     private final Map<String, ToolExecutor> toolExecutors;
     private final KnowledgeCitationService knowledgeCitationService = new KnowledgeCitationService();
+    private final BookingConfirmationCardMerger bookingCardMerger = new BookingConfirmationCardMerger();
     private final CustomerResponseGuardrail responseGuardrail = new CustomerResponseGuardrail();
     private final GroundedCitationEnricher citationEnricher = new GroundedCitationEnricher();
     private final CustomerConversationStateManager conversationStateManager;
@@ -99,6 +101,7 @@ public class ChatUseCase {
     private CustomerPreferenceUseCase customerPreferences;
     private AiEntityReferenceResolver entityResolver;
     private AiEvalFaultInjector evalFaultInjector;
+    private ConfirmationCardStorePort confirmationCardStorePort;
     private MeterRegistry meterRegistry;
     private Clock disputeClock = Clock.system(ZoneId.of("Asia/Ho_Chi_Minh"));
 
@@ -117,6 +120,7 @@ public class ChatUseCase {
 
     private String privacyContactEmail = CustomerPolicyFastPathHandler.DEFAULT_OFFICIAL_PRIVACY_EMAIL;
     private final ThreadLocal<Long> activeTurnStartNs = new ThreadLocal<>();
+    private final ThreadLocal<String> activeUserMessage = new ThreadLocal<>();
     private LocalizedMessageService messages = LocalizedMessageService.standalone();
 
     @Autowired(required = false)
@@ -142,6 +146,11 @@ public class ChatUseCase {
     @Autowired(required = false)
     void setEntityReferenceResolver(AiEntityReferenceResolver entityResolver) {
         this.entityResolver = entityResolver;
+    }
+
+    @Autowired(required = false)
+    void setConfirmationCardStorePort(ConfirmationCardStorePort confirmationCardStorePort) {
+        this.confirmationCardStorePort = confirmationCardStorePort;
     }
 
     @Autowired
@@ -209,9 +218,11 @@ public class ChatUseCase {
             UUID conversationId, String userMessageContent, SupportedLanguage language, UUID userId,
             String contextType, String contextId) {
         activeTurnStartNs.set(System.nanoTime());
+        activeUserMessage.set(userMessageContent);
         try (var budget = AiExecutionBudget.open(AiExecutionBudget.LLM_REQUEST_TIMEOUT, 6)) {
             return processWithinBudget(conversationId, userMessageContent, language, userId, contextType, contextId);
         } finally {
+            activeUserMessage.remove();
             activeTurnStartNs.remove();
         }
     }
@@ -663,6 +674,7 @@ public class ChatUseCase {
 
     private LlmResponse finish(UUID conversationId, LlmResponse response, List<AssistantArtifact> cards, ObjectNode state, String route) {
         cards = knowledgeCitationService.mergeCustomerKnowledgeCards(cards);
+        cards = bookingCardMerger.merge(conversationId, cards, confirmationCardStorePort);
         List<String> cardTools = cards.stream().map(AssistantArtifact::tool).filter(Objects::nonNull).toList();
         log.info("AI_CHAT_ROUTE_TRACE role=CUSTOMER conversationId={} route={} toolCount={} tools={}",
                 conversationId, route, cardTools.size(), cardTools);
@@ -680,6 +692,7 @@ public class ChatUseCase {
         if (!required.isEmpty() && !"PARTIAL".equals(response.getResponseStatus())) response.setResponseStatus("NEEDS_INPUT");
         response.setConversationContext(objectMapper.convertValue(state, new TypeReference<Map<String, Object>>() { }));
         response.setGeneratedTextVerified(false);
+        response.setContent(CustomerResponseSanitizer.sanitize(response.getContent(), activeUserMessage.get()));
         var persisted = chatHistoryService.appendMessage(conversationId, AiMessageRole.ASSISTANT, response.getContent(), null);
         try {
             chatHistoryService.saveStructuredContext(conversationId, objectMapper.writeValueAsString(state));

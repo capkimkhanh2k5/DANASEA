@@ -74,8 +74,9 @@ class _AssistantHoldCardState extends State<AssistantHoldCard> {
   }
 
   Future<void> _refreshStatus() async {
-    if (busy || ended || !validBooking || AuthSession.instance.profile == null)
+    if (busy || ended || !validBooking || AuthSession.instance.profile == null) {
       return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -137,8 +138,9 @@ class _AssistantHoldCardState extends State<AssistantHoldCard> {
     try {
       if (checkout) {
         await _loadStatus();
-        if (!mounted || ended || (seconds ?? 0) <= 0 || bookingState != 'HOLD')
+        if (!mounted || ended || (seconds ?? 0) <= 0 || bookingState != 'HOLD') {
           return;
+        }
         final order = await OrderRepository().createOrder(
           bookingId: id,
           idempotencyKey: 'ai-order-$id',
@@ -224,6 +226,10 @@ class _AssistantHoldCardState extends State<AssistantHoldCard> {
   Widget build(BuildContext context) {
     final raw = widget.raw;
     final facts = raw['facts'] is Map ? raw['facts'] as Map : const {};
+    final rawItems = facts['items'] is List
+        ? (facts['items'] as List).whereType<Map>().toList()
+        : const <Map>[];
+    final isMultiItem = rawItems.length > 1;
     final weatherLabel = _weatherLabel(facts);
     final target = confirmationTarget(raw);
     final status = outcome['status'] ?? raw['status'];
@@ -240,19 +246,73 @@ class _AssistantHoldCardState extends State<AssistantHoldCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              en ? 'Booking details' : 'Thông tin đặt chỗ',
+              isMultiItem
+                  ? (en
+                      ? 'Booking details (${rawItems.length} services)'
+                      : 'Thông tin đặt chỗ (${rawItems.length} dịch vụ)')
+                  : (en ? 'Booking details' : 'Thông tin đặt chỗ'),
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            if (facts['date'] != null)
-              Text(facts['date'].toString().replaceFirst('T', ' ')),
-            if (facts['participantsPerPackage'] is List)
-              Text(
-                '${en ? "Guests per package" : "Khách từng gói"}: ${(facts["participantsPerPackage"] as List).join(" + ")}',
-              ),
-            if (total != null)
-              Text('${en ? "Group total" : "Tổng cả nhóm"}: $total ₫'),
-            if (weatherLabel != null)
-              Text('${en ? "Marine weather" : "Thời tiết biển"}: $weatherLabel'),
+            if (isMultiItem) ...[
+              for (final entry in rawItems.asMap().entries) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '#${entry.key + 1} · ${entry.value['serviceName'] ?? (en ? 'Service #${entry.key + 1}' : 'Dịch vụ #${entry.key + 1}')}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      if (entry.value['optionName'] != null)
+                        Text(entry.value['optionName'].toString()),
+                      if (entry.value['date'] != null)
+                        Text(entry.value['date'].toString().replaceFirst('T', ' ')),
+                      if (entry.value['participantsPerPackage'] is List &&
+                          (entry.value['participantsPerPackage'] as List).isNotEmpty)
+                        Text(
+                          '${en ? "Guests per package" : "Khách từng gói"}: ${(entry.value["participantsPerPackage"] as List).join(" + ")}',
+                        )
+                      else if (entry.value['participants'] != null)
+                        Text(
+                          '${en ? "Guests" : "Số khách"}: ${entry.value["participants"]}',
+                        ),
+                      if (entry.value['partyTotal'] != null)
+                        Text('${entry.value["partyTotal"]} ₫'),
+                      if (_weatherLabel(entry.value) != null)
+                        Text(
+                          '${en ? "Marine weather" : "Thời tiết biển"}: ${_weatherLabel(entry.value)}',
+                        ),
+                    ],
+                  ),
+                ),
+                if (entry.key < rawItems.length - 1) const Divider(height: 12),
+              ],
+              if (total != null)
+                Text(
+                  '${en ? "Order total" : "Tổng cả đơn"}: $total ₫',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+            ] else ...[
+              if (facts['serviceName'] != null)
+                Text(
+                  facts['serviceName'].toString(),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              if (facts['optionName'] != null)
+                Text(facts['optionName'].toString()),
+              if (facts['date'] != null)
+                Text(facts['date'].toString().replaceFirst('T', ' ')),
+              if (facts['participantsPerPackage'] is List &&
+                  (facts['participantsPerPackage'] as List).isNotEmpty)
+                Text(
+                  '${en ? "Guests per package" : "Khách từng gói"}: ${(facts["participantsPerPackage"] as List).join(" + ")}',
+                ),
+              if (total != null)
+                Text('${en ? "Group total" : "Tổng cả nhóm"}: $total ₫'),
+              if (weatherLabel != null)
+                Text('${en ? "Marine weather" : "Thời tiết biển"}: $weatherLabel'),
+            ],
             if (!ended && status != 'weather_unsafe' && outcome['message'] != null)
               Text(outcome['message'].toString()),
             if (error != null)
@@ -312,6 +372,13 @@ class _AssistantHoldCardState extends State<AssistantHoldCard> {
                         : 'Cảnh báo thời tiết ĐỎ — chưa thể giữ chỗ.'),
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               )
+            else if (status == 'refresh_required')
+              Text(
+                outcome['message']?.toString() ??
+                    (en
+                        ? 'Quote changed — ask the assistant for a new confirmation card.'
+                        : 'Báo giá đã thay đổi — hãy nhờ trợ lý tạo lại thẻ xác nhận.'),
+              )
             else if (status == 'alternative_needed' &&
                 alternative is Map &&
                 alternative['id'] is String) ...[
@@ -322,13 +389,22 @@ class _AssistantHoldCardState extends State<AssistantHoldCard> {
               ),
               if (alternative['date'] != null)
                 Text(alternative['date'].toString()),
+              if (alternative['items'] is List)
+                for (final altItem in (alternative['items'] as List).whereType<Map>())
+                  if (altItem['date'] != null)
+                    Text(
+                      '${altItem['serviceName'] ?? ''}: ${altItem['date'].toString().replaceFirst('T', ' ')}',
+                    ),
               if (outcome['newTotalAmount'] != null)
                 Text('${outcome["newTotalAmount"]} ₫'),
               FilledButton(
                 onPressed: () => _submit(alternative['id']),
                 child: Text(en ? 'Confirm new offer' : 'Xác nhận đề xuất mới'),
               ),
-            ] else if (target != null && (outcome.isEmpty || status == 'error'))
+            ] else if (target != null &&
+                (outcome.isEmpty ||
+                    status == 'error' ||
+                    status == 'weather_unverified'))
               FilledButton(
                 onPressed: () => _submit(target),
                 child: Text(en ? 'Confirm hold' : 'Xác nhận giữ chỗ'),

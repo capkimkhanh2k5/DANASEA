@@ -12,8 +12,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -46,6 +48,10 @@ public class DiscoverServicesUseCase {
                          BigDecimal effectiveTotalBudget, List<Candidate> candidates, List<String> requiredInputs,
                          DecisionResult intent, String rankingMethod, boolean exhaustive, List<String> limitations, TravelCriteria resolvedCriteria,
                          Instant checkedAt, Integer nextOffset, String rankingVersion, UUID recommendationId) {}
+
+    private static final Pattern NON_ALNUM_RUN = Pattern.compile("[^a-z0-9]+");
+    private static final Set<String> NAME_MATCH_STOPWORDS = Set.of(
+            "va", "cho", "tai", "cua", "nguoi", "ngay", "suat", "dich", "vu", "tour", "bien");
 
     private final TravelDataPort data;
     private final DecisionModelPort decisions;
@@ -274,8 +280,44 @@ public class DiscoverServicesUseCase {
             if (hasWord(nameDescText, area)) score += 0.75;
             else if (hasWord(addrText, area)) score += 0.25;
         }
+        score += nameMatchScore(context.query(), service.name());
         if (distance != null) score += 1 / (1 + distance);
         return score;
+    }
+
+    private static double nameMatchScore(String query, String serviceName) {
+        if (query == null || query.isBlank() || serviceName == null || serviceName.isBlank()) {
+            return 0.0;
+        }
+        String normQuery = NON_ALNUM_RUN.matcher(TravelQueryParser.normalize(query)).replaceAll(" ").trim();
+        String normName = NON_ALNUM_RUN.matcher(TravelQueryParser.normalize(serviceName)).replaceAll(" ").trim();
+        if (normQuery.isBlank() || normName.isBlank()) {
+            return 0.0;
+        }
+        String[] nameWords = normName.split("\\s+");
+        if (nameWords.length >= 3 && (" " + normQuery + " ").contains(" " + normName + " ")) {
+            return 3.0;
+        }
+        Set<String> meaningfulTokens = new LinkedHashSet<>();
+        for (String token : nameWords) {
+            if (token.length() >= 2 && !NAME_MATCH_STOPWORDS.contains(token)) {
+                meaningfulTokens.add(token);
+            }
+        }
+        if (meaningfulTokens.isEmpty()) {
+            return 0.0;
+        }
+        int matched = 0;
+        String paddedQuery = " " + normQuery + " ";
+        for (String token : meaningfulTokens) {
+            if (paddedQuery.contains(" " + token + " ")) {
+                matched++;
+            }
+        }
+        if (matched < 2) {
+            return 0.0;
+        }
+        return 1.5 * ((double) matched / meaningfulTokens.size());
     }
 
     private boolean matchesStrictSup(PublishedService service) {

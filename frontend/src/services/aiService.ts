@@ -59,6 +59,15 @@ export interface BookingConfirmOutcome {
     date?: string;
     participantsCount?: number;
     participantsPerPackage?: number[];
+    items?: Array<{
+      serviceId?: string;
+      serviceName?: string;
+      optionName?: string;
+      date?: string;
+      participantsCount?: number;
+      partyTotal?: number;
+      participantsPerPackage?: number[];
+    }>;
   };
 }
 

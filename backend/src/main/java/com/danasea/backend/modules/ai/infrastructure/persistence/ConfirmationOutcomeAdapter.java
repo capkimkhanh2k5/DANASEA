@@ -122,13 +122,35 @@ public class ConfirmationOutcomeAdapter implements ConfirmationOutcomePort {
 
     private String fingerprint(ConfirmationCard card) {
         // Status and retry-cache counters can change; the offered quote and binding cannot.
-        String immutable = card.getId() + "|" + card.getConversationId() + "|" + card.getServiceId() + "|" + card.getOptionId()
-                + "|" + card.getSlotId() + "|" + card.getParticipantsCount() + "|" + card.getQuantity() + "|"
-                + card.getParticipantsPerPackage() + "|"
-                + (card.getPrice() == null ? "null" : card.getPrice().stripTrailingZeros().toPlainString())
-                + "|" + card.getDate() + "|" + card.getLocale();
-        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(immutable.getBytes(StandardCharsets.UTF_8))); }
-        catch (Exception exception) { throw new IllegalStateException("Unable to fingerprint confirmation card", exception); }
+        StringBuilder immutable = new StringBuilder();
+        immutable.append(card.getId()).append("|").append(card.getConversationId()).append("|")
+                .append(card.getServiceId()).append("|").append(card.getOptionId())
+                .append("|").append(card.getSlotId()).append("|").append(card.getParticipantsCount())
+                .append("|").append(card.getQuantity()).append("|")
+                .append(card.getParticipantsPerPackage()).append("|")
+                .append(card.getPrice() == null ? "null" : card.getPrice().stripTrailingZeros().toPlainString())
+                .append("|").append(card.getDate()).append("|").append(card.getLocale());
+        if (card.getItems() != null && !card.getItems().isEmpty()) {
+            immutable.append("|items:");
+            for (ConfirmationCard.Item item : card.getItems()) {
+                immutable.append("[")
+                        .append(item.getServiceId()).append("|")
+                        .append(item.getOptionId()).append("|")
+                        .append(item.getSlotId()).append("|")
+                        .append(item.getParticipantsCount()).append("|")
+                        .append(item.getQuantity()).append("|")
+                        .append(item.getParticipantsPerPackage()).append("|")
+                        .append(item.getPrice() == null ? "null" : item.getPrice().stripTrailingZeros().toPlainString()).append("|")
+                        .append(item.getPartyTotal() == null ? "null" : item.getPartyTotal().stripTrailingZeros().toPlainString()).append("|")
+                        .append(item.getDate()).append("]");
+            }
+        }
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(immutable.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception exception) {
+            throw new IllegalStateException("Unable to fingerprint confirmation card", exception);
+        }
     }
 
     private UUID bookingId(Object value) {

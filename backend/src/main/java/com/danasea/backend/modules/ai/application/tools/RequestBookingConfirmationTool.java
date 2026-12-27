@@ -5,9 +5,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import lombok.extern.slf4j.Slf4j;
@@ -39,6 +41,30 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
 
     private static final String STATUS_CONFIRMATION_PENDING = "CONFIRMATION_PENDING";
     private static final int MAX_PARTICIPANTS = 100;
+    private static final int MAX_ITEMS = 10;
+    private static final int MAX_HOLD_ITEMS = 20;
+
+    private record ResolvedNativeItem(
+            UUID serviceId,
+            String serviceName,
+            String primaryImageUrl,
+            BigDecimal averageRating,
+            Integer durationMinutes,
+            UUID optionId,
+            String optionName,
+            UUID slotId,
+            String canonicalDate,
+            int participants,
+            int quantity,
+            List<Integer> participantsPerPackage,
+            BigDecimal unitPrice,
+            BigDecimal partyTotal,
+            String forecastTier,
+            Map<String, Object> weatherAssessment,
+            String pricingUnit
+    ) {}
+
+    private record ItemResolution(ResolvedNativeItem item, String errorJson) {}
 
     private final ObjectMapper objectMapper;
     private final ConfirmationCardStorePort cardStorePort;
@@ -125,57 +151,24 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
             if (arguments == null || !arguments.isObject()) {
                 return error("INVALID_ARGUMENTS", "arguments must be a JSON object");
             }
-
-            UUID serviceId = parseServiceId(arguments);
-            String date = requiredText(arguments, "date", 100);
-            int participants = requiredParticipants(arguments);
-            if (catalog != null) return nativeConfirmation(arguments, conversationId, language, serviceId, participants, date, ownerId);
-            ServiceDetailResult service = serviceDetailUseCase.execute(serviceId, null, null);
-            List<String> availableSlots = service.getAvailableSlots() == null ? List.of() : service.getAvailableSlots();
-            if (!availableSlots.contains(date)) {
-                return objectMapper.writeValueAsString(Map.of(
-                        "error", "SLOT_UNAVAILABLE",
-                        "message", "The requested slot is not available",
-                        "availableSlots", availableSlots.stream().limit(10).toList()
-                ));
+            if (arguments.hasNonNull("items")) {
+                JsonNode itemsNode = arguments.get("items");
+                if (!itemsNode.isArray()) {
+                    return error("INVALID_ARGUMENTS", "items must be a JSON array");
+                }
+                if (itemsNode.isEmpty()) {
+                    return error("INVALID_ARGUMENTS", "items must not be empty");
+                }
+                if (itemsNode.size() == 1) {
+                    JsonNode single = itemsNode.get(0);
+                    if (single == null || !single.isObject()) {
+                        return error("INVALID_ARGUMENTS", "each item in items must be a JSON object");
+                    }
+                    return executeSingle(single, conversationId, language, ownerId);
+                }
+                return multiItemConfirmation(itemsNode, conversationId, language, ownerId);
             }
-            UUID slotId = serviceAvailabilityPort.findAvailableSlotId(serviceId, date).orElse(null);
-            if (slotId == null) {
-                return error("SLOT_UNAVAILABLE", "The requested slot is no longer available");
-            }
-
-            BigDecimal price = service.getPromotionalPrice() != null
-                    ? service.getPromotionalPrice()
-                    : service.getPrice();
-            if (price == null || price.signum() < 0) {
-                return error("PRICE_UNAVAILABLE", "The service price is unavailable");
-            }
-
-            ConfirmationCard card = ConfirmationCard.builder()
-                    .id(UUID.randomUUID().toString())
-                    .conversationId(conversationId)
-                    .ownerId(ownerId)
-                    .serviceId(serviceId)
-                    .slotId(slotId)
-                    .price(price)
-                    .date(date)
-                    .quantity(participants)
-                    .status(ConfirmationCard.STATUS_PENDING)
-                    .createdAt(LocalDateTime.now())
-                    .locale(language.code())
-                    .build();
-            cardStorePort.save(card);
-
-            return objectMapper.writeValueAsString(Map.of(
-                    "status", STATUS_CONFIRMATION_PENDING,
-                    "cardId", card.getId(),
-                    "serviceId", serviceId,
-                    "date", date,
-                    "participants", participants,
-                    "price", price,
-                    "expiresInSeconds", ConfirmationCard.PENDING_TTL.toSeconds(),
-                    "message", messages.get("ai.booking.confirmation", language)
-            ));
+            return executeSingle(arguments, conversationId, language, ownerId);
         } catch (ServiceNotFoundException exception) {
             return error("SERVICE_NOT_FOUND", "Service not found or not published");
         } catch (IllegalArgumentException exception) {
@@ -185,10 +178,245 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
         }
     }
 
-    private String nativeConfirmation(JsonNode args, UUID conversationId, SupportedLanguage language,
-                                      UUID serviceId, int participants, String requestedDate, UUID ownerId) throws Exception {
+    private String executeSingle(JsonNode arguments, UUID conversationId, SupportedLanguage language, UUID ownerId) throws Exception {
+        UUID serviceId = parseServiceId(arguments);
+        String date = requiredText(arguments, "date", 100);
+        int participants = requiredParticipants(arguments);
+        if (catalog != null) {
+            ItemResolution resolution = resolveNativeItem(arguments, language, null);
+            if (resolution.errorJson() != null) {
+                return resolution.errorJson();
+            }
+            return persistAndFormatSingleItem(resolution.item(), conversationId, language, ownerId);
+        }
+        ServiceDetailResult service = serviceDetailUseCase.execute(serviceId, null, null);
+        List<String> availableSlots = service.getAvailableSlots() == null ? List.of() : service.getAvailableSlots();
+        if (!availableSlots.contains(date)) {
+            return objectMapper.writeValueAsString(Map.of(
+                    "error", "SLOT_UNAVAILABLE",
+                    "message", "The requested slot is not available",
+                    "availableSlots", availableSlots.stream().limit(10).toList()
+            ));
+        }
+        UUID slotId = serviceAvailabilityPort.findAvailableSlotId(serviceId, date).orElse(null);
+        if (slotId == null) {
+            return error("SLOT_UNAVAILABLE", "The requested slot is no longer available");
+        }
+
+        BigDecimal price = service.getPromotionalPrice() != null
+                ? service.getPromotionalPrice()
+                : service.getPrice();
+        if (price == null || price.signum() < 0) {
+            return error("PRICE_UNAVAILABLE", "The service price is unavailable");
+        }
+
+        ConfirmationCard card = ConfirmationCard.builder()
+                .id(UUID.randomUUID().toString())
+                .conversationId(conversationId)
+                .ownerId(ownerId)
+                .serviceId(serviceId)
+                .slotId(slotId)
+                .price(price)
+                .date(date)
+                .quantity(participants)
+                .status(ConfirmationCard.STATUS_PENDING)
+                .createdAt(LocalDateTime.now())
+                .locale(language.code())
+                .build();
+        cardStorePort.save(card);
+
+        return objectMapper.writeValueAsString(Map.of(
+                "status", STATUS_CONFIRMATION_PENDING,
+                "cardId", card.getId(),
+                "serviceId", serviceId,
+                "date", date,
+                "participants", participants,
+                "price", price,
+                "expiresInSeconds", ConfirmationCard.PENDING_TTL.toSeconds(),
+                "message", messages.get("ai.booking.confirmation", language)
+        ));
+    }
+
+    private String multiItemConfirmation(JsonNode itemsNode, UUID conversationId, SupportedLanguage language, UUID ownerId) throws Exception {
+        if (itemsNode.size() > MAX_ITEMS) {
+            return error("INVALID_ARGUMENTS", "At most " + MAX_ITEMS + " items can be confirmed in a single booking");
+        }
+        if (catalog == null) {
+            return error("CONFIRMATION_UNAVAILABLE", "Multi-item booking confirmation requires catalog availability");
+        }
+
+        List<ResolvedNativeItem> resolvedItems = new ArrayList<>();
+        Set<String> seenKeys = new HashSet<>();
+        for (int i = 0; i < itemsNode.size(); i++) {
+            JsonNode itemNode = itemsNode.get(i);
+            if (itemNode == null || !itemNode.isObject()) {
+                return error("INVALID_ARGUMENTS", "each item in items must be a JSON object");
+            }
+            ItemResolution resolution = resolveNativeItem(itemNode, language, i);
+            if (resolution.errorJson() != null) {
+                return resolution.errorJson();
+            }
+            ResolvedNativeItem resolved = resolution.item();
+            String dedupKey = resolved.serviceId() + "|" + resolved.optionId() + "|" + resolved.slotId()
+                    + "|" + resolved.participants() + "|" + resolved.canonicalDate();
+            if (seenKeys.add(dedupKey)) {
+                resolvedItems.add(resolved);
+            }
+        }
+
+        if (resolvedItems.size() == 1) {
+            return persistAndFormatSingleItem(resolvedItems.get(0), conversationId, language, ownerId);
+        }
+
+        int totalQuantity = 0;
+        int totalHoldItems = 0;
+        int totalParticipants = 0;
+        BigDecimal grandTotal = BigDecimal.ZERO;
+        boolean anyGrouping = false;
+        List<ConfirmationCard.Item> cardItems = new ArrayList<>(resolvedItems.size());
+        List<Map<String, Object>> payloadItems = new ArrayList<>(resolvedItems.size());
+
+        for (ResolvedNativeItem resolved : resolvedItems) {
+            totalQuantity += resolved.quantity();
+            if (totalQuantity > MAX_PARTICIPANTS) {
+                return error("INVALID_ARGUMENTS", "Total booking quantity across all items must not exceed " + MAX_PARTICIPANTS);
+            }
+            int holdDtoCount = "PER_PACKAGE".equals(resolved.pricingUnit())
+                    ? ParticipantGrouping.counts(resolved.participantsPerPackage()).size()
+                    : 1;
+            totalHoldItems += holdDtoCount;
+            if (totalHoldItems > MAX_HOLD_ITEMS) {
+                return error("INVALID_ARGUMENTS", "Booking contains too many package groups for a single hold (max " + MAX_HOLD_ITEMS + ")");
+            }
+            totalParticipants += resolved.participants();
+            if (resolved.partyTotal() != null) {
+                grandTotal = grandTotal.add(resolved.partyTotal());
+            }
+            anyGrouping |= !resolved.participantsPerPackage().isEmpty();
+
+            cardItems.add(ConfirmationCard.Item.builder()
+                    .serviceId(resolved.serviceId())
+                    .serviceName(resolved.serviceName())
+                    .primaryImageUrl(resolved.primaryImageUrl())
+                    .averageRating(resolved.averageRating())
+                    .durationMinutes(resolved.durationMinutes())
+                    .optionId(resolved.optionId())
+                    .optionName(resolved.optionName())
+                    .slotId(resolved.slotId())
+                    .participantsCount(resolved.participants())
+                    .price(resolved.unitPrice())
+                    .partyTotal(resolved.partyTotal())
+                    .date(resolved.canonicalDate())
+                    .quantity(resolved.quantity())
+                    .participantsPerPackage(resolved.participantsPerPackage())
+                    .build());
+
+            Map<String, Object> itemPayload = new LinkedHashMap<>();
+            itemPayload.put("serviceId", resolved.serviceId());
+            if (resolved.serviceName() != null) itemPayload.put("serviceName", resolved.serviceName());
+            if (resolved.primaryImageUrl() != null) itemPayload.put("primaryImageUrl", resolved.primaryImageUrl());
+            if (resolved.averageRating() != null) itemPayload.put("averageRating", resolved.averageRating());
+            if (resolved.durationMinutes() != null) itemPayload.put("durationMinutes", resolved.durationMinutes());
+            itemPayload.put("optionId", resolved.optionId());
+            if (resolved.optionName() != null) itemPayload.put("optionName", resolved.optionName());
+            itemPayload.put("slotId", resolved.slotId());
+            itemPayload.put("date", resolved.canonicalDate());
+            itemPayload.put("participants", resolved.participants());
+            itemPayload.put("quantity", resolved.quantity());
+            itemPayload.put("participantsPerPackage", resolved.participantsPerPackage());
+            itemPayload.put("groupingRequiresConfirmation", !resolved.participantsPerPackage().isEmpty());
+            itemPayload.put("unitPrice", resolved.unitPrice());
+            itemPayload.put("price", resolved.unitPrice());
+            itemPayload.put("partyTotal", resolved.partyTotal());
+            itemPayload.put("weatherForecastTier", resolved.forecastTier());
+            itemPayload.put("weatherAssessment", resolved.weatherAssessment());
+            payloadItems.add(itemPayload);
+        }
+
+        ConfirmationCard card = ConfirmationCard.builder()
+                .id(UUID.randomUUID().toString())
+                .conversationId(conversationId)
+                .ownerId(ownerId)
+                .price(grandTotal)
+                .quantity(cardItems.size())
+                .items(cardItems)
+                .status(ConfirmationCard.STATUS_PENDING)
+                .createdAt(LocalDateTime.now())
+                .locale(language.code())
+                .build();
+        cardStorePort.save(card);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("status", STATUS_CONFIRMATION_PENDING);
+        payload.put("cardId", card.getId());
+        payload.put("itemCount", cardItems.size());
+        payload.put("partyTotal", grandTotal);
+        payload.put("totalParticipants", totalParticipants);
+        payload.put("groupingRequiresConfirmation", anyGrouping);
+        payload.put("items", payloadItems);
+        payload.put("expiresInSeconds", ConfirmationCard.PENDING_TTL.toSeconds());
+        payload.put("message", messages.get("ai.booking.confirmation", language));
+        return objectMapper.writeValueAsString(payload);
+    }
+
+    private String persistAndFormatSingleItem(ResolvedNativeItem resolved, UUID conversationId,
+                                              SupportedLanguage language, UUID ownerId) throws Exception {
+        ConfirmationCard card = ConfirmationCard.builder()
+                .id(UUID.randomUUID().toString())
+                .conversationId(conversationId)
+                .ownerId(ownerId)
+                .serviceId(resolved.serviceId())
+                .serviceName(resolved.serviceName())
+                .primaryImageUrl(resolved.primaryImageUrl())
+                .averageRating(resolved.averageRating())
+                .durationMinutes(resolved.durationMinutes())
+                .optionId(resolved.optionId())
+                .optionName(resolved.optionName())
+                .slotId(resolved.slotId())
+                .participantsCount(resolved.participants())
+                .price(resolved.unitPrice())
+                .quantity(resolved.quantity())
+                .participantsPerPackage(resolved.participantsPerPackage())
+                .date(resolved.canonicalDate())
+                .status(ConfirmationCard.STATUS_PENDING)
+                .createdAt(LocalDateTime.now())
+                .locale(language.code())
+                .build();
+        cardStorePort.save(card);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("status", STATUS_CONFIRMATION_PENDING);
+        payload.put("cardId", card.getId());
+        payload.put("serviceId", resolved.serviceId());
+        if (resolved.serviceName() != null) payload.put("serviceName", resolved.serviceName());
+        if (resolved.primaryImageUrl() != null) payload.put("primaryImageUrl", resolved.primaryImageUrl());
+        if (resolved.averageRating() != null) payload.put("averageRating", resolved.averageRating());
+        if (resolved.durationMinutes() != null) payload.put("durationMinutes", resolved.durationMinutes());
+        payload.put("optionId", resolved.optionId());
+        if (resolved.optionName() != null) payload.put("optionName", resolved.optionName());
+        payload.put("slotId", resolved.slotId());
+        payload.put("date", resolved.canonicalDate());
+        payload.put("participants", resolved.participants());
+        payload.put("quantity", resolved.quantity());
+        payload.put("participantsPerPackage", resolved.participantsPerPackage());
+        payload.put("groupingRequiresConfirmation", !resolved.participantsPerPackage().isEmpty());
+        payload.put("unitPrice", resolved.unitPrice());
+        payload.put("price", resolved.unitPrice());
+        payload.put("partyTotal", resolved.partyTotal());
+        payload.put("expiresInSeconds", ConfirmationCard.PENDING_TTL.toSeconds());
+        payload.put("message", messages.get("ai.booking.confirmation", language));
+        payload.put("weatherForecastTier", resolved.forecastTier());
+        payload.put("weatherAssessment", resolved.weatherAssessment());
+        return objectMapper.writeValueAsString(payload);
+    }
+
+    private ItemResolution resolveNativeItem(JsonNode args, SupportedLanguage language, Integer failedItemIndex) throws Exception {
+        UUID serviceId = parseServiceId(args);
+        String requestedDate = requiredText(args, "date", 100);
+        int participants = requiredParticipants(args);
         if (!args.hasNonNull("option_id") || !args.hasNonNull("slot_id")) {
-            return error("OPTION_AND_SLOT_REQUIRED", "Choose an active option and a current slot before requesting confirmation");
+            return new ItemResolution(null, error("OPTION_AND_SLOT_REQUIRED",
+                    "Choose an active option and a current slot before requesting confirmation"));
         }
         if (participants > 50) throw new IllegalArgumentException("participants must be between 1 and 50");
         UUID optionId = UUID.fromString(requiredText(args, "option_id", 36));
@@ -198,22 +426,26 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
         LocalDate today = LocalDate.now(TravelContext.ZONE);
         if (from.isBefore(today)) throw new IllegalArgumentException("date cannot be in the past");
         if (from.isAfter(today.plusDays(TravelContext.BOOKING_HORIZON_DAYS))) {
-            return error("DATE_OUT_OF_BOOKING_HORIZON",
-                    "Booking dates must be within 90 days from today (DANASEA opens booking slots up to 90 days ahead)");
+            return new ItemResolution(null, error("DATE_OUT_OF_BOOKING_HORIZON",
+                    "Booking dates must be within 90 days from today (DANASEA opens booking slots up to 90 days ahead)"));
         }
         var service = catalog.find(serviceId, new AiCatalogReadApi.Query(null, null, from, from, participants,
                 null, null, null, 1, language));
         var option = service.options().stream().filter(item -> item.id().equals(optionId)).findFirst().orElse(null);
-        if (option == null) return error("OPTION_UNAVAILABLE", "The selected option is not active for this service");
+        if (option == null) {
+            return new ItemResolution(null, error("OPTION_UNAVAILABLE", "The selected option is not active for this service"));
+        }
         var slot = option.slots().stream().filter(item -> item.id().equals(slotId)).findFirst().orElse(null);
-        if (slot == null) return error("SLOT_UNAVAILABLE", "The selected slot is not currently bookable for the party");
+        if (slot == null) {
+            return new ItemResolution(null, error("SLOT_UNAVAILABLE", "The selected slot is not currently bookable for the party"));
+        }
         LocalDate slotDate = slot.date() != null ? slot.date() : from;
         if (slotDate.isBefore(today)) {
             throw new IllegalArgumentException("date cannot be in the past");
         }
         if (slotDate.isAfter(today.plusDays(TravelContext.BOOKING_HORIZON_DAYS))) {
-            return error("DATE_OUT_OF_BOOKING_HORIZON",
-                    "Booking dates must be within 90 days from today (DANASEA opens booking slots up to 90 days ahead)");
+            return new ItemResolution(null, error("DATE_OUT_OF_BOOKING_HORIZON",
+                    "Booking dates must be within 90 days from today (DANASEA opens booking slots up to 90 days ahead)"));
         }
         String canonicalDate = LocalDateTime.of(slotDate, slot.start()).toString();
         long daysAhead = ChronoUnit.DAYS.between(today, slotDate);
@@ -223,42 +455,42 @@ public class RequestBookingConfirmationTool implements ConversationAwareToolExec
             Map<String, Object> unsafePayload = new LinkedHashMap<>();
             unsafePayload.put("error", "SLOT_WEATHER_UNSAFE");
             unsafePayload.put("message", messages.get("ai.booking.weather_unsafe", language));
+            if (failedItemIndex != null) {
+                unsafePayload.put("failedItemIndex", failedItemIndex);
+            }
             unsafePayload.put("serviceId", serviceId);
+            if (failedItemIndex != null && service.name() != null) {
+                unsafePayload.put("serviceName", service.name());
+            }
             unsafePayload.put("slotId", slotId);
             unsafePayload.put("date", canonicalDate);
             unsafePayload.put("weatherForecastTier", forecastTier);
             unsafePayload.put("weatherAssessment", weatherAssessment);
             unsafePayload.put("alternativeSlots", findSafeAlternativeSlots(service, option, slotId, today));
-            return objectMapper.writeValueAsString(unsafePayload);
+            return new ItemResolution(null, objectMapper.writeValueAsString(unsafePayload));
         }
 
         List<Integer> grouping = "PER_PACKAGE".equals(option.pricingUnit())
                 ? ParticipantGrouping.propose(participants, option.maxPaxPerPackage(), option.quantity()) : List.of();
-        ConfirmationCard card = ConfirmationCard.builder().id(UUID.randomUUID().toString()).conversationId(conversationId).ownerId(ownerId)
-                .serviceId(serviceId).optionId(optionId).slotId(slotId).participantsCount(participants)
-                .price(option.unitPrice()).quantity(option.quantity()).participantsPerPackage(grouping).date(canonicalDate)
-                .status(ConfirmationCard.STATUS_PENDING).createdAt(LocalDateTime.now()).locale(language.code()).build();
-        cardStorePort.save(card);
-
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("status", STATUS_CONFIRMATION_PENDING);
-        payload.put("cardId", card.getId());
-        payload.put("serviceId", serviceId);
-        payload.put("optionId", optionId);
-        payload.put("slotId", slotId);
-        payload.put("date", canonicalDate);
-        payload.put("participants", participants);
-        payload.put("quantity", option.quantity());
-        payload.put("participantsPerPackage", grouping);
-        payload.put("groupingRequiresConfirmation", !grouping.isEmpty());
-        payload.put("unitPrice", option.unitPrice());
-        payload.put("price", option.unitPrice());
-        payload.put("partyTotal", option.partyTotal());
-        payload.put("expiresInSeconds", ConfirmationCard.PENDING_TTL.toSeconds());
-        payload.put("message", messages.get("ai.booking.confirmation", language));
-        payload.put("weatherForecastTier", forecastTier);
-        payload.put("weatherAssessment", weatherAssessment);
-        return objectMapper.writeValueAsString(payload);
+        return new ItemResolution(new ResolvedNativeItem(
+                serviceId,
+                service.name(),
+                service.primaryImageUrl(),
+                service.averageRating(),
+                service.durationMinutes(),
+                optionId,
+                option.name(),
+                slotId,
+                canonicalDate,
+                participants,
+                option.quantity(),
+                grouping,
+                option.unitPrice(),
+                option.partyTotal(),
+                forecastTier,
+                weatherAssessment,
+                option.pricingUnit()
+        ), null);
     }
 
     private static boolean isWeatherUnsafe(Map<String, Object> weatherAssessment) {

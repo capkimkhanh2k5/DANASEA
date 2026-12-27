@@ -26,6 +26,7 @@ import { orderService } from '../../services/orderService';
 import { parseMessageAttachment } from '../../utils/messageAttachment';
 import { formatDisplayCode, formatTextWithDisplayCodes } from '../../utils/displayCode';
 import { DanaseaAiMascot } from './DanaseaAiMascot';
+import { sanitizeCustomerAssistantText } from './sanitizeCustomerText';
 
 export const AiChatPopup: React.FC = () => {
   const {
@@ -279,13 +280,13 @@ export const AiChatPopup: React.FC = () => {
     clearHistory();
   };
 
-  const renderMessageContent = (msg: AiChatMessage) => {
+  const renderMessageContent = (msg: AiChatMessage, userContext?: string) => {
     if (msg.id === 'welcome-msg') {
       return isEn
         ? 'Ask anything about Da Nang marine tours, ocean weather, your bookings, or trip planning.'
         : 'Hỏi bất kỳ điều gì về tour biển Đà Nẵng, thời tiết sóng gió, đơn hàng của bạn hoặc lên lịch trình.';
     }
-    return msg.content;
+    return sanitizeCustomerAssistantText(msg.content, userContext);
   };
 
   return (
@@ -489,12 +490,21 @@ export const AiChatPopup: React.FC = () => {
               </div>
             ) : (
               <div className="px-4 py-4 space-y-4">
-                {visibleMessages.map((msg) => {
+                {visibleMessages.map((msg, msgIndex) => {
                   const { attachment, text } = msg.pinnedContext
                     ? { attachment: msg.pinnedContext, text: msg.content }
                     : parseMessageAttachment(msg.content);
 
-                  const aiText = msg.role === 'user' ? '' : renderMessageContent(msg);
+                  let precedingUserText: string | undefined;
+                  if (msg.role !== 'user') {
+                    for (let j = msgIndex - 1; j >= 0; j--) {
+                      if (visibleMessages[j]?.role === 'user') {
+                        precedingUserText = visibleMessages[j].content;
+                        break;
+                      }
+                    }
+                  }
+                  const aiText = msg.role === 'user' ? '' : renderMessageContent(msg, precedingUserText);
                   if (
                     msg.role !== 'user' &&
                     !aiText.trim() &&

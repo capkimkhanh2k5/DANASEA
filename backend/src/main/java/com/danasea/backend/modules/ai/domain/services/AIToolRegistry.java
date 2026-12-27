@@ -106,17 +106,33 @@ public class AIToolRegistry {
             ),
             Map.of(
                 "name", "request_booking_confirmation",
-                "description", "Render an interactive booking confirmation card for an explicit user booking request. Only call once the user has identified a specific service/activity, travel date, and number of participants, and you have verified current option_id and slot_id from live data. If the user only expresses generic booking intent without specifying what they want to book, ask clarifying questions first.",
+                "description", "Render an interactive booking confirmation card for an explicit user booking request. Only call once the user has identified specific service(s)/activity(ies), travel date(s), and number of participants, and you have verified current option_id and slot_id from live data. For a single service/slot, pass top-level service_id, option_id, slot_id, date, and participants. When booking 2 or more services or time slots together, ALWAYS pass all of them inside the items array in ONE single call so the UI renders ONE unified confirmation card and holds them atomically in a single booking. If the user only expresses generic booking intent without specifying what they want to book, ask clarifying questions first.",
                 "parameters", Map.of(
                     "type", "object",
                     "properties", Map.of(
-                        "service_id", Map.of("type", "string", "description", "The ID of the service to book"),
-                        "date", Map.of("type", "string", "description", "Booking date in YYYY-MM-DD format"),
-                        "option_id", Map.of("type", "string", "description", "Active option ID from current service data"),
-                        "slot_id", Map.of("type", "string", "description", "Current bookable slot ID from live availability data"),
-                        "participants", Map.of("type", "integer", "description", "Explicit number of participants requested by the user")
+                        "service_id", Map.of("type", "string", "description", "The ID of the service to book (single-item booking)"),
+                        "date", Map.of("type", "string", "description", "Booking date in YYYY-MM-DD format (single-item booking)"),
+                        "option_id", Map.of("type", "string", "description", "Active option ID from current service data (single-item booking)"),
+                        "slot_id", Map.of("type", "string", "description", "Current bookable slot ID from live availability data (single-item booking)"),
+                        "participants", Map.of("type", "integer", "description", "Explicit number of participants requested by the user (single-item booking)"),
+                        "items", Map.of(
+                            "type", "array",
+                            "maxItems", 10,
+                            "description", "List of services/slots to book together in ONE unified booking hold and confirmation card",
+                            "items", Map.of(
+                                "type", "object",
+                                "properties", Map.of(
+                                    "service_id", Map.of("type", "string", "description", "The ID of the service to book"),
+                                    "date", Map.of("type", "string", "description", "Booking date in YYYY-MM-DD format"),
+                                    "option_id", Map.of("type", "string", "description", "Active option ID from current service data"),
+                                    "slot_id", Map.of("type", "string", "description", "Current bookable slot ID from live availability data"),
+                                    "participants", Map.of("type", "integer", "description", "Explicit number of participants requested by the user")
+                                ),
+                                "required", List.of("service_id", "option_id", "slot_id", "date", "participants")
+                            )
+                        )
                     ),
-                    "required", List.of("service_id", "option_id", "slot_id", "date", "participants")
+                    "required", List.of()
                 )
             ),
             Map.of(
