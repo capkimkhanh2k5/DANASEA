@@ -808,6 +808,17 @@
   color: #dc2626;
 }
 
+.copilot-artifact-stat-value--amber {
+  color: #b45309;
+}
+
+.copilot-artifact-stat-sub {
+  font-size: 10px;
+  color: #64748b;
+  line-height: 1.3;
+  margin-top: 2px;
+}
+
 /* Chart */
 .copilot-chart-wrapper {
   position: relative;
@@ -914,6 +925,10 @@
 
 .copilot-chart-legend-dot--payout {
   background-color: #64748b;
+}
+
+.copilot-chart-legend-dot--subsidy {
+  background-color: #d97706;
 }
 
 /* Table */

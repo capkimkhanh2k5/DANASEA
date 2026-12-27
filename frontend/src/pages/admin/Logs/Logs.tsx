@@ -70,14 +70,14 @@ const ACTIVE_BE_ACTIONS: { value: LogActionFilter; label: string }[] = [
   { value: 'COMPLETE_SUB_ORDER_NO_SHOW', label: 'Đơn dịch vụ khách vắng mặt (No-show)' },
   { value: 'DISPATCH_OVERDUE_SLOT', label: 'Điều phối khung giờ quá hạn' },
   { value: 'EARLY_DISPATCH_SLOT', label: 'Điều phối khung giờ sớm' },
+  { value: 'DISCOUNT_CODE_CREATED', label: 'Tạo mã giảm giá' },
+  { value: 'DISCOUNT_CODE_UPDATED', label: 'Cập nhật mã giảm giá' },
 ];
 
 // Planned actions that do not yet emit backend audit logs
 const PLANNED_ACTIONS: { value: LogActionFilter; label: string }[] = [
   { value: 'VERIFY_VENDOR', label: 'Xác minh đối tác (Chưa có log BE)' },
   { value: 'PROCESS_REFUND', label: 'Xử lý hoàn tiền (Chưa có log BE)' },
-  { value: 'CREATE_PROMOTION', label: 'Tạo mã khuyến mãi (Chưa có log BE)' },
-  { value: 'UPDATE_PROMOTION', label: 'Cập nhật khuyến mãi (Chưa có log BE)' },
   { value: 'ADMIN_LOGIN', label: 'Đăng nhập quản trị (Chưa có log BE)' },
 ];
 
@@ -98,12 +98,11 @@ const ACTIVE_BE_ENTITIES: { value: LogEntityFilter; label: string }[] = [
   { value: 'USER', label: 'Tài khoản người dùng' },
   { value: 'ORDER', label: 'Đơn hàng' },
   { value: 'FLASH_SALE', label: 'Flash Sale' },
+  { value: 'DISCOUNT_CODE', label: 'Mã giảm giá' },
 ];
 
 // Planned entity types (not yet actively logged)
-const PLANNED_ENTITIES: { value: LogEntityFilter; label: string }[] = [
-  { value: 'PROMOTION', label: 'Mã khuyến mãi (Chưa có log BE)' },
-];
+const PLANNED_ENTITIES: { value: LogEntityFilter; label: string }[] = [];
 
 export function Logs() {
   // State
@@ -408,13 +407,15 @@ export function Logs() {
                     </option>
                   ))}
                 </optgroup>
-                <optgroup label="Đối tượng dự kiến (Chưa có log BE)">
-                  {plannedEntityOptions.map(opt => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </optgroup>
+                {plannedEntityOptions.length > 0 && (
+                  <optgroup label="Đối tượng dự kiến (Chưa có log BE)">
+                    {plannedEntityOptions.map(opt => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
 

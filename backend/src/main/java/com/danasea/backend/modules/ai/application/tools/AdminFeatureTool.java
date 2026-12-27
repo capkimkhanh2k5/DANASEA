@@ -129,6 +129,7 @@ public class AdminFeatureTool implements ToolExecutor {
             Object result = switch (name) {
                 case "admin_platform_dashboard" -> adminAiData.getPlatformDashboardMetrics();
                 case "admin_revenue_timeseries" -> adminAiData.getRevenueTimeSeries(from, to, groupBy);
+                case "admin_voucher_budget_summary" -> adminAiData.getVoucherBudgetSummary();
                 case "admin_booking_cancellation_breakdown" -> adminAiData.getBookingCancellationBreakdown(from, to, groupBy);
                 case "admin_vendor_diagnostics" -> {
                     UUID vendorId = args.hasNonNull("vendorId") ? resolveVendorUuid(args.get("vendorId").asText()) : null;

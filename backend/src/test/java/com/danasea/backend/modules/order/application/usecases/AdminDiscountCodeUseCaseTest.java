@@ -40,7 +40,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
+import com.danasea.backend.modules.audit.application.api.AuditLogInternalApi;
 import com.danasea.backend.modules.order.domain.exceptions.InvalidDiscountException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import com.danasea.backend.modules.order.domain.models.DiscountScope;
 import com.danasea.backend.modules.order.domain.models.DiscountSponsorType;
 import com.danasea.backend.modules.order.domain.models.DiscountType;
@@ -1035,6 +1038,49 @@ class AdminDiscountCodeUseCaseTest {
         DiscountCodeResponse cleared = useCase.updateDiscountCode(discountId, clearBudgetReq);
         assertThat(cleared.totalBudget()).isNull();
         assertThat(cleared.remainingBudget()).isNull();
+    }
+
+    @Test
+    @DisplayName("createDiscountCode and updateDiscountCode record structured JSON audit log metadata")
+    void discountLifecycleRecordsStructuredJsonAuditLog() {
+        AuditLogInternalApi auditApi = mock(AuditLogInternalApi.class);
+        useCase.setAuditLogInternalApi(auditApi);
+
+        UUID actorId = UUID.randomUUID();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(actorId.toString(), null, List.of()));
+
+        try {
+            when(discountCodeRepository.existsByCodeIgnoreCase("BUDGETLOG")).thenReturn(false);
+            when(discountCodeRepository.save(any())).thenAnswer(inv -> {
+                DiscountCodeJpaEntity e = inv.getArgument(0);
+                if (e.getId() == null) e.setId(discountId);
+                return e;
+            });
+
+            CreateDiscountCodeRequest createReq = new CreateDiscountCodeRequest(
+                    "BUDGETLOG", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                    DiscountType.FIXED, new BigDecimal("50000"), new BigDecimal("200000"), null,
+                    100, 1, null, OffsetDateTime.now().plusDays(14), true, null, new BigDecimal("5000000"));
+            useCase.createDiscountCode(createReq);
+
+            ArgumentCaptor<String> metaCaptor = ArgumentCaptor.forClass(String.class);
+            verify(auditApi).recordAuditLog(
+                    ArgumentMatchers.eq(actorId),
+                    ArgumentMatchers.eq("DISCOUNT_CODE_CREATED"),
+                    ArgumentMatchers.eq("DISCOUNT_CODE"),
+                    ArgumentMatchers.eq(discountId),
+                    metaCaptor.capture());
+
+            String createMeta = metaCaptor.getValue();
+            assertThat(createMeta).startsWith("{")
+                    .contains("\"code\":\"BUDGETLOG\"")
+                    .contains("\"scope\":\"PLATFORM\"")
+                    .contains("\"totalBudget\":5000000")
+                    .contains("\"spentBudget\":0");
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     private static Stream<Arguments> vendorForbiddenFieldEdits() {

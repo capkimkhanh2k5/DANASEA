@@ -256,6 +256,7 @@ final class CopilotToolInvocationHelper {
             case "admin_order_risk_assessment" -> "ADMIN_ORDER_RISK_ASSESSMENT_CARD";
             case "admin_dispute_summarize" -> "ADMIN_DISPUTE_BRIEF_CARD";
             case "admin_platform_dashboard", "admin_risk_and_support_queue_overview" -> "ADMIN_KPI_SUMMARY_CARD";
+            case "admin_voucher_budget_summary" -> "ADMIN_VOUCHER_BUDGET_CARD";
             case "vendor_text_assessment", "admin_text_assessment" -> "COPILOT_CONTENT_ASSESSMENT_CARD";
             case "vendor_dashboard_summary", "vendor_revenue_and_bookings" -> "VENDOR_KPI_SUMMARY_CARD";
             case "vendor_service_count" -> "VENDOR_SERVICE_COUNT_CARD";

@@ -2,9 +2,14 @@ package com.danasea.backend.modules.order.application.usecases;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import jakarta.persistence.criteria.Predicate;
 
@@ -35,6 +40,8 @@ import com.danasea.backend.security.infrastructure.SecurityUtils;
 
 @Service
 public class AdminDiscountCodeUseCase {
+
+    private static final ObjectMapper AUDIT_JSON_MAPPER = JsonMapper.builder().build();
 
     private final JpaDiscountCodeRepository discountCodeRepository;
     private final JpaServiceRepository serviceRepository;
@@ -218,16 +225,30 @@ public class AdminDiscountCodeUseCase {
             return;
         }
         SecurityUtils.getCurrentUserId().ifPresent(actorId -> {
+            String metadata = buildAuditMetadata(entity);
+            auditLogInternalApi.recordAuditLog(actorId, action, "DISCOUNT_CODE", entity.getId(), metadata);
+        });
+    }
+
+    private static String buildAuditMetadata(DiscountCodeJpaEntity entity) {
+        try {
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("code", entity.getCode());
+            meta.put("scope", entity.getScope() != null ? entity.getScope().name() : null);
+            meta.put("sponsorType", entity.getSponsorType() != null ? entity.getSponsorType().name() : null);
+            meta.put("discountType", entity.getDiscountType() != null ? entity.getDiscountType().name() : null);
+            meta.put("discountValue", entity.getDiscountValue());
+            meta.put("totalBudget", entity.getTotalBudget() != null ? entity.getTotalBudget() : "UNLIMITED");
+            meta.put("spentBudget", entity.getSpentBudget() != null ? entity.getSpentBudget() : BigDecimal.ZERO);
+            meta.put("isActive", entity.getIsActive());
+            return AUDIT_JSON_MAPPER.writeValueAsString(meta);
+        } catch (Exception ex) {
             String budgetMeta = entity.getTotalBudget() != null
                     ? entity.getTotalBudget().toPlainString()
                     : "UNLIMITED";
-            String metadata = String.format("code=%s;scope=%s;budget=%s",
+            return String.format("code=%s;scope=%s;budget=%s",
                     entity.getCode(), entity.getScope(), budgetMeta);
-            if (metadata.length() > 250) {
-                metadata = metadata.substring(0, 250);
-            }
-            auditLogInternalApi.recordAuditLog(actorId, action, "DISCOUNT_CODE", entity.getId(), metadata);
-        });
+        }
     }
 
     private void validateConfiguration(DiscountCodeJpaEntity entity, boolean isCreate) {
