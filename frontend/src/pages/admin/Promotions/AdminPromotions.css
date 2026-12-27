@@ -344,6 +344,19 @@
   background: #ef4444;
 }
 
+.admin-promotions__progress-fill--budget {
+  background: #0284c7;
+}
+
+.admin-promotions__budget-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed #e2e8f0;
+}
+
 /* Dates */
 .admin-promotions__date {
   font-size: 13px;

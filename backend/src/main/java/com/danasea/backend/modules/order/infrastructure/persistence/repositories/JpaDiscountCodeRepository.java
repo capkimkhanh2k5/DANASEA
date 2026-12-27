@@ -16,6 +16,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +34,11 @@ public interface JpaDiscountCodeRepository extends JpaRepository<DiscountCodeJpa
               AND (d.validFrom IS NULL OR d.validFrom <= :now)
               AND (d.validTo IS NULL OR d.validTo > :now)
               AND (d.maxUses IS NULL OR COALESCE(d.usedCount, 0) < d.maxUses)
+              AND (d.totalBudget IS NULL
+                   OR (d.discountType = com.danasea.backend.modules.order.domain.models.DiscountType.FIXED
+                       AND (d.totalBudget - COALESCE(d.spentBudget, 0)) >= d.discountValue)
+                   OR (d.discountType <> com.danasea.backend.modules.order.domain.models.DiscountType.FIXED
+                       AND COALESCE(d.spentBudget, 0) < d.totalBudget))
             ORDER BY d.discountValue DESC, d.createdAt DESC
             """)
     List<DiscountCodeJpaEntity> findActivePublicDiscounts(
@@ -73,4 +79,20 @@ public interface JpaDiscountCodeRepository extends JpaRepository<DiscountCodeJpa
     @Query(value = "UPDATE discount_codes SET used_count = CASE WHEN used_count > 0 THEN used_count - 1 ELSE 0 END, "
             + "updated_at = CURRENT_TIMESTAMP WHERE id = :id", nativeQuery = true)
     int decrementUsedCount(@Param("id") UUID id);
+
+    @Modifying
+    @Query(value = "UPDATE discount_codes SET used_count = COALESCE(used_count, 0) + 1, "
+            + "spent_budget = COALESCE(spent_budget, 0) + :amount, updated_at = CURRENT_TIMESTAMP "
+            + "WHERE id = :id "
+            + "AND (max_uses IS NULL OR COALESCE(used_count, 0) < max_uses) "
+            + "AND (total_budget IS NULL OR COALESCE(spent_budget, 0) + :amount <= total_budget)", nativeQuery = true)
+    int reserveUsageAndBudget(@Param("id") UUID id, @Param("amount") BigDecimal amount);
+
+    @Modifying
+    @Query(value = "UPDATE discount_codes SET "
+            + "used_count = CASE WHEN used_count > 0 THEN used_count - 1 ELSE 0 END, "
+            + "spent_budget = CASE WHEN COALESCE(spent_budget, 0) >= :amount "
+            + "THEN COALESCE(spent_budget, 0) - :amount ELSE 0 END, "
+            + "updated_at = CURRENT_TIMESTAMP WHERE id = :id", nativeQuery = true)
+    int releaseUsageAndBudget(@Param("id") UUID id, @Param("amount") BigDecimal amount);
 }

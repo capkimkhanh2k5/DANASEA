@@ -78,6 +78,12 @@ public class DiscountCodeJpaEntity extends BaseJpaEntity {
     @Column(name = "max_uses_per_user")
     private Integer maxUsesPerUser;
 
+    @Column(name = "total_budget", precision = 19, scale = 2)
+    private BigDecimal totalBudget;
+
+    @Column(name = "spent_budget", nullable = false, precision = 19, scale = 2)
+    private BigDecimal spentBudget = BigDecimal.ZERO;
+
     @Column(name = "valid_from")
     private OffsetDateTime validFrom;
 

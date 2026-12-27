@@ -971,6 +971,72 @@ class AdminDiscountCodeUseCaseTest {
                 .hasMessageContaining("Personal and compensation vouchers cannot be edited.");
     }
 
+    @Test
+    @DisplayName("createDiscountCode and updateDiscountCode manage totalBudget, spentBudget, remainingBudget and enforce budget rules")
+    void createAndUpdateDiscountCodeBudgetRules() {
+        when(discountCodeRepository.existsByCodeIgnoreCase("BUDGET10M")).thenReturn(false);
+        when(discountCodeRepository.save(any())).thenAnswer(inv -> {
+            DiscountCodeJpaEntity e = inv.getArgument(0);
+            if (e.getId() == null) {
+                e.setId(discountId);
+            }
+            return e;
+        });
+
+        CreateDiscountCodeRequest createReq = new CreateDiscountCodeRequest(
+                "BUDGET10M", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                DiscountType.FIXED, new BigDecimal("50000"), new BigDecimal("100000"), null,
+                500, 1, null, null, true, null, new BigDecimal("10000000"));
+        DiscountCodeResponse created = useCase.createDiscountCode(createReq);
+        assertThat(created.totalBudget()).isEqualByComparingTo("10000000");
+        assertThat(created.spentBudget()).isEqualByComparingTo("0");
+        assertThat(created.remainingBudget()).isEqualByComparingTo("10000000");
+
+        when(discountCodeRepository.existsByCodeIgnoreCase("BUDGET_SMALL")).thenReturn(false);
+        CreateDiscountCodeRequest fixedBudgetTooSmall = new CreateDiscountCodeRequest(
+                "BUDGET_SMALL", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                DiscountType.FIXED, new BigDecimal("50000"), new BigDecimal("100000"), null,
+                10, 1, null, null, true, null, new BigDecimal("40000"));
+        assertThatThrownBy(() -> useCase.createDiscountCode(fixedBudgetTooSmall))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_BUDGET_BELOW_MIN_DISCOUNT");
+
+        when(discountCodeRepository.existsByCodeIgnoreCase("BUDGET_CAP_SMALL")).thenReturn(false);
+        CreateDiscountCodeRequest pctBudgetTooSmall = new CreateDiscountCodeRequest(
+                "BUDGET_CAP_SMALL", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                DiscountType.PERCENTAGE, new BigDecimal("20"), BigDecimal.ZERO, new BigDecimal("100000"),
+                10, 1, null, null, true, null, new BigDecimal("90000"));
+        assertThatThrownBy(() -> useCase.createDiscountCode(pctBudgetTooSmall))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_BUDGET_BELOW_MAX_CAP");
+
+        DiscountCodeJpaEntity existing = createValidPlatformEntity();
+        existing.setTotalBudget(new BigDecimal("500000"));
+        existing.setSpentBudget(new BigDecimal("200000"));
+        when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(existing));
+
+        UpdateDiscountCodeRequest belowSpentReq = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, null, null, null, null,
+                new BigDecimal("150000"), null);
+        assertThatThrownBy(() -> useCase.updateDiscountCode(discountId, belowSpentReq))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "TOTAL_BUDGET_LESS_THAN_SPENT");
+
+        UpdateDiscountCodeRequest raiseBudgetReq = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, null, null, null, null,
+                new BigDecimal("800000"), null);
+        DiscountCodeResponse raised = useCase.updateDiscountCode(discountId, raiseBudgetReq);
+        assertThat(raised.totalBudget()).isEqualByComparingTo("800000");
+        assertThat(raised.remainingBudget()).isEqualByComparingTo("600000");
+
+        UpdateDiscountCodeRequest clearBudgetReq = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, null, null, null, null,
+                null, true);
+        DiscountCodeResponse cleared = useCase.updateDiscountCode(discountId, clearBudgetReq);
+        assertThat(cleared.totalBudget()).isNull();
+        assertThat(cleared.remainingBudget()).isNull();
+    }
+
     private static Stream<Arguments> vendorForbiddenFieldEdits() {
         OffsetDateTime now = OffsetDateTime.now();
         return Stream.of(
@@ -993,7 +1059,13 @@ class AdminDiscountCodeUseCaseTest {
                 Arguments.of("clearMaxDiscountAmount", new UpdateDiscountCodeRequest(
                         null, null, null, null, null, null, null, null, false, true, false)),
                 Arguments.of("clearMaxUsesPerUser", new UpdateDiscountCodeRequest(
-                        null, null, null, null, null, null, null, null, false, false, true))
+                        null, null, null, null, null, null, null, null, false, false, true)),
+                Arguments.of("totalBudget", new UpdateDiscountCodeRequest(
+                        null, null, null, null, null, null, null, null, null, null, null,
+                        new BigDecimal("1000000.00"), false)),
+                Arguments.of("clearTotalBudget", new UpdateDiscountCodeRequest(
+                        null, null, null, null, null, null, null, null, null, null, null,
+                        null, true))
         );
     }
 

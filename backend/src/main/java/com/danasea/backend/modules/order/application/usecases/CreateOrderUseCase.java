@@ -321,10 +321,19 @@ public class CreateOrderUseCase {
                 }
             }
 
-            // The voucher lock serializes global and per-customer reservations.
-            int updated = discountCodeRepository.incrementUsedCount(appliedCodeEntity.getId());
+            // The voucher lock serializes global, budget, and per-customer reservations.
+            int updated = discountCodeRepository.reserveUsageAndBudget(
+                    appliedCodeEntity.getId(), allocationResult.totalDiscountAmount());
             if (updated == 0) {
-                throw new InvalidDiscountException("DISCOUNT_QUOTA_EXCEEDED", "Discount code usage quota is exhausted.");
+                boolean quotaExhausted = appliedCodeEntity.getMaxUses() != null
+                        && (appliedCodeEntity.getUsedCount() == null
+                            || appliedCodeEntity.getUsedCount() >= appliedCodeEntity.getMaxUses());
+                if (!quotaExhausted && appliedCodeEntity.getTotalBudget() != null) {
+                    throw new InvalidDiscountException("DISCOUNT_BUDGET_EXHAUSTED",
+                            "Discount code budget is exhausted.");
+                }
+                throw new InvalidDiscountException("DISCOUNT_QUOTA_EXCEEDED",
+                        "Discount code usage quota is exhausted.");
             }
         }
 

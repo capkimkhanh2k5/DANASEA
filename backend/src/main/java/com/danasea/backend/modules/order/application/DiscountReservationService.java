@@ -1,10 +1,12 @@
 package com.danasea.backend.modules.order.application;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.danasea.backend.modules.order.infrastructure.persistence.entities.DiscountRedemptionJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountCodeRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountRedemptionRepository;
 
@@ -24,9 +26,12 @@ public class DiscountReservationService {
             return;
         }
         codes.findByIdForUpdate(codeId).orElseThrow(() -> new IllegalStateException("Reserved discount code was not found."));
-        // Only the transaction that removes the reservation may return its quota.
+        BigDecimal reservedAmount = redemptions.findByMasterOrderIdAndDiscountCodeId(orderId, codeId)
+                .map(DiscountRedemptionJpaEntity::getAmountDeducted)
+                .orElse(BigDecimal.ZERO);
+        // Only the transaction that removes the reservation may return its quota and budget.
         if (redemptions.releaseReservation(orderId, codeId) > 0) {
-            codes.decrementUsedCount(codeId);
+            codes.releaseUsageAndBudget(codeId, reservedAmount);
         }
     }
 }

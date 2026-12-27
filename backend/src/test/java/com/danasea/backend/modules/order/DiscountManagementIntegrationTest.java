@@ -342,7 +342,7 @@ class DiscountManagementIntegrationTest {
             when(bookingLookupPort.findBookingForOrderForUpdate(bookingId)).thenReturn(Optional.of(booking));
             when(discountCodeRepository.findByCodeForUpdate("DISCOUNT10")).thenReturn(Optional.of(codeEntity));
             when(discountRedemptionRepository.countByDiscountCodeIdAndCustomerId(codeEntity.getId(), customerId)).thenReturn(0L);
-            when(discountCodeRepository.incrementUsedCount(codeEntity.getId())).thenReturn(1);
+            when(discountCodeRepository.reserveUsageAndBudget(eq(codeEntity.getId()), any())).thenReturn(1);
             when(commissionPolicyPort.getCommissionRate(vendorId)).thenReturn(new BigDecimal("0.10"));
 
             when(masterOrderRepository.save(any())).thenAnswer(invocation -> {
@@ -371,7 +371,7 @@ class DiscountManagementIntegrationTest {
             assertThat(result.subOrders().get(0).vendorPayoutAmount()).isEqualByComparingTo("900000.00");
 
             verify(discountRedemptionRepository, times(1)).save(any(DiscountRedemptionJpaEntity.class));
-            verify(discountCodeRepository, times(1)).incrementUsedCount(codeEntity.getId());
+            verify(discountCodeRepository, times(1)).reserveUsageAndBudget(eq(codeEntity.getId()), any());
         }
     }
 }

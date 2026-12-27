@@ -14,6 +14,9 @@ import {
   Layers,
   ShieldAlert,
   Store,
+  Wallet,
+  TicketCheck,
+  TrendingUp,
 } from 'lucide-react';
 import { adminDiscountCodeService, getAdminDiscountError } from '../../../services/adminDiscountCodeService';
 import { adminCategoryService } from '../../../services/adminCategoryService';
@@ -41,6 +44,7 @@ import {
   validatePromotionForm,
   promotionStatus,
   isPromotionDepleted,
+  isPromotionBudgetDepleted,
   getVietnamTodayString,
   getLastDayOfMonth,
   toVietnamDateString,
@@ -49,10 +53,11 @@ import {
   computeNextValidToOnStartChange,
   parseOptionalMoneyAmount,
   parseOptionalPositiveInt,
+  computeVoucherBudgetSummary,
   type PromotionStatusFilter,
   type PromotionTypeFilter,
   type PromotionTargetScope,
-  mapDtoToDiscountCode, sponsorLabel, usagePercent,
+  mapDtoToDiscountCode, sponsorLabel, usagePercent, budgetPercent,
   type DiscountCode, type PromotionFormData,
 } from './promotionsModel';
 import './AdminPromotions.css';
@@ -113,6 +118,7 @@ export function AdminPromotions() {
       maxDiscountAmount: '',
       maxUses: 500,
       maxUsesPerUser: '1',
+      totalBudget: '',
       validFrom: today,
       validTo: getLastDayOfMonth(today),
       isActive: true,
@@ -166,6 +172,11 @@ export function AdminPromotions() {
     return counts;
   }, [promotions]);
 
+  const budgetSummary = useMemo(
+    () => computeVoucherBudgetSummary(promotions),
+    [promotions]
+  );
+
   const activeCategories = useMemo(
     () => categories.filter(c => c.isActive),
     [categories]
@@ -212,6 +223,7 @@ export function AdminPromotions() {
       maxDiscountAmount: '',
       maxUses: 500,
       maxUsesPerUser: '1',
+      totalBudget: '',
       validFrom: today,
       validTo: endOfMonth,
       isActive: true,
@@ -240,6 +252,7 @@ export function AdminPromotions() {
       maxDiscountAmount: promo.maxDiscountAmount && promo.maxDiscountAmount > 0 ? String(promo.maxDiscountAmount) : '',
       maxUses: promo.maxUses,
       maxUsesPerUser: promo.maxUsesPerUser && promo.maxUsesPerUser > 0 ? String(promo.maxUsesPerUser) : '',
+      totalBudget: promo.totalBudget != null && promo.totalBudget > 0 ? String(promo.totalBudget) : '',
       validFrom: toVietnamDateString(promo.validFrom),
       validTo: toVietnamDateString(promo.validTo),
       isActive: promo.isActive,
@@ -281,7 +294,7 @@ export function AdminPromotions() {
       setFormError('Không thể bỏ hạn mức đã đặt. Vui lòng nhập số lượt tối đa.');
       return;
     }
-    const validation = validatePromotionForm(formData);
+    const validation = validatePromotionForm(formData, undefined, editingPromo?.spentBudget ?? null);
     if (!validation.valid) {
       setFormError(validation.error || 'Dữ liệu không hợp lệ');
       return;
@@ -291,6 +304,7 @@ export function AdminPromotions() {
     const parsedMaxCap =
       formData.discountType === 'PERCENTAGE' ? parseOptionalMoneyAmount(formData.maxDiscountAmount) : null;
     const parsedMaxUsesPerUser = parseOptionalPositiveInt(formData.maxUsesPerUser);
+    const parsedTotalBudget = parseOptionalMoneyAmount(formData.totalBudget ?? '');
 
     mutationLock.current = true;
     setSaving(true);
@@ -319,6 +333,11 @@ export function AdminPromotions() {
               ? parsedMaxUsesPerUser
               : undefined,
           clearMaxUsesPerUser: parsedMaxUsesPerUser === null,
+          totalBudget:
+            parsedTotalBudget !== null && Number.isFinite(parsedTotalBudget) && parsedTotalBudget > 0
+              ? parsedTotalBudget
+              : undefined,
+          clearTotalBudget: parsedTotalBudget === null && editingPromo.totalBudget != null,
           validFrom: nextValidFrom,
           validTo: nextValidTo,
           isActive: formData.isActive,
@@ -340,6 +359,10 @@ export function AdminPromotions() {
           maxUsesPerUser:
             parsedMaxUsesPerUser !== null && Number.isInteger(parsedMaxUsesPerUser) && parsedMaxUsesPerUser > 0
               ? parsedMaxUsesPerUser
+              : undefined,
+          totalBudget:
+            parsedTotalBudget !== null && Number.isFinite(parsedTotalBudget) && parsedTotalBudget > 0
+              ? parsedTotalBudget
               : undefined,
           validFrom: toVietnamStartOfDayIso(formData.validFrom),
           validTo: toVietnamEndOfDayIso(formData.validTo),
@@ -400,6 +423,54 @@ export function AdminPromotions() {
 
   return (
     <div className="admin-promotions">
+      {/* KPI Strip: Budget & Redemption Governance */}
+      <div className="admin-promotions__metrics" aria-label="Tổng quan ngân sách khuyến mãi">
+        <div className="admin-promotions__metric-card">
+          <div className="admin-promotions__metric-header">
+            <span className="admin-promotions__metric-label">Mã đang áp dụng</span>
+            <span className="admin-promotions__metric-icon admin-promotions__metric-icon--primary">
+              <TicketCheck size={17} aria-hidden="true" />
+            </span>
+          </div>
+          <div className="admin-promotions__metric-value">
+            {loading ? '—' : `${budgetSummary.activeCount} / ${budgetSummary.totalCount}`}
+          </div>
+          <div className="admin-promotions__metric-desc">
+            {loading ? 'Đang tổng hợp…' : `${budgetSummary.activePlatformCount} mã toàn sàn đang chạy`}
+          </div>
+        </div>
+
+        <div className="admin-promotions__metric-card">
+          <div className="admin-promotions__metric-header">
+            <span className="admin-promotions__metric-label">Tổng lượt sử dụng</span>
+            <span className="admin-promotions__metric-icon admin-promotions__metric-icon--info">
+              <TrendingUp size={17} aria-hidden="true" />
+            </span>
+          </div>
+          <div className="admin-promotions__metric-value">
+            {loading ? '—' : budgetSummary.totalRedemptions.toLocaleString('vi-VN')}
+          </div>
+          <div className="admin-promotions__metric-desc">
+            Tổng lượt khách đã áp dụng trên hệ thống
+          </div>
+        </div>
+
+        <div className="admin-promotions__metric-card">
+          <div className="admin-promotions__metric-header">
+            <span className="admin-promotions__metric-label">Ngân sách sàn đã chi</span>
+            <span className="admin-promotions__metric-icon admin-promotions__metric-icon--warning">
+              <Wallet size={17} aria-hidden="true" />
+            </span>
+          </div>
+          <div className="admin-promotions__metric-value">
+            {loading ? '—' : `${budgetSummary.platformSpentBudget.toLocaleString('vi-VN')} ₫`}
+          </div>
+          <div className="admin-promotions__metric-desc">
+            Trừ trực tiếp vào doanh thu ròng của sàn
+          </div>
+        </div>
+      </div>
+
       {/* Filter Tabs */}
       <AdminFilterTabs
         label="Lọc trạng thái mã khuyến mãi"
@@ -519,7 +590,7 @@ export function AdminPromotions() {
                 <tr>
                   <th>Mã ưu đãi & Phạm vi</th>
                   <th>Mức giảm</th>
-                  <th>Tiến độ sử dụng</th>
+                  <th>Tiến độ & Ngân sách</th>
                   <th>Thời hạn áp dụng</th>
                   <th>Trạng thái</th>
                   <th style={{ textAlign: 'center', width: '96px' }}>Thao tác</th>
@@ -529,7 +600,15 @@ export function AdminPromotions() {
                 {paginatedPromotions.map((promo) => {
                   const status = promotionStatus(promo);
                   const isDepleted = isPromotionDepleted(promo);
+                  const isBudgetDepleted = isPromotionBudgetDepleted(promo);
+                  const isUsesDepleted =
+                    promo.maxUses != null &&
+                    promo.maxUses > 0 &&
+                    promo.usedCount != null &&
+                    promo.usedCount >= promo.maxUses;
                   const progressPct = usagePercent(promo);
+                  const spentPct = budgetPercent(promo);
+                  const spentAmt = promo.spentBudget ?? 0;
 
                   return (
                     <tr key={promo.id} className="admin-promotions__row">
@@ -603,8 +682,8 @@ export function AdminPromotions() {
                         </div>
                       </td>
 
-                      {/* Usage Progress */}
-                      <td data-label="Lượt sử dụng">
+                      {/* Usage & Budget Progress */}
+                      <td data-label="Tiến độ & Ngân sách">
                         <div className="admin-promotions__usage">
                           <div className="admin-promotions__usage-text">
                             <span>
@@ -615,11 +694,38 @@ export function AdminPromotions() {
                           {progressPct !== null && <div className="admin-promotions__progress-bar">
                             <div
                               className={`admin-promotions__progress-fill ${
-                                isDepleted ? 'admin-promotions__progress-fill--depleted' : ''
+                                isUsesDepleted || isDepleted ? 'admin-promotions__progress-fill--depleted' : ''
                               }`}
                               style={{ width: `${progressPct}%` }}
                             />
                           </div>}
+
+                          <div className="admin-promotions__budget-meta">
+                            {promo.totalBudget != null && promo.totalBudget > 0 ? (
+                              <>
+                                <div className="admin-promotions__usage-text">
+                                  <span>
+                                    {spentAmt.toLocaleString('vi-VN')} / {promo.totalBudget.toLocaleString('vi-VN')} ₫
+                                  </span>
+                                  {spentPct !== null && <span>{spentPct}%</span>}
+                                </div>
+                                <div className="admin-promotions__progress-bar">
+                                  <div
+                                    className={`admin-promotions__progress-fill ${
+                                      isBudgetDepleted
+                                        ? 'admin-promotions__progress-fill--depleted'
+                                        : 'admin-promotions__progress-fill--budget'
+                                    }`}
+                                    style={{ width: `${spentPct ?? 0}%` }}
+                                  />
+                                </div>
+                              </>
+                            ) : (
+                              <span className="admin-promotions__sub-meta">
+                                Đã chi: {spentAmt.toLocaleString('vi-VN')} ₫ · Không trần
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
 
@@ -636,7 +742,9 @@ export function AdminPromotions() {
                       {/* Status Badge */}
                       <td data-label="Trạng thái" data-status={status}>
                         <AdminBadge tone={status === 'active' ? 'teal' : status === 'inactive' ? 'amber' : 'neutral'}>
-                          {statusLabels[status]}
+                          {status === 'depleted' && isBudgetDepleted && !isUsesDepleted
+                            ? 'Hết ngân sách'
+                            : statusLabels[status]}
                         </AdminBadge>
                       </td>
 
@@ -953,6 +1061,50 @@ export function AdminPromotions() {
                 value={formData.maxUsesPerUser ?? ''}
                 onChange={(e) => setFormData(prev => ({ ...prev, maxUsesPerUser: e.target.value }))}
               />
+            </div>
+          </div>
+
+          {/* Hard Budget Cap & Exposure Preview */}
+          <div className="admin-promotions__form-group">
+            <label className="admin-promotions__form-label">
+              Ngân sách tối đa (VNĐ)
+              <span className="admin-promotions__form-hint">
+                {editingPromo
+                  ? `Đã chi: ${(editingPromo.spentBudget ?? 0).toLocaleString('vi-VN')} ₫ · Trống = bỏ trần`
+                  : 'Trống = không trần (khuyến nghị đặt trần)'}
+              </span>
+            </label>
+            <AmountInput
+              className="admin-promotions__input"
+              placeholder="Không giới hạn ngân sách"
+              min={1000}
+              step={1}
+              value={formData.totalBudget ?? ''}
+              onChange={(e) => setFormData(prev => ({ ...prev, totalBudget: e.target.value }))}
+            />
+            <div className="admin-promotions__presets">
+              <span style={{ fontSize: 12, color: 'var(--admin-muted, #737373)', fontWeight: 600 }}>Chọn nhanh:</span>
+              {[2000000, 5000000, 10000000, 20000000, 50000000].map((budgetAmt) => (
+                <button
+                  key={budgetAmt}
+                  type="button"
+                  className={`admin-promotions__preset-btn ${
+                    Number(formData.totalBudget) === budgetAmt ? 'admin-promotions__preset-btn--active' : ''
+                  }`}
+                  onClick={() => setFormData(prev => ({ ...prev, totalBudget: String(budgetAmt) }))}
+                >
+                  {(budgetAmt / 1_000_000).toLocaleString('vi-VN')}tr
+                </button>
+              ))}
+              {formData.totalBudget && (
+                <button
+                  type="button"
+                  className="admin-promotions__preset-btn"
+                  onClick={() => setFormData(prev => ({ ...prev, totalBudget: '' }))}
+                >
+                  Bỏ trần
+                </button>
+              )}
             </div>
           </div>
 

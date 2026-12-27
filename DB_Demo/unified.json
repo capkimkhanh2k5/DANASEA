@@ -19478,6 +19478,10 @@
       "V81__align_settlement_line_item_exclusion_reasons.sql",
       -1739612514
     ],
+    "82": [
+      "V82__add_voucher_budget_cap.sql",
+      -649825664
+    ],
     "9": [
       "V9__order_payment_refund_hardening.sql",
       -1641688590

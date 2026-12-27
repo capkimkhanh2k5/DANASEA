@@ -347,5 +347,50 @@ class DiscountAllocationEngineTest {
             assertThat(minAmountBlocked.valid()).isFalse();
             assertThat(minAmountBlocked.errorCode()).isEqualTo("DISCOUNT_MIN_AMOUNT_NOT_MET");
         }
+
+        @Test
+        @DisplayName("Ngân sách voucher: từ chối khi hết hoặc không đủ cho đơn, chấp nhận khi vừa khít trần")
+        void testBudgetCapBoundaryAndExhaustion() {
+            UUID v1 = UUID.randomUUID();
+            CandidateItem item = new CandidateItem(
+                    UUID.randomUUID(), v1, UUID.randomUUID(), new BigDecimal("500000.00"), new BigDecimal("0.10"));
+
+            // 1. Đã hết sạch ngân sách trước khi đánh giá -> DISCOUNT_BUDGET_EXHAUSTED
+            DiscountCode depleted = new DiscountCode();
+            depleted.setCode("DEPLETED");
+            depleted.setScope(DiscountScope.PLATFORM);
+            depleted.setSponsorType(DiscountSponsorType.PLATFORM);
+            depleted.setDiscountType(DiscountType.FIXED);
+            depleted.setDiscountValue(new BigDecimal("50000.00"));
+            depleted.setTotalBudget(new BigDecimal("100000.00"));
+            depleted.setSpentBudget(new BigDecimal("60000.00")); // còn 40k < 50k
+            depleted.setIsActive(true);
+
+            AllocationResult depletedResult = engine.evaluateAndAllocate(depleted, List.of(item), OffsetDateTime.now(), 0);
+            assertThat(depletedResult.valid()).isFalse();
+            assertThat(depletedResult.errorCode()).isEqualTo("DISCOUNT_BUDGET_EXHAUSTED");
+
+            // 2. Mã phần trăm còn 40k nhưng đơn tính ra 50k -> DISCOUNT_BUDGET_EXHAUSTED
+            DiscountCode pctInsufficient = new DiscountCode();
+            pctInsufficient.setCode("PCT10");
+            pctInsufficient.setScope(DiscountScope.PLATFORM);
+            pctInsufficient.setSponsorType(DiscountSponsorType.PLATFORM);
+            pctInsufficient.setDiscountType(DiscountType.PERCENTAGE);
+            pctInsufficient.setDiscountValue(new BigDecimal("10.00"));
+            pctInsufficient.setTotalBudget(new BigDecimal("100000.00"));
+            pctInsufficient.setSpentBudget(new BigDecimal("60000.00")); // còn 40k, đơn giảm 50k
+            pctInsufficient.setIsActive(true);
+
+            AllocationResult insufficientResult = engine.evaluateAndAllocate(pctInsufficient, List.of(item), OffsetDateTime.now(), 0);
+            assertThat(insufficientResult.valid()).isFalse();
+            assertThat(insufficientResult.errorCode()).isEqualTo("DISCOUNT_BUDGET_EXHAUSTED");
+
+            // 3. Biên vừa khít: còn đúng 50k và đơn giảm 50k -> thành công
+            pctInsufficient.setSpentBudget(new BigDecimal("50000.00"));
+            AllocationResult exactFit = engine.evaluateAndAllocate(pctInsufficient, List.of(item), OffsetDateTime.now(), 0);
+            assertThat(exactFit.valid()).isTrue();
+            assertThat(exactFit.totalDiscountAmount()).isEqualByComparingTo("50000.00");
+            assertThat(exactFit.finalPayableAmount()).isEqualByComparingTo("450000.00");
+        }
     }
 }

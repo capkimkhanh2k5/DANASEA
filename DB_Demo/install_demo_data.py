@@ -1231,12 +1231,15 @@ def seed_extended_simulation_fixtures(session, base_rows=None, trans_rows=None):
     if demo_codes:
         dc_exp = source('discount_codes', demo_codes)
         session.send(f"""
-            -- 4. Sync discount_codes used_count only for demo codes (including zero-redemption codes)
+            -- 4. Sync discount_codes used_count and spent_budget only for demo codes (including zero-redemption codes)
             UPDATE public.discount_codes d
-            SET used_count = COALESCE(sub.cnt_red, 0)
+            SET used_count = COALESCE(sub.cnt_red, 0),
+                spent_budget = COALESCE(sub.sum_deducted, 0)
             FROM {dc_exp} dc
             LEFT JOIN (
-                SELECT discount_code_id, COUNT(*)::int AS cnt_red
+                SELECT discount_code_id,
+                       COUNT(*)::int AS cnt_red,
+                       COALESCE(SUM(amount_deducted), 0) AS sum_deducted
                 FROM public.discount_redemptions
                 GROUP BY discount_code_id
             ) sub ON sub.discount_code_id = dc.id

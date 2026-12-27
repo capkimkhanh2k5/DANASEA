@@ -2,6 +2,7 @@ package com.danasea.backend.modules.order.presentation.controllers;
 
 import com.danasea.backend.modules.order.domain.models.DiscountScope;
 import com.danasea.backend.modules.order.domain.models.DiscountSponsorType;
+import com.danasea.backend.modules.order.domain.models.DiscountType;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.DiscountCodeJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountCodeRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountRedemptionRepository;
@@ -13,7 +14,9 @@ import com.danasea.backend.security.infrastructure.SecurityUtils;
 
 import io.swagger.v3.oas.annotations.Operation;
 
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -93,6 +96,17 @@ public class CustomerDiscountController {
             predicates.add(cb.or(
                     cb.isNull(root.get("maxUses")),
                     cb.lessThan(cb.coalesce(root.get("usedCount"), 0), root.get("maxUses"))));
+
+            Predicate unlimitedBudget = cb.isNull(root.get("totalBudget"));
+            Expression<BigDecimal> spentExpr = cb.coalesce(root.get("spentBudget"), BigDecimal.ZERO);
+            Expression<BigDecimal> remainingBudgetExpr = cb.diff(root.get("totalBudget"), spentExpr);
+            Predicate fixedHasBudget = cb.and(
+                    cb.equal(root.get("discountType"), DiscountType.FIXED),
+                    cb.greaterThanOrEqualTo(remainingBudgetExpr, root.get("discountValue")));
+            Predicate nonFixedHasBudget = cb.and(
+                    cb.notEqual(root.get("discountType"), DiscountType.FIXED),
+                    cb.lessThan(spentExpr, root.get("totalBudget")));
+            predicates.add(cb.or(unlimitedBudget, fixedHasBudget, nonFixedHasBudget));
 
             if (targetCategoryId != null || serviceId != null) {
                 List<Predicate> scopeMatches = new ArrayList<>();

@@ -80,7 +80,9 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
 }) => {
   const gmv = metrics.gmv;
   const commission = metrics.commission;
-  const platformSubsidy = metrics.platformSubsidy ?? 0;
+  const flashSaleSubsidy = metrics.flashSaleSubsidy ?? 0;
+  const platformVoucherSubsidy = metrics.platformVoucherSubsidy ?? 0;
+  const platformSubsidy = metrics.platformSubsidy ?? (flashSaleSubsidy + platformVoucherSubsidy);
   const netPlatformRevenue = metrics.netPlatformRevenue ?? (commission - platformSubsidy);
   const previousNetPlatformRevenue = previousSummary
     ? (previousSummary.netPlatformRevenue ?? previousSummary.commission)
@@ -140,7 +142,11 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
               <DeltaPill current={netPlatformRevenue} previous={previousNetPlatformRevenue} />
               <span className="admin-digest-card-sub">
                 Gộp: {formatVnd(commission)}
-                {platformSubsidy > 0 ? ` · Trợ giá: −${formatVnd(platformSubsidy)}` : ''}
+                {flashSaleSubsidy > 0 ? ` · Flash Sale: −${formatVnd(flashSaleSubsidy)}` : ''}
+                {platformVoucherSubsidy > 0 ? ` · Voucher sàn: −${formatVnd(platformVoucherSubsidy)}` : ''}
+                {platformSubsidy > 0 && flashSaleSubsidy === 0 && platformVoucherSubsidy === 0
+                  ? ` · Trợ giá: −${formatVnd(platformSubsidy)}`
+                  : ''}
               </span>
             </>
           )}

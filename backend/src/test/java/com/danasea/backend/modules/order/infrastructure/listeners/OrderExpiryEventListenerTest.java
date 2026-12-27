@@ -31,6 +31,7 @@ import com.danasea.backend.modules.order.domain.ports.MasterOrderRepositoryPort;
 import com.danasea.backend.modules.order.domain.ports.OrderEventPublisherPort;
 import com.danasea.backend.modules.order.domain.ports.SubOrderRepositoryPort;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.DiscountCodeJpaEntity;
+import com.danasea.backend.modules.order.infrastructure.persistence.entities.DiscountRedemptionJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountCodeRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountRedemptionRepository;
 
@@ -150,13 +151,20 @@ class OrderExpiryEventListenerTest {
         when(masterOrderRepository.findByBookingIdForUpdate(bookingId)).thenReturn(Optional.of(order));
         when(subOrderRepository.findByMasterOrderId(orderId)).thenReturn(List.of());
 
+        DiscountRedemptionJpaEntity redemption = new DiscountRedemptionJpaEntity();
+        redemption.setDiscountCodeId(discountCodeId);
+        redemption.setMasterOrderId(orderId);
+        redemption.setAmountDeducted(new BigDecimal("20000.00"));
+
         when(discountCodeRepo.findByIdForUpdate(discountCodeId)).thenReturn(Optional.of(
                 new DiscountCodeJpaEntity()));
+        when(redemptionRepo.findByMasterOrderIdAndDiscountCodeId(orderId, discountCodeId))
+                .thenReturn(Optional.of(redemption));
         when(redemptionRepo.releaseReservation(orderId, discountCodeId)).thenReturn(1);
         BookingHoldExpiredEvent event = new BookingHoldExpiredEvent(bookingId, OffsetDateTime.now());
         listenerWithDiscount.handleBookingHoldExpired(event);
 
-        verify(discountCodeRepo).decrementUsedCount(discountCodeId);
+        verify(discountCodeRepo).releaseUsageAndBudget(discountCodeId, new BigDecimal("20000.00"));
         verify(redemptionRepo).releaseReservation(orderId, discountCodeId);
     }
 }
