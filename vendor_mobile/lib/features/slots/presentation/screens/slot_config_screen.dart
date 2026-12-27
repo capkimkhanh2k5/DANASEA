@@ -1,3 +1,5 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
+import '../../../../core/auth/auth_session.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
@@ -464,10 +466,10 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     final privateOptions = _activeOptions.where((option) =>
         option.optionType == 'PRIVATE' || option.pricingUnit == 'PER_PACKAGE');
 
-    await showModalBottomSheet<void>(
+    await showAppDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      scrollable: false,
+      showCloseButton: false,
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
@@ -483,21 +485,9 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
               height: MediaQuery.of(context).size.height * 0.75,
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: Column(
                 children: [
-                  Center(
-                    child: Container(
-                      margin: const EdgeInsets.only(top: 10, bottom: 8),
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFCBD5E1),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 20,
@@ -717,30 +707,17 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
         .where((eq) => eq.capacity == unitCapacity)
         .toList();
 
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         decoration: const BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
             const SizedBox(height: 14),
             Row(
               children: [
@@ -914,6 +891,34 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     }
   }
 
+  final Set<int> _detachingUnits = {};
+
+  Future<void> _detachEquipment(
+    Map<String, dynamic> unit,
+    int unitNumber,
+    String equipmentId,
+  ) async {
+    final slot = widget.slot;
+    if (slot == null || _detachingUnits.contains(unitNumber)) return;
+    setState(() => _detachingUnits.add(unitNumber));
+    try {
+      await _equipmentRepo.detachEquipmentFromSlot(
+        equipmentId: equipmentId,
+        slotId: slot.slotId,
+        unitNumber: unitNumber,
+      );
+      if (!mounted) return;
+      setState(() {
+        unit.remove('equipmentId');
+        unit.remove('equipmentName');
+      });
+    } on AuthFailure catch (error) {
+      if (mounted) FeedbackDialog.error.show(context, error.message);
+    } finally {
+      if (mounted) setState(() => _detachingUnits.remove(unitNumber));
+    }
+  }
+
   void _showCancelSlotEmergencyDialog() {
     final reasonController = TextEditingController();
     bool isSubmitting = false;
@@ -921,7 +926,7 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) => AppAlertDialog(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
@@ -1814,10 +1819,19 @@ class _SlotConfigScreenState extends State<SlotConfigScreen> {
           ),
         ),
         TextButton(
-          onPressed: () => _openChangeEquipmentDialog(idx),
+          onPressed: _detachingUnits.contains(uNum)
+              ? null
+              : () => _openChangeEquipmentDialog(idx),
           style: TextButton.styleFrom(foregroundColor: AppColors.secondary),
           child: LocalizedText(eqId != null ? 'Đổi' : 'Gán'),
         ),
+        if (eqId != null && eqId.isNotEmpty)
+          TextButton(
+            onPressed: _detachingUnits.contains(uNum)
+                ? null
+                : () => _detachEquipment(u, uNum, eqId),
+            child: const LocalizedText('Gỡ'),
+          ),
       ],
     );
   }

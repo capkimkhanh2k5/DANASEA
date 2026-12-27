@@ -22,11 +22,11 @@ void main() {
     expect(find.byType(MyOrdersScreen, skipOffstage: false), findsNothing);
     expect(find.byType(WishlistScreen, skipOffstage: false), findsNothing);
     for (final icon in [
-      Icons.favorite_border,
+      Icons.favorite_border_rounded,
       Icons.receipt_long_outlined,
       Icons.account_circle_outlined,
-      Icons.notifications_outlined,
-      Icons.shopping_bag_outlined,
+      Icons.notifications_rounded,
+      Icons.shopping_bag_rounded,
     ]) {
       await tester.tap(find.byIcon(icon).first);
       await tester.pump();
@@ -75,11 +75,15 @@ void main() {
     final bounds = clip.clipper!.getClip(size).getBounds();
     expect(bounds.bottom, lessThanOrEqualTo(size.height));
     expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.byTooltip('Google'), findsOneWidget);
+    expect(find.byIcon(Icons.facebook), findsNothing);
+    expect(find.textContaining('Facebook'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pump();
     expect(find.byType(LoginRegisterScreen), findsOneWidget);
-    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
   });
 }

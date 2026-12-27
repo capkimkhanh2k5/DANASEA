@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -89,7 +90,7 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
     String reason = '';
     final accepted = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppAlertDialog(
         title: const Text('Từ chối đơn hàng'),
         content: TextField(
           maxLength: 500,
@@ -169,6 +170,70 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
     }
   }
 
+  bool _dispatchingEarly = false;
+
+  Future<void> _openEarlyDispatch() async {
+    if (_dispatchingEarly || _order.serviceId.isEmpty) return;
+    setState(() => _dispatchingEarly = true);
+    final order = _order;
+    try {
+      final slots = await VendorSlotRepository()
+          .getSlotsForService(order.serviceId, DateTime.now());
+      if (!mounted) return;
+      final now = DateTime.now();
+      DateTime? start(ServiceSlotModel slot) {
+        final day = slot.date.toIso8601String().split('T').first;
+        return DateTime.tryParse('${day}T${slot.startTime}+07:00');
+      }
+      final original = slots.where((slot) => slot.slotId == order.slotId).firstOrNull;
+      final originalStart = original == null ? null : start(original);
+      if (originalStart == null) {
+        FeedbackDialog.error.show(context, 'Không xác định được giờ của ca đã đặt.');
+        return;
+      }
+      final earliest = now.add(const Duration(minutes: 15));
+      final operatingDay = original!.date.toIso8601String().split('T').first;
+      final eligible = slots.where((slot) {
+        final time = start(slot);
+        return slot.status == SlotStatus.open &&
+            slot.slotId != order.slotId &&
+            slot.availableCount >= order.quantity &&
+            slot.date.toIso8601String().split('T').first == operatingDay &&
+            time != null && !time.isBefore(earliest) &&
+            time.isBefore(originalStart);
+      }).toList()..sort((a, b) => start(a)!.compareTo(start(b)!));
+      if (eligible.isEmpty) {
+        FeedbackDialog.info.show(context, 'Không có ca sớm hơn còn đủ chỗ.');
+        return;
+      }
+      final selected = await showDialog<ServiceSlotModel>(
+        context: context,
+        builder: (dialogContext) => SimpleDialog(
+          title: const LocalizedText('Chọn ca xuất bến sớm'),
+          children: [
+            for (final slot in eligible)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialogContext, slot),
+                child: Text('${slot.slotDate} · ${slot.startTime}'),
+              ),
+          ],
+        ),
+      );
+      if (!mounted || selected == null) return;
+      await VendorOrderRepository().earlyDispatch(
+        subOrderId: order.subOrderId,
+        targetSlotId: selected.slotId,
+      );
+      if (!mounted) return;
+      FeedbackDialog.success.show(context, 'Đã cập nhật ca xuất bến.');
+      await _loadFreshDetail();
+    } catch (error) {
+      if (mounted) FeedbackDialog.error.show(context, error.toString());
+    } finally {
+      if (mounted) setState(() => _dispatchingEarly = false);
+    }
+  }
+
   Future<void> _openRescheduleProposalSheet() async {
     final slotRepo = VendorSlotRepository();
     final orderRepo = VendorOrderRepository();
@@ -211,17 +276,16 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
     );
     bool submitting = false;
 
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      scrollable: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => Container(
           padding: EdgeInsets.only(
             left: 20,
             right: 20,
             top: 16,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 20,
+            bottom: MediaQuery.of(ctx).padding.bottom + 20,
           ),
           decoration: const BoxDecoration(
             color: AppColors.surfaceContainerLowest,
@@ -232,17 +296,6 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
                 const Row(
                   children: [
                     Icon(Icons.event_repeat_rounded, color: AppColors.tertiary, size: 22),
@@ -1229,6 +1282,13 @@ class _SubOrderDetailScreenState extends State<SubOrderDetailScreen> {
                 ),
                 const SizedBox(height: 10),
               ],
+              if (_order.status == SubOrderStatus.confirmed && _order.isCheckedIn)
+                OutlinedButton.icon(
+                  onPressed: _dispatchingEarly || _order.serviceId.isEmpty
+                      ? null : _openEarlyDispatch,
+                  icon: const Icon(Icons.sailing_outlined),
+                  label: const LocalizedText('Xuất bến sớm'),
+                ),
               if (_canChangeBooking) ...[
                 SizedBox(
                   width: double.infinity,

@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import '../../../../core/data/vendor_repositories.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
@@ -54,7 +55,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     String link = '';
     final url = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppAlertDialog(
         title: const Text('Gửi liên kết ảnh'),
         content: TextField(
           keyboardType: TextInputType.url,
@@ -187,7 +188,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
             icon: const Icon(Icons.contact_phone_rounded),
             onPressed: phone.isEmpty ? null : () => showDialog<void>(
               context: context,
-              builder: (ctx) => AlertDialog(
+              builder: (ctx) => AppAlertDialog(
                 title: const Text('Số điện thoại khách hàng'),
                 content: SelectableText(phone),
                 actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đóng'))],

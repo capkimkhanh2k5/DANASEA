@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import '../../../slots/presentation/screens/slot_calendar_screen.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
@@ -312,7 +313,7 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
                                     try {
                                       final confirmed = await showDialog<bool>(
                                         context: context,
-                                        builder: (ctx) => AlertDialog(
+                                        builder: (ctx) => AppAlertDialog(
                                           title: const Text('Xác nhận tạm khóa ca'),
                                           content: Text('${targetService.name} • ${targetSlot.date.day}/${targetSlot.date.month} • ${targetSlot.startTime} – ${targetSlot.endTime}'),
                                           actions: [

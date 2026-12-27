@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -369,10 +370,9 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
     final enDraft = result.drafts['en'] ?? result.drafts['EN'];
     final canApply = [viDraft, enDraft].any((draft) => draft != null &&
         (draft.optimizedTitle.trim().isNotEmpty || draft.optimizedDescription.trim().isNotEmpty));
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      scrollable: false,
       builder: (ctx) => Container(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.85),
         padding: EdgeInsets.only(
@@ -383,24 +383,12 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
         ),
         decoration: const BoxDecoration(
           color: AppColors.surfaceContainerLowest,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFCBD5E1),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -604,38 +592,26 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
     String status = existingOption?.status ?? 'ACTIVE';
     bool isSubmittingOption = false;
 
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      scrollable: false,
+      showCloseButton: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => Container(
           padding: EdgeInsets.only(
             left: 20,
             right: 20,
             top: 16,
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 20,
+            bottom: MediaQuery.of(ctx).padding.bottom + 20,
           ),
           decoration: const BoxDecoration(
             color: AppColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -928,6 +904,55 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
         ),
       ),
     );
+  }
+
+  bool _videoBusy = false;
+
+  Future<void> _manageServiceVideo() async {
+    final id = _serverServiceId ?? widget.service?.serviceId;
+    if (id == null || id.isEmpty || _videoBusy) return;
+    setState(() => _videoBusy = true);
+    try {
+      final repository = VendorServiceRepository();
+      final current = await repository.getServiceVideo(id);
+      if (!mounted) return;
+      final action = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => SimpleDialog(
+          title: const LocalizedText('Video dịch vụ'),
+          children: [
+            if (current != null && current.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: SelectableText(current),
+              ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, 'upload'),
+              child: LocalizedText(current == null || current.isEmpty
+                  ? 'Tải video lên' : 'Thay video'),
+            ),
+            if (current != null && current.isNotEmpty)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialogContext, 'delete'),
+                child: const LocalizedText('Xóa video'),
+              ),
+          ],
+        ),
+      );
+      if (!mounted || action == null) return;
+      if (action == 'upload') {
+        final video = await ImagePicker().pickVideo(source: ImageSource.gallery);
+        if (video == null || !mounted) return;
+        await repository.uploadServiceVideo(id, video.path);
+      } else {
+        await repository.deleteServiceVideo(id);
+      }
+      if (mounted) FeedbackDialog.success.show(context, 'Đã cập nhật video dịch vụ.');
+    } catch (error) {
+      if (mounted) FeedbackDialog.error.show(context, error.toString());
+    } finally {
+      if (mounted) setState(() => _videoBusy = false);
+    }
   }
 
   bool get _isEdit => widget.service != null;
@@ -1392,6 +1417,15 @@ class _ServiceCreateEditScreenState extends State<ServiceCreateEditScreen> {
           onPressed: () => Navigator.of(context).maybePop(),
 
         ),
+
+        actions: [
+          if (_serverServiceId != null || widget.service != null)
+            IconButton(
+              tooltip: 'Video dịch vụ',
+              onPressed: _videoBusy ? null : _manageServiceVideo,
+              icon: const Icon(Icons.video_library_outlined),
+            ),
+        ],
 
         title: LocalizedText(
 

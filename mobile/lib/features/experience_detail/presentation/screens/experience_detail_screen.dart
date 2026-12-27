@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/app_dialog.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
@@ -304,24 +305,19 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     if (_reviewActionBusy) return;
     int selectedRating = rev.rating;
     final commentCtrl = TextEditingController(text: rev.comment);
-    final updated = await showModalBottomSheet<bool>(
+    final updated = await showAppDialog<bool>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: _screenBgColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      showCloseButton: false,
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
             return Padding(
-              padding: EdgeInsets.only(
+              padding: const EdgeInsets.only(
                 left: AppShapes.gutterMobile,
                 right: AppShapes.gutterMobile,
                 top: AppShapes.gutterMobile,
-                bottom:
-                    MediaQuery.of(sheetContext).viewInsets.bottom +
-                    AppShapes.gutterMobile,
+                bottom: AppShapes.gutterMobile,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -427,7 +423,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
     final submitted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
+        return AppAlertDialog(
           title: const LocalizedText('Báo cáo đánh giá vi phạm'),
           content: TextField(
             controller: reasonCtrl,

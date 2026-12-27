@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/app_dialog.dart';
 import 'assistant_insights.dart';
 import 'order_support_reply.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
@@ -6,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../auth/presentation/screens/login_register_screen.dart';
 import 'assistant_hold_card.dart';
 import 'assistant_details.dart';
+import 'assistant_answer.dart';
+import 'assistant_itinerary_card.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -435,7 +438,7 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppAlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const LocalizedText(
           'Làm mới cuộc trò chuyện?',
@@ -477,46 +480,38 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   }
 
   void _openRecommendations() {
-    showModalBottomSheet<void>(
+    showAppDialog<void>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
+      backgroundColor: AppColors.surface,
+      scrollable: false,
       builder: (_) => RecommendationSheet(repository: _repository),
     );
   }
 
   Future<void> _openItinerariesSheet() async {
-    await showModalBottomSheet<void>(
+    await showAppDialog<void>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      showCloseButton: false,
       builder: (_) => _AiItinerariesSheet(repository: _repository),
     );
   }
 
   Future<void> _openPreferencesSheet() async {
-    await showModalBottomSheet<void>(
+    await showAppDialog<void>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      showCloseButton: false,
       builder: (_) => _AiPreferencesSheet(repository: _repository),
     );
   }
 
   Future<void> _openSupportSheet() async {
-    await showModalBottomSheet<void>(
+    await showAppDialog<void>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      scrollable: false,
+      showCloseButton: false,
       builder: (_) => AiSupportSheet(repository: _repository),
     );
   }
@@ -524,7 +519,15 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
   Future<void> _loadSavedConversations() async {
     setState(() => _isLoadingHistory = true);
     try {
-      final list = await _repository.listConversations();
+      final groups = await Future.wait([
+        _repository.listConversations(archived: false),
+        _repository.listConversations(archived: true),
+      ]);
+      final list = [
+        ...groups[0],
+        for (final conversation in groups[1])
+          {...conversation, 'archived': true},
+      ];
       if (mounted) {
         setState(() {
           _savedConversations = list;
@@ -561,10 +564,52 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     }
   }
 
+  Future<void> _renameConversation(String id, String title) async {
+    var draft = title;
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AppAlertDialog(
+        title: const LocalizedText('Đổi tên hội thoại'),
+        content: TextFormField(
+          initialValue: title,
+          autofocus: true,
+          maxLength: 200,
+          onChanged: (value) => draft = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const LocalizedText('Hủy'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, draft.trim()),
+            child: const LocalizedText('Lưu'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || value == null || value.isEmpty || value == title) return;
+    try {
+      await _repository.updateConversation(id, title: value);
+      if (mounted) await _loadSavedConversations();
+    } catch (error) {
+      if (mounted) FeedbackDialog.error.show(context, error.toString());
+    }
+  }
+
+  Future<void> _setConversationArchived(String id, bool archived) async {
+    try {
+      await _repository.updateConversation(id, archived: archived);
+      if (mounted) await _loadSavedConversations();
+    } catch (error) {
+      if (mounted) FeedbackDialog.error.show(context, error.toString());
+    }
+  }
+
   Future<void> _confirmDeleteConversation(String id, String title) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppAlertDialog(
         title: const Text('Xóa cuộc trò chuyện?'),
         content: Text('Bạn có chắc muốn xóa "$title"? Thao tác này không thể hoàn tác.'),
         actions: [
@@ -762,7 +807,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              formattedTime,
+                                              conv['archived'] == true
+                                                  ? '${tr(context, 'Đã lưu trữ')} · $formattedTime'
+                                                  : formattedTime,
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 color: AppColors.onSurfaceVariant.withValues(alpha: 0.8),
@@ -785,6 +832,27 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
                                         ),
                                         tooltip: 'Xóa',
                                         onPressed: () => _confirmDeleteConversation(id, displayTitle),
+                                      ),
+                                      PopupMenuButton<String>(
+                                        onSelected: (action) {
+                                          if (action == 'rename') {
+                                            _renameConversation(id, displayTitle);
+                                          }
+                                          if (action == 'archive') {
+                                            _setConversationArchived(id, conv['archived'] != true);
+                                          }
+                                        },
+                                        itemBuilder: (_) => [
+                                          const PopupMenuItem(
+                                            value: 'rename',
+                                            child: LocalizedText('Đổi tên'),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'archive',
+                                            child: LocalizedText(conv['archived'] == true
+                                                ? 'Bỏ lưu trữ' : 'Lưu trữ'),
+                                          ),
+                                        ],
                                       ),
                                     ],
                                   ),
@@ -1194,45 +1262,49 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             ),
 
             // Bubble
-            Container(
-              margin: const EdgeInsets.only(bottom: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.of(context).size.width * 0.82,
-              ),
-              decoration: BoxDecoration(
-                color: isUser
-                    ? AppColors.primary
-                    : AppColors.surfaceContainerLowest,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(18),
-                  topRight: const Radius.circular(18),
-                  bottomLeft: Radius.circular(isUser ? 18 : 4),
-                  bottomRight: Radius.circular(isUser ? 4 : 18),
+            if (msg.content.trim().isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width *
+                      (isUser ? 0.82 : 0.92),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 2),
+                decoration: BoxDecoration(
+                  color: isUser
+                      ? AppColors.primary
+                      : AppColors.surfaceContainerLowest,
+                  borderRadius: BorderRadius.only(
+                    topLeft: const Radius.circular(18),
+                    topRight: const Radius.circular(18),
+                    bottomLeft: Radius.circular(isUser ? 18 : 4),
+                    bottomRight: Radius.circular(isUser ? 4 : 18),
                   ),
-                ],
-                border: isUser
-                    ? null
-                    : Border.all(color: AppColors.borderSubtle.withValues(alpha: 0.6)),
-              ),
-              child: isUser
-                  ? LocalizedText(
-                      formatTextWithDisplayCodes(msg.content),
-                      style: AppTypography.bodyMd(color: Colors.white),
-                    )
-                  : _buildMarkdownMessage(
-                      formatTextWithDisplayCodes(
-                        msg.content,
-                        knownUuidToCode: _buildKnownUuidMap(msg),
+                  boxShadow: isUser
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.04),
+                            blurRadius: 10,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
+                  border: isUser
+                      ? null
+                      : Border.all(color: AppColors.borderSubtle.withValues(alpha: 0.6)),
+                ),
+                child: isUser
+                    ? LocalizedText(
+                        formatTextWithDisplayCodes(msg.content),
+                        style: AppTypography.bodyMd(color: Colors.white),
+                      )
+                    : AssistantAnswer(
+                        text: formatTextWithDisplayCodes(
+                          msg.content,
+                          knownUuidToCode: _buildKnownUuidMap(msg),
+                        ),
                       ),
-                    ),
-            ),
+              ),
 
             // Embedded AI Cards (supports all backend card types + history)
             ..._buildAssistantCards(msg),
@@ -1256,10 +1328,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     List<MasterOrderModel> orders = [];
     List<ServiceModel> services = [];
 
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      showCloseButton: false,
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
@@ -1323,20 +1394,10 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
               height: MediaQuery.of(context).size.height * 0.72,
               decoration: const BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: Column(
                 children: [
                   const SizedBox(height: 12),
-                  // Handle
-                  Container(
-                    width: 44,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.outlineVariant,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
                   const SizedBox(height: 12),
                   // Header
                   Padding(
@@ -2006,93 +2067,6 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
     return map;
   }
 
-  Widget _buildMarkdownMessage(String rawText) {
-    final lines = rawText.split('\n');
-    final children = <Widget>[];
-    for (final rawLine in lines) {
-      final line = rawLine.trimRight();
-      if (line.trim().isEmpty) {
-        children.add(const SizedBox(height: 6));
-        continue;
-      }
-      final headingMatch = RegExp(r'^(#{1,3})\s+(.+)$').firstMatch(line.trim());
-      if (headingMatch != null) {
-        final level = headingMatch.group(1)!.length;
-        children.add(
-          Padding(
-            padding: const EdgeInsets.only(top: 4, bottom: 2),
-            child: Text(
-              headingMatch.group(2)!,
-              style: AppTypography.labelLg(
-                color: AppColors.onSurface,
-                fontWeight: FontWeight.w800,
-              ).copyWith(fontSize: level == 1 ? 15.5 : 14),
-            ),
-          ),
-        );
-        continue;
-      }
-      final bulletMatch =
-          RegExp(r'^(?:[-*•]|\d+\.)\s+(.+)$').firstMatch(line.trim());
-      if (bulletMatch != null) {
-        children.add(
-          Padding(
-            padding: const EdgeInsets.only(left: 4, top: 2, bottom: 2),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '• ',
-                  style: AppTypography.bodyMd(color: AppColors.primary)
-                      .copyWith(fontWeight: FontWeight.w700),
-                ),
-                Expanded(child: _buildInlineBoldText(bulletMatch.group(1)!)),
-              ],
-            ),
-          ),
-        );
-        continue;
-      }
-      children.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 2),
-          child: _buildInlineBoldText(line),
-        ),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: children,
-    );
-  }
-
-  Widget _buildInlineBoldText(String text) {
-    final spans = <TextSpan>[];
-    final pattern = RegExp(r'\*\*(.+?)\*\*');
-    int lastEnd = 0;
-    for (final match in pattern.allMatches(text)) {
-      if (match.start > lastEnd) {
-        spans.add(TextSpan(text: text.substring(lastEnd, match.start)));
-      }
-      spans.add(
-        TextSpan(
-          text: match.group(1),
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      );
-      lastEnd = match.end;
-    }
-    if (lastEnd < text.length) {
-      spans.add(TextSpan(text: text.substring(lastEnd)));
-    }
-    return RichText(
-      text: TextSpan(
-        style: AppTypography.bodyMd(color: AppColors.onSurface),
-        children: spans.isEmpty ? [TextSpan(text: text)] : spans,
-      ),
-    );
-  }
-
   List<Widget> _buildAssistantCards(AiMessageModel msg) {
     final cards = msg.cards.whereType<AssistantCardModel>().toList();
     if (cards.isEmpty) {
@@ -2155,28 +2129,9 @@ class _AiAssistantScreenState extends State<AiAssistantScreen>
             ],
           ),
         );
-      } else if (type.contains('ITINERARY') || raw['itineraryId'] != null) {
-        final items = (raw['items'] as List?)?.whereType<Map>() ?? const <Map>[];
-        if (items.isEmpty && (raw['itineraryId']?.toString().isEmpty ?? true)) continue;
-        final itinId = raw['itineraryId']?.toString() ?? card.id;
-        final itinCode = resolveEntityDisplayCodeWithHash(
-          raw['itineraryCode']?.toString(),
-          itinId,
-          prefix: DisplayCodePrefix.itinerary,
-        );
+      } else if (type.startsWith('ITINERARY') || raw['itineraryId'] != null) {
         widgets.add(
-          _buildGenericAiCard(
-            icon: Icons.route_rounded,
-            accent: AppColors.primary,
-            title: '${card.title.isNotEmpty ? card.title : 'Lịch trình AI'} • $itinCode',
-            subtitle: card.subtitle.isNotEmpty
-                ? formatTextWithDisplayCodes(card.subtitle, knownUuidToCode: uuidMap)
-                : null,
-            lines: [
-              for (final item in items.take(5))
-                '• ${item['serviceName'] ?? item['name'] ?? 'Hoạt động'}',
-            ],
-          ),
+          AssistantItineraryCard(card: card, repository: _repository),
         );
       } else if (type.contains('REVIEW')) {
         if (raw['averageRating'] == null && raw['reviewCount'] == null &&
@@ -2963,7 +2918,14 @@ class _AiPreferencesSheetState extends State<_AiPreferencesSheet> {
 class AiSupportSheet extends StatefulWidget {
   final AssistantRepository repository;
   final OrderRepository? orders;
-  const AiSupportSheet({super.key, required this.repository, this.orders});
+  final MasterOrderModel? initialOrder;
+
+  const AiSupportSheet({
+    super.key,
+    required this.repository,
+    this.orders,
+    this.initialOrder,
+  });
 
   @override
   State<AiSupportSheet> createState() => _AiSupportSheetState();
@@ -2998,14 +2960,15 @@ class _AiSupportSheetState extends State<AiSupportSheet> {
     });
     try {
       final results = await Future.wait([
-        (widget.orders ?? OrderRepository()).list(page: 0, size: 20),
+        if (widget.initialOrder == null)
+          (widget.orders ?? OrderRepository()).list(page: 0, size: 20),
         widget.repository.listSupportRequests(),
       ]);
       if (!mounted) return;
-      final page = results[0] as OrderPage;
-      final reqs = results[1] as List<AiSupportRequestModel>;
+      final order = widget.initialOrder;
+      final reqs = results.last as List<AiSupportRequestModel>;
       setState(() {
-        _orders = page.content;
+        _orders = order == null ? (results.first as OrderPage).content : [order];
         if (_orders.isNotEmpty && _selectedOrderId == null) {
           _selectedOrderId = _orders.first.id;
         }
@@ -3063,6 +3026,10 @@ class _AiSupportSheetState extends State<AiSupportSheet> {
   Future<void> _createSupportHandoff() async {
     final msg = _msgCtrl.text.trim();
     if (_selectedOrderId == null || msg.isEmpty || _submitting) return;
+    final order = widget.initialOrder;
+    final message = order == null
+        ? msg
+        : '${tr(context, 'Mã đơn')}: ${resolveEntityDisplayCodeWithHash(order.orderCode, order.id, prefix: DisplayCodePrefix.order)}\n$msg';
     setState(() {
       _submitting = true;
       _error = null;
@@ -3071,12 +3038,12 @@ class _AiSupportSheetState extends State<AiSupportSheet> {
       await widget.repository.previewSupportRequest(
         orderId: _selectedOrderId!,
         kind: 'HANDOFF',
-        message: msg,
+        message: message,
       );
       final created = await widget.repository.createSupportRequest(
         orderId: _selectedOrderId!,
         kind: 'HANDOFF',
-        message: msg,
+        message: message,
       );
       if (!mounted) return;
       setState(() {
@@ -3165,7 +3132,9 @@ class _AiSupportSheetState extends State<AiSupportSheet> {
                               ),
                             )
                             .toList(),
-                    onChanged: _submitting ? null : (v) => setState(() { _selectedOrderId = v; _aiReply = null; _error = null; }),
+                    onChanged: _submitting || widget.initialOrder != null
+                        ? null
+                        : (v) => setState(() { _selectedOrderId = v; _aiReply = null; _error = null; }),
                   ),
                 const SizedBox(height: 8),
                 TextField(

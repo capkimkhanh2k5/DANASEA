@@ -821,6 +821,20 @@ class OrderRepository {
     return SubOrderDisruptionResult.fromJson(json);
   }
 
+  Future<List<PublicVendorPromotionModel>> getPublicDiscountCodes() async {
+    final payload = await session.request('/api/discount-codes/public');
+    final content = payload['content'];
+    if (content is! List) {
+      throw AuthFailure('Dữ liệu mã ưu đãi công khai không hợp lệ.');
+    }
+    return content
+        .whereType<Map<String, dynamic>>()
+        .where((item) => item['remainingUserUses'] != 0)
+        .map(PublicVendorPromotionModel.fromJson)
+        .where((item) => item.code.isNotEmpty)
+        .toList();
+  }
+
   Future<List<CustomerDiscountCode>> getMyDiscountCodes({
     int page = 0,
     int size = 20,

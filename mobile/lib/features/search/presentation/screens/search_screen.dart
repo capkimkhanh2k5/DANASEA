@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/app_dialog.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/shared/widgets/voucher_label.dart';
 import 'package:mobile/shared/widgets/missing_service_image.dart';
@@ -386,10 +387,9 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _openFilterModal() {
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      scrollable: false,
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setModalState) {
@@ -402,22 +402,11 @@ class _SearchScreenState extends State<SearchScreen> {
               constraints: BoxConstraints(maxHeight: maxHeight),
               decoration: const BoxDecoration(
                 color: AppColors.surfaceContainerLowest,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const SizedBox(height: 12),
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFCBD5E1),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppShapes.gutterMobile,

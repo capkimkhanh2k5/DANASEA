@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -861,10 +862,9 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
   }
 
   void _showOperatingScheduleSheet() {
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      scrollable: false,
       builder: (ctx) => _OperatingScheduleModal(serviceId: _selectedServiceId),
     );
   }
@@ -876,7 +876,7 @@ class _SlotCalendarScreenState extends State<SlotCalendarScreen> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) => AppAlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: const Row(
             children: [
@@ -1043,7 +1043,7 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppAlertDialog(
         title: const Text('Thêm Ngày nghỉ / Bảo trì'),
         content: SingleChildScrollView(
           child: Column(
@@ -1160,7 +1160,7 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
         left: 20,
         right: 20,
         top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+        bottom: 24,
       ),
       decoration: const BoxDecoration(
         color: AppColors.surfaceContainerLowest,
@@ -1175,17 +1175,6 @@ class _OperatingScheduleModalState extends State<_OperatingScheduleModal> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFCBD5E1),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [

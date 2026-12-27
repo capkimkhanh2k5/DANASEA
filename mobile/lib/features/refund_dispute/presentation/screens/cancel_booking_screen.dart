@@ -1,7 +1,9 @@
+import 'package:mobile/core/widgets/app_dialog.dart';
 import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/auth/auth_session.dart';
+import '../../../../core/data/assistant_repository.dart';
 import '../../../../core/data/order_repository.dart';
 import '../../../../core/data/weather_repository.dart';
 import '../../../../core/models/danasea_models.dart';
@@ -9,6 +11,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../shared/widgets/app_pill_button.dart';
+import '../../../chat/presentation/screens/ai_assistant_screen.dart';
 import 'refund_tracking_screen.dart';
 
 class CancelBookingScreen extends StatefulWidget {
@@ -107,6 +110,52 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
       _previewError == null &&
       !_hasNonRefundableItem &&
       (_preview?.refundAmount ?? 0) > 0;
+
+  void _openOrderSupport() {
+    showAppDialog<void>(
+      context: context,
+      scrollable: false,
+      showCloseButton: false,
+      builder: (_) => AiSupportSheet(
+        repository: AssistantRepository.instance,
+        initialOrder: widget.order,
+      ),
+    );
+  }
+
+  Future<void> _confirmCancellation() async {
+    if (!_canSubmit) return;
+    final reason = _selectedReason == RefundReason.weather
+        ? 'Thời tiết biển bất lợi / Gió sóng vượt ngưỡng an toàn'
+        : 'Khách chủ động yêu cầu hủy';
+    final amount = _formatPrice(_preview!.refundAmount);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AppAlertDialog(
+        title: const LocalizedText('Xác nhận hủy toàn bộ đơn'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${tr(context, 'Lý do hủy')}: ${tr(context, reason)}'),
+            const SizedBox(height: 8),
+            Text('${tr(context, 'Dự kiến hoàn tiền')}: $amount'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const LocalizedText('Quay lại'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const LocalizedText('Gửi yêu cầu hủy'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) await _submitCancelRequest();
+  }
 
   Future<void> _submitCancelRequest() async {
     if (!_canSubmit) return;
@@ -555,6 +604,10 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
             ],
             const SizedBox(height: 24),
 
+            TextButton(
+              onPressed: _submitting ? null : _openOrderSupport,
+              child: const LocalizedText('Gửi ghi chú qua Yêu cầu hỗ trợ'),
+            ),
             // SUBMIT BUTTON
             AppPillButton(
               label: _submitting
@@ -562,7 +615,7 @@ class _CancelBookingScreenState extends State<CancelBookingScreen> {
                   : 'Xác nhận hủy toàn bộ đơn',
               variant: AppButtonVariant.primary,
               width: double.infinity,
-              onPressed: _canSubmit ? _submitCancelRequest : null,
+              onPressed: _canSubmit ? _confirmCancellation : null,
             ),
           ],
         ),

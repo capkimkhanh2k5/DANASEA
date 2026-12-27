@@ -1,3 +1,8 @@
+import 'package:mobile/core/widgets/app_dialog.dart';
+import 'dart:async';
+import '../../../../core/auth/auth_session.dart';
+import '../../../../core/data/booking_repository.dart';
+import '../../../checkout/data/checkout_holds.dart';
 import 'package:mobile/shared/widgets/missing_service_image.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -18,13 +23,21 @@ export '../../data/cart_item.dart';
 class CartScreen extends StatefulWidget {
   final VoidCallback? onBack;
 
-  const CartScreen({super.key, this.onBack});
+  final BookingRepository? bookingRepository;
+
+  const CartScreen({super.key, this.onBack, this.bookingRepository});
 
   @override
   State<CartScreen> createState() => _CartScreenState();
 }
 
-class _CartScreenState extends State<CartScreen> {
+class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
+  Timer? _timer;
+  final _clock = ValueNotifier(DateTime.now());
+  Map<String, CartHold> _holds = {};
+  int _revision = 0;
+
+
   late List<CartItemData> _items;
 
   @override
@@ -33,22 +46,63 @@ class _CartScreenState extends State<CartScreen> {
     _items = CartManager.instance.items;
     CartManager.instance.addListener(_cartChanged);
     CartManager.instance.reconcilePayments();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshHold();
   }
 
-  void _cartChanged() => setState(() {});
+  void _cartChanged() {
+    _refreshHold();
+    setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _cartChanged();
+  }
+
+  String get _customer => AuthSession.instance.profile?['id']?.toString() ?? '';
+
+  Future<void> _refreshHold() async {
+    final revision = ++_revision;
+    final customer = _customer;
+    final holds = CheckoutHolds(
+      widget.bookingRepository ?? BookingRepository(),
+      customer,
+    );
+    Map<String, CartHold> verified;
+    try {
+      verified = await holds.cartHolds(_items);
+    } catch (_) {
+      verified = {};
+    }
+    if (!mounted || revision != _revision || customer != _customer) return;
+    _timer?.cancel();
+    setState(() => _holds = verified);
+    _clock.value = DateTime.now();
+    if (verified.isEmpty) return;
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      final now = DateTime.now();
+      _clock.value = now;
+      if (_customer != customer ||
+          _holds.values.any((hold) => !hold.deadline.isAfter(now))) {
+        setState(() {
+          _holds.removeWhere(
+            (_, hold) => _customer != customer || !hold.deadline.isAfter(now),
+          );
+        });
+        if (_holds.isEmpty) timer.cancel();
+      }
+    });
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    _clock.dispose();
     CartManager.instance.removeListener(_cartChanged);
     super.dispose();
   }
-
-  int get _selectedSubtotal => _items
-      .where((i) => i.isSelected && i.pendingOrders.isEmpty)
-      .fold(0, (sum, i) => sum + i.subtotal);
-
-  int get _selectedCount =>
-      _items.where((i) => i.isSelected && i.pendingOrders.isEmpty).length;
 
   String _formatPrice(int price) {
     final str = price.toString();
@@ -65,23 +119,31 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   void _openChangeSlot(CartItemData item) {
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      scrollable: false,
+      showCloseButton: false,
       builder: (context) {
         return ServiceAvailabilitySheet(
           service: item.service,
           isCartEdit: true,
           initialQuantity: item.quantity,
+          initialAllowSplit: item.allowSplit,
+          onSaveSplit: (split) {
+            if (item.pendingOrders.isEmpty) item.allowSplit = split;
+          },
           initialUnits: item.units,
           initialDate: item.slot.date,
           initialSlotId: item.slot.id,
           initialOptionId: item.optionId,
           editingId: item.id,
           onUpdateCart: (newSlot, newGuests, units) {
+            if (!mounted ||
+                !_items.contains(item) ||
+                item.pendingOrders.isNotEmpty) {
+              return;
+            }
             setState(() {
-              item.pendingOrders.clear();
               item.slot = ServiceSlotModel(
                 id: newSlot.id,
                 pricingUnit: newSlot.pricingUnit,
@@ -97,11 +159,15 @@ class _CartScreenState extends State<CartScreen> {
               item.quantity = newGuests;
               item.packageCount = units;
               item.optionId = newSlot.optionId ?? item.optionId;
-              final promo = ServicePromotionHelper.summarize(item.service,
-                optionId:item.optionId,overrideBasePrice:newSlot.price?.round());
-              item.unitPrice=promo.effectivePrice;
-              item.originalUnitPrice=promo.strikethroughPrice ?? promo.basePrice;
-              item.flashSaleId=promo.bestFlashSale?.flashSaleId;
+              final promo = ServicePromotionHelper.summarize(
+                item.service,
+                optionId: item.optionId,
+                overrideBasePrice: newSlot.price?.round(),
+              );
+              item.unitPrice = promo.effectivePrice;
+              item.originalUnitPrice =
+                  promo.strikethroughPrice ?? promo.basePrice;
+              item.flashSaleId = promo.bestFlashSale?.flashSaleId;
               CartManager.instance.saveChanges();
             });
           },
@@ -112,12 +178,23 @@ class _CartScreenState extends State<CartScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final groups = <String,List<CartItemData>>{};
+    final held = <CartHold, List<CartItemData>>{};
+    final regular = <CartItemData>[];
     for (final item in _items) {
-      final vendor = item.service.vendorId;
-      groups.putIfAbsent(vendor.isEmpty ? item.service.vendorName : vendor, () => []).add(item);
+      final hold = _holds[item.id];
+      if (hold == null || item.pendingOrders.isNotEmpty) {
+        regular.add(item);
+      } else {
+        held.putIfAbsent(hold, () => []).add(item);
+      }
     }
-    final selectable = _items.where((i) => i.pendingOrders.isEmpty);
+    final selectable = regular.where((i) => i.pendingOrders.isEmpty);
+    // Resume a hold with its exact lines. Combining it with other lines
+    // would start a different checkout and reserve the same slots again.
+    final selection = regular.isEmpty && held.length == 1
+        ? held.values.single
+        : selectable.where((i) => i.isSelected).toList();
+    final subtotal = selection.fold<int>(0, (sum, item) => sum + item.subtotal);
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
@@ -132,14 +209,23 @@ class _CartScreenState extends State<CartScreen> {
           style: AppTypography.headlineSm(color: AppColors.onSurface),
         ),
         actions: [
-          if (_items.isNotEmpty)
+          if (regular.isNotEmpty)
             TextButton.icon(
               onPressed: () {
-                setState(() => CartManager.instance.clear());
+                if (held.isEmpty) {
+                  CartManager.instance.clear();
+                } else {
+                  _items.removeWhere(regular.contains);
+                  CartManager.instance.saveChanges();
+                }
               },
-              icon: const Icon(Icons.delete_sweep_rounded, size: 22, color: AppColors.error),
+              icon: const Icon(
+                Icons.delete_sweep_rounded,
+                size: 22,
+                color: AppColors.error,
+              ),
               label: LocalizedText(
-                'Xóa tất cả',
+                held.isEmpty ? 'Xóa tất cả' : 'Xóa mục chưa giữ',
                 style: AppTypography.labelSm(color: AppColors.outline),
               ),
             ),
@@ -156,179 +242,275 @@ class _CartScreenState extends State<CartScreen> {
                       vertical: 8,
                     ),
                     children: [
-                      if (_items.any((item) => item.pendingOrders.isEmpty))
-                      Container(
-                        padding: const EdgeInsets.all(AppShapes.spaceSm),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceContainerLow,
-                          borderRadius: AppShapes.radiusDefault,
-                          border: Border(
-                            left: BorderSide(
-                              color: AppColors.primaryContainer,
-                              width: 4,
-                            ),
-                          ),
+                      for (final entry in held.entries)
+                        _buildGroup(entry.key, entry.value),
+                      if (regular.isNotEmpty) ...[
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: const LocalizedText('Chọn tất cả'),
+                          value:
+                              selectable.isNotEmpty &&
+                              selectable.every((item) => item.isSelected),
+                          onChanged: selectable.isEmpty
+                              ? null
+                              : (value) {
+                                  for (final item in selectable) {
+                                    item.isSelected = value == true;
+                                  }
+                                  CartManager.instance.saveChanges();
+                                },
                         ),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 32,
-                              height: 32,
-                              child: const Icon(Icons.timer_rounded,
-                                  size: 22, color: AppColors.tertiary),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: LocalizedText(
-                                          'Khung giờ biển giới hạn',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: AppTypography.labelMd(
-                                            color: AppColors.onSurface,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 6, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.primaryFixed,
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                        ),
-                                        child: LocalizedText(
-                                          'Chưa giữ chỗ',
-                                          style: AppTypography.labelSm(
-                                            color: AppColors.primary,
-                                          ).copyWith(fontSize: 10),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  LocalizedText(
-                                    'Thêm vào giỏ chưa giữ chỗ. Số chỗ có thể thay đổi khi bạn tiếp tục đặt vé.',
-                                    style: AppTypography.bodySm(
-                                      color: AppColors.onSurfaceVariant,
-                                    ).copyWith(fontSize: 11),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        title: const LocalizedText('Chọn tất cả'),
-                        value: selectable.isNotEmpty && selectable.every((item) => item.isSelected),
-                        onChanged: selectable.isEmpty ? null : (value) {
-                          for (final item in selectable) {
-                            item.isSelected = value == true;
-                          }
-                          CartManager.instance.saveChanges();
-                        },
-                      ),
-                      for (final group in groups.values) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8, top: 8),
-                          child: Row(children: [
-                            const Icon(Icons.storefront_rounded, color: AppColors.secondary),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text(group.first.service.vendorName,
-                              style: AppTypography.labelLg(color: AppColors.onSurface, fontWeight: FontWeight.w700))),
-                          ]),
-                        ),
-                        ...group.map(_buildCartItemCard),
+                        _buildGroup(null, regular),
                       ],
                     ],
                   ),
                 ),
 
-                // STICKY BOTTOM CHECKOUT SUMMARY BAR
-                Container(
-                  padding: EdgeInsets.only(
-                    left: AppShapes.gutterMobile,
-                    right: AppShapes.gutterMobile,
-                    top: 12,
-                    bottom: MediaQuery.of(context).padding.bottom + 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerLowest,
-                    boxShadow: AppShapes.bottomNavShadow,
-                    border: Border(
-                      top: BorderSide(
-                        color: AppColors.borderSubtle.withValues(alpha: 0.8),
-                        width: 0.5,
+                if (regular.isNotEmpty || held.length == 1)
+                  Container(
+                    padding: EdgeInsets.only(
+                      left: AppShapes.gutterMobile,
+                      right: AppShapes.gutterMobile,
+                      top: 12,
+                      bottom: MediaQuery.of(context).padding.bottom + 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceContainerLowest,
+                      boxShadow: AppShapes.bottomNavShadow,
+                      border: Border(
+                        top: BorderSide(
+                          color: AppColors.borderSubtle.withValues(alpha: 0.8),
+                          width: 0.5,
+                        ),
                       ),
                     ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            LocalizedText(
+                              'Tạm tính (${selection.length} dịch vụ):',
+                              style: AppTypography.bodySm(
+                                color: AppColors.onSurfaceVariant,
+                              ),
+                            ),
+                            Text(
+                              _formatPrice(subtotal),
+                              style: AppTypography.headlineMd(
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        AppPillButton(
+                          label: 'Tiếp tục đặt chỗ',
+                          variant: AppButtonVariant.primary,
+                          trailingIcon: Icons.arrow_forward_rounded,
+                          onPressed: selection.isNotEmpty
+                              ? () => _checkout(selection)
+                              : null,
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          LocalizedText('Tạm tính ($_selectedCount dịch vụ):',
-                            style: AppTypography.bodySm(color: AppColors.onSurfaceVariant)),
-                          Text(_formatPrice(_selectedSubtotal),
-                            style: AppTypography.headlineMd(color: AppColors.primary)),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      AppPillButton(
-                        label: 'Tiếp tục đặt chỗ',
-                        variant: AppButtonVariant.primary,
-                        trailingIcon: Icons.arrow_forward_rounded,
-                        onPressed: _selectedCount > 0
-                            ? () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => CheckoutScreen(
-                                      selectedItems: _items
-                                          .where((i) => i.isSelected && i.pendingOrders.isEmpty)
-                                          .toList(),
-                                    ),
-                                  ),
-                                );
-                              }
-                            : null,
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
     );
   }
 
-  Widget _buildCartItemCard(CartItemData item) {
-    final date = item.slot.date;
-    final day = '${date.day.toString().padLeft(2, '0')}/'
-        '${date.month.toString().padLeft(2, '0')}/${date.year}';
+  Future<void> _checkout(List<CartItemData> selection) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CheckoutScreen(
+          selectedItems: selection,
+          bookingRepository: widget.bookingRepository,
+        ),
+      ),
+    );
+    if (mounted) _cartChanged();
+  }
+
+  Widget _holdBanner(CartHold hold) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(AppShapes.spaceSm),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.error.withValues(alpha: 0.07),
+        borderRadius: AppShapes.radiusSm,
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.schedule_rounded, size: 18, color: AppColors.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: LocalizedText(
+              'Thời gian giữ chỗ còn lại: ',
+              style: AppTypography.bodySm(color: AppColors.error),
+            ),
+          ),
+          ValueListenableBuilder<DateTime>(
+            valueListenable: _clock,
+            builder: (context, now, _) {
+              final seconds =
+                  (hold.deadline.difference(now).inMilliseconds / 1000)
+                      .ceil()
+                      .clamp(0, 999999);
+              final minutes = (seconds ~/ 60).toString().padLeft(2, '0');
+              final rest = (seconds % 60).toString().padLeft(2, '0');
+              return Text(
+                '$minutes:$rest',
+                style: AppTypography.labelLg(
+                  color: AppColors.error,
+                  fontWeight: FontWeight.w700,
+                ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _selectionBox(List<CartItemData> items) {
+    final available = items.where((item) => item.pendingOrders.isEmpty);
+    return Checkbox(
+      activeColor: AppColors.secondary,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      value: available.isNotEmpty && available.every((item) => item.isSelected),
+      onChanged: available.isEmpty
+          ? null
+          : (value) {
+              for (final item in available) {
+                item.isSelected = value == true;
+              }
+              CartManager.instance.saveChanges();
+            },
+    );
+  }
+
+  Widget _buildGroup(CartHold? hold, List<CartItemData> items) {
+    final vendors = <String, List<CartItemData>>{};
+    for (final item in items) {
+      final vendor = item.service.vendorId;
+      vendors
+          .putIfAbsent(
+            vendor.isEmpty ? item.service.vendorName : vendor,
+            () => [],
+          )
+          .add(item);
+    }
+    final total = items.fold<int>(0, (sum, item) => sum + item.subtotal);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.surfaceContainerLowest,
         borderRadius: AppShapes.radiusDefault,
-        boxShadow: AppShapes.shadowLevel1,
         border: Border.all(color: AppColors.borderSubtle),
       ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (hold != null) _holdBanner(hold),
+          for (final group in vendors.values) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  if (hold == null)
+                    _selectionBox(group)
+                  else
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: Icon(
+                        Icons.storefront_outlined,
+                        size: 19,
+                        color: AppColors.secondary,
+                      ),
+                    ),
+                  Expanded(
+                    child: Text(
+                      group.first.service.vendorName,
+                      style: AppTypography.labelLg(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (hold == null)
+                    LocalizedText(
+                      '${group.length} dịch vụ',
+                      style: AppTypography.bodySm(
+                        color: AppColors.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            for (final item in group) ...[
+              _buildCartItemCard(item, held: hold != null),
+              if (hold != null)
+                const Divider(color: AppColors.borderSubtle, height: 24),
+            ],
+          ],
+          if (hold != null)
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              children: [
+                LocalizedText(
+                  '${items.length} dịch vụ · ${vendors.length} nhà cung cấp',
+                  style: AppTypography.bodySm(
+                    color: AppColors.onSurfaceVariant,
+                  ),
+                ),
+                Text(
+                  _formatPrice(total),
+                  style: AppTypography.labelLg(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+          if (hold != null && items.length < _items.length)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => _checkout(items),
+                child: const LocalizedText('Tiếp tục đặt chỗ'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCartItemCard(CartItemData item, {required bool held}) {
+    final slot = item.slot;
+    final date =
+        '${slot.date.day.toString().padLeft(2, '0')}/'
+        '${slot.date.month.toString().padLeft(2, '0')}';
+    final day = held ? date : '$date/${slot.date.year}';
+    String shortTime(String value) =>
+        value.length > 5 ? value.substring(0, 5) : value;
+    final option = item.service.options
+        .where((o) => o.id == item.optionId)
+        .firstOrNull;
+    final image = item.service.imageUrls.firstOrNull;
+    final detail = AppTypography.bodySm(color: AppColors.onSurfaceVariant);
+    final sale = item.flashSaleId?.isNotEmpty == true;
+    return Container(
+      margin: EdgeInsets.only(bottom: held ? 0 : 10),
+      padding: held ? EdgeInsets.zero : const EdgeInsets.fromLTRB(2, 8, 8, 4),
+      decoration: held
+          ? null
+          : BoxDecoration(
+              border: Border.all(color: AppColors.borderSubtle),
+              borderRadius: AppShapes.radiusDefault,
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -337,177 +519,124 @@ class _CartScreenState extends State<CartScreen> {
               icon: const Icon(Icons.receipt_long_outlined),
               label: const LocalizedText('Kiểm tra đơn và tiếp tục thanh toán'),
               onPressed: () async {
-                await Navigator.push<void>(context, MaterialPageRoute(
-                  builder: (_) => OrderDetailScreen(orderId: orderId),
-                ));
+                await Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => OrderDetailScreen(orderId: orderId),
+                  ),
+                );
                 if (mounted) CartManager.instance.reconcilePayments();
               },
             ),
-          // Vendor Header Row
-          Row(
-            children: [
-              Checkbox(
-                value: item.isSelected && item.pendingOrders.isEmpty,
-                activeColor: AppColors.secondary,
-                onChanged: item.pendingOrders.isNotEmpty ? null : (val) {
-                  item.isSelected = val ?? false;
-                  CartManager.instance.saveChanges();
-                },
-              ),
-              Expanded(child: Text(item.service.name, maxLines: 2,
-                overflow: TextOverflow.ellipsis, style: AppTypography.labelMd(
-                  color: AppColors.onSurface, fontWeight: FontWeight.w700))),
-              IconButton(
-                icon: const Icon(Icons.delete_rounded,
-                    size: 22, color: AppColors.error),
-                splashRadius: 18,
-                onPressed: () {
-                  setState(() => CartManager.instance.removeItem(item.id));
-                },
-              ),
-            ],
-          ),
-          const Divider(height: 8),
-
-          // Item Details Row
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Thumbnail
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 72,
-                  height: 72,
-                  child: (item.service.imageUrls.isEmpty || item.service.imageUrls.first.trim().isEmpty) ? const MissingServiceImage() : Image.network(
-                    item.service.imageUrls.first,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const MissingServiceImage(),
+              if (!held) _selectionBox([item]),
+              Padding(
+                padding: const EdgeInsets.only(top: 4, right: 10),
+                child: ClipRRect(
+                  borderRadius: AppShapes.radiusDefault,
+                  child: SizedBox.square(
+                    dimension: held ? 72 : 68,
+                    child: image == null || image.trim().isEmpty
+                        ? const MissingServiceImage()
+                        : Image.network(
+                            image,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) =>
+                                const MissingServiceImage(),
+                          ),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              // Info
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final option in item.service.options.where((o) => o.id == item.optionId))
-                      Text(option.name, style: AppTypography.labelLg(color: AppColors.onSurface)),
-                    const SizedBox(height: 2),
                     Row(
                       children: [
-                        const Icon(Icons.calendar_today_rounded,
-                            size: 22, color: AppColors.tertiary),
-                        const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            '$day • ${item.slot.startTime} - ${item.slot.endTime}',
-                            style: AppTypography.labelSm(
-                              color: AppColors.secondary,
-                              fontWeight: FontWeight.w600,
+                            item.service.name,
+                            style: AppTypography.labelLg(
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        const Icon(Icons.group_rounded,
-                            size: 22, color: AppColors.tertiary),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: LocalizedText(
-                            item.slot.perPackage
-                              ? '${item.quantity} khách • ${item.units} gói × ${_formatPrice(item.effectiveUnitPrice)}'
-                              : '${item.quantity} khách • ${_formatPrice(item.effectiveUnitPrice)}/khách',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTypography.bodySm(
+                        if (!held)
+                          IconButton(
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).deleteButtonTooltip,
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.delete_rounded,
+                              size: 19,
                               color: AppColors.onSurfaceVariant,
-                            ).copyWith(fontSize: 11),
+                            ),
+                            onPressed: () =>
+                                CartManager.instance.removeItem(item.id),
                           ),
-                        ),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        InkWell(
-                          onTap: item.pendingOrders.isEmpty ? () => _openChangeSlot(item) : null,
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceContainerHigh,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.edit_calendar_rounded,
-                                    size: 22, color: AppColors.secondary),
-                                const SizedBox(width: 4),
-                                Flexible(child: LocalizedText(
-                                  'Đổi lịch và số khách',
-                                  style: AppTypography.labelSm(color: AppColors.secondary),
-                                )),
-                              ],
+                    if (option != null &&
+                        option.name.isNotEmpty &&
+                        option.name != item.service.name)
+                      Text(option.name, style: detail),
+                    LocalizedText(
+                      slot.perPackage
+                          ? '${item.units} gói · ${item.quantity} khách'
+                          : '${item.quantity} khách',
+                      style: detail,
+                    ),
+                    Text(
+                      held
+                          ? '$day · ${shortTime(slot.startTime)} – ${shortTime(slot.endTime)}'
+                          : '$day • ${shortTime(slot.startTime)} - ${shortTime(slot.endTime)}',
+                      style: detail,
+                    ),
+                    if (sale)
+                      const LocalizedText(
+                        'Flash Sale',
+                        style: TextStyle(color: AppColors.error),
+                      ),
+                    if (sale &&
+                        (item.originalUnitPrice ?? item.service.basePrice) >
+                            item.effectiveUnitPrice)
+                      Text(
+                        _formatPrice(
+                          (item.originalUnitPrice ?? item.service.basePrice) *
+                              item.units,
+                        ),
+                        style: detail.copyWith(
+                          decoration: TextDecoration.lineThrough,
+                        ),
+                      ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        children: [
+                          Text(
+                            _formatPrice(item.subtotal),
+                            style: AppTypography.labelLg(
+                              color: AppColors.primary,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            if (item.flashSaleId != null &&
-                                item.flashSaleId!.isNotEmpty)
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 2),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFB91C1C),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const LocalizedText(
-                                  'Flash Sale',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
+                          if (item.pendingOrders.isEmpty)
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.secondary,
+                                padding: EdgeInsets.zero,
                               ),
-                            LocalizedText(
-                              _formatPrice(item.subtotal),
-                              textAlign: TextAlign.right,
-                              style: AppTypography.headlineSm(
-                                color: AppColors.primary,
-                              ),
+                              onPressed: () => _openChangeSlot(item),
+                              child: const LocalizedText('Chỉnh sửa'),
                             ),
-                            if (item.flashSaleId != null &&
-                                (item.originalUnitPrice ?? item.service.basePrice) > item.effectiveUnitPrice)
-                              Text(
-                                _formatPrice(
-                                    (item.originalUnitPrice ?? item.service.basePrice) * item.units),
-                                style: AppTypography.bodySm(
-                                  color: AppColors.outline,
-                                ).copyWith(
-                                  fontSize: 11,
-                                  decoration: TextDecoration.lineThrough,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),

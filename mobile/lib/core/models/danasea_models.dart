@@ -368,6 +368,15 @@ class MasterOrderModel {
     required this.subOrders,
   });
 
+  MasterOrderModel withPaymentDeadline(DateTime deadline) => MasterOrderModel(
+    id:id, orderCode:orderCode, bookingId:bookingId, customerId:customerId,
+    status:status, totalAmount:totalAmount, discountAmount:discountAmount,
+    discountCodeId:discountCodeId, discountCode:discountCode, createdAt:createdAt,
+    updatedAt:updatedAt, paymentDeadline:deadline, contactName:contactName,
+    contactPhone:contactPhone, contactEmail:contactEmail, guestCount:guestCount,
+    subOrders:subOrders,
+  );
+
   int get subtotalAmount =>
       subOrders.fold(0, (sum, item) => sum + item.subtotalAmount);
 }
@@ -644,7 +653,6 @@ class ConversationModel {
   final DateTime lastMessageTime;
   final DateTime? createdAt;
   final int unreadCount;
-  final bool isOnline;
 
   const ConversationModel({
     required this.id,
@@ -658,7 +666,6 @@ class ConversationModel {
     required this.lastMessageTime,
     this.createdAt,
     this.unreadCount = 0,
-    this.isOnline = true,
   });
 }
 

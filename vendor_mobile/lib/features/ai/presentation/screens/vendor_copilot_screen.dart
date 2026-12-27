@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'dart:async';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -318,7 +319,7 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppAlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const LocalizedText(
           'Làm mới cuộc trò chuyện?',
@@ -399,10 +400,43 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     }
   }
 
+  Future<void> _renameConversation(String id, String title) async {
+    var draft = title;
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AppAlertDialog(
+        title: const LocalizedText('Đổi tên hội thoại'),
+        content: TextFormField(
+          initialValue: title,
+          autofocus: true,
+          maxLength: 200,
+          onChanged: (value) => draft = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const LocalizedText('Hủy'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, draft.trim()),
+            child: const LocalizedText('Lưu'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || value == null || value.isEmpty || value == title) return;
+    try {
+      await _aiRepo.renameConversation(id, title: value);
+      if (mounted) await _loadSavedConversations();
+    } catch (error) {
+      if (mounted) FeedbackDialog.error.show(context, error.toString());
+    }
+  }
+
   Future<void> _confirmDeleteConversation(String id, String title) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => AppAlertDialog(
         title: const Text('Xóa cuộc trò chuyện?'),
         content: Text('Bạn có chắc muốn xóa "$title"? Thao tác này không thể hoàn tác.'),
         actions: [
@@ -621,6 +655,19 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
                                         ),
                                         tooltip: 'Xóa',
                                         onPressed: () => _confirmDeleteConversation(id, displayTitle),
+                                      ),
+                                      PopupMenuButton<String>(
+                                        onSelected: (action) {
+                                          if (action == 'rename') {
+                                            _renameConversation(id, displayTitle);
+                                          }
+                                        },
+                                        itemBuilder: (_) => [
+                                          const PopupMenuItem(
+                                            value: 'rename',
+                                            child: LocalizedText('Đổi tên'),
+                                          ),
+                                        ],
                                       ),
                                     ],
                                   ),
@@ -1232,10 +1279,9 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
     bool refundFetchStarted = false;
     bool refundFailed = false;
     bool sheetDisposed = false;
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      showCloseButton: false,
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
@@ -1288,15 +1334,6 @@ class _VendorCopilotScreenState extends State<VendorCopilotScreen>
               child: Column(
                 children: [
                   const SizedBox(height: 12),
-                  // Handle
-                  Container(
-                    width: 44,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.outlineVariant,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
                   const SizedBox(height: 12),
                   // Header
                   Padding(

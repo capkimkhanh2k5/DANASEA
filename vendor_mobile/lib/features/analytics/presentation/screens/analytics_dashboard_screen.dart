@@ -71,6 +71,71 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
     }
   }
 
+  void _openDetailedReport(bool cashflow) {
+    final (from, to) = _resolveDateWindow();
+    final repository = VendorReportRepository();
+    final report = cashflow
+        ? repository.getCashflowReport(from, to)
+        : repository.getBreakdownReport(from, to);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * .65,
+          child: FutureBuilder<Map<String, dynamic>>(
+            future: report,
+            builder: (context, snapshot) {
+              final rawRows = snapshot.data?[cashflow ? 'items' : 'serviceBreakdown'];
+              final rows = rawRows is List
+                  ? rawRows.whereType<Map<String, dynamic>>()
+                  : const <Map<String, dynamic>>[];
+              final summary = snapshot.data?['summary'];
+              return Column(
+                children: [
+                  ListTile(
+                    title: LocalizedText(cashflow ? 'Dòng tiền' : 'Phân rã theo dịch vụ'),
+                    subtitle: Text('${from.toIso8601String().split('T').first} – ${to.toIso8601String().split('T').first}'),
+                  ),
+                  if (snapshot.connectionState != ConnectionState.done)
+                    const Expanded(child: Center(child: CircularProgressIndicator()))
+                  else if (snapshot.hasError)
+                    const Expanded(child: Center(child: LocalizedText('Không tải được báo cáo.')))
+                  else
+                    Expanded(
+                      child: ListView(
+                        children: [
+                          if (!cashflow && summary is Map)
+                            ListTile(
+                              title: const LocalizedText('Tổng tiền thực nhận'),
+                              trailing: Text(_reportAmount(summary['netPayout'])),
+                            ),
+                          if (rows.isEmpty)
+                            const ListTile(title: LocalizedText('Không có dữ liệu trong kỳ.')),
+                          for (final entry in rows)
+                            ListTile(
+                              title: Text(entry['serviceName']?.toString() ?? '—'),
+                              subtitle: Text(cashflow
+                                  ? '${entry['subOrderCode'] ?? '—'} · ${entry['bookingDate'] ?? '—'} · ${entry['cashStatus'] ?? '—'}'
+                                  : '${_reportAmount(entry['revenue'])} · ${entry['paidOrderCount'] ?? '—'} đơn'),
+                              trailing: Text(_reportAmount(entry[cashflow ? 'netAmount' : 'netPayout'])),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _reportAmount(Object? amount) =>
+      amount is num ? _formatVnd(amount.toDouble()) : '—';
+
   Future<void> _loadAnalyticsData() async {
     final revision = ++_loadRevision;
     final range = _timeRange;
@@ -353,6 +418,14 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          PopupMenuButton<bool>(
+            tooltip: 'Báo cáo chi tiết',
+            onSelected: _openDetailedReport,
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: false, child: LocalizedText('Phân rã theo dịch vụ')),
+              PopupMenuItem(value: true, child: LocalizedText('Dòng tiền')),
+            ],
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: IconButton(

@@ -1,3 +1,4 @@
+import 'package:qr_flutter/qr_flutter.dart';
 import 'checkout_screen.dart';
 import '../../../../core/data/vnpay_sandbox.dart';
 import 'vnpay_sandbox_screen.dart';
@@ -48,6 +49,8 @@ class PaymentResultScreen extends StatefulWidget {
 class _PaymentResultScreenState extends State<PaymentResultScreen>
     with WidgetsBindingObserver {
   Timer? _pollingTimer;
+  Timer? _clock;
+  bool get _canPay => _effectiveStatus == 'PENDING' && _order.paymentOpen;
   final PaymentRepository _paymentRepository = PaymentRepository();
   final OrderRepository _orderRepository = OrderRepository();
   late final TextEditingController _paypalOrderController;
@@ -95,6 +98,12 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     return widget.provider;
   }
 
+  String get _qrData {
+    final code = _payment?.qrCodeUrl?.trim();
+    if (code != null && code.isNotEmpty) return code;
+    return widget.paymentIntent?.qrCode?.trim() ?? '';
+  }
+
   String? get _paymentUrl {
     final url = _payment?.paymentUrl?.trim();
     if (url != null && url.isNotEmpty) return url;
@@ -108,6 +117,13 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _order = widget.masterOrder;
+    _clock = Timer.periodic(const Duration(seconds: 1), (clock) {
+      if (!mounted || !_isPending) {
+        clock.cancel();
+        return;
+      }
+      setState(() {});
+    });
     _payment = widget.initialPayment;
     _captureIdempotencyKey = PaymentRepository.generateIdempotencyKey('cap');
     _paypalOrderController = TextEditingController(
@@ -118,7 +134,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
         if (mounted) _syncCart();
       });
     }
-    if (widget.openGateway && !_isConfirmedSuccess) {
+    if (widget.openGateway && _canPay && _qrData.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openPaymentUrl();
       });
@@ -158,6 +174,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
 
   @override
   void dispose() {
+    _clock?.cancel();
     _pollingTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _paypalOrderController.dispose();
@@ -327,7 +344,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
 
   Future<void> _openPaymentUrl({bool importReturn = false}) async {
     final url = _paymentUrl;
-    if (_gatewayBusy || _isConfirmedSuccess || url == null || url.isEmpty) return;
+    if ((!importReturn && !_canPay) || _gatewayBusy || _isConfirmedSuccess || url == null || url.isEmpty) return;
     setState(() => _gatewayBusy = true);
     _pollingTimer?.cancel();
     try {
@@ -415,7 +432,9 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                 widget.paymentIntent?.createdAt ??
                 _order.createdAt)
             .toLocal();
-    final expiresAt = _payment?.expiresAt?.toLocal();
+    final expiresAt = (_order.paymentDeadline ?? _payment?.expiresAt)?.toLocal();
+    final seconds = ((expiresAt?.difference(DateTime.now()).inMilliseconds ?? 0) / 1000).ceil();
+    final qrData = _qrData;
     final amount =
         _payment?.amount ?? widget.paymentIntent?.amount ?? _order.totalAmount;
     final txnDisplay =
@@ -600,7 +619,17 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
             // PAYMENT REDIRECT URL / REFERENCE BOX (WHEN PENDING)
             if (_effectiveStatus == 'RECONCILING')
               const LocalizedText('Cổng thanh toán đã ghi nhận tiền nhưng đơn đã hủy. Vui lòng liên hệ hỗ trợ và không thanh toán lại.'),
-            if (isPending && _order.paymentOpen && _paymentUrl != null && _paymentUrl!.isNotEmpty) ...[
+            if (_canPay && seconds > 0) ...[
+              Center(child: Text(tr(context, 'Thời gian còn lại: {0}').replaceFirst('{0}',
+                '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}',
+              ))),
+              if (qrData.isNotEmpty) ...[
+                Center(child: QrImageView(data: qrData, size: 220, backgroundColor: Colors.white)),
+                const Center(child: LocalizedText('Quét mã để thanh toán')),
+              ],
+              const SizedBox(height: 16),
+            ],
+            if (_canPay && _paymentUrl != null && _paymentUrl!.isNotEmpty) ...[
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(AppShapes.spaceSm),
@@ -717,7 +746,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
             ],
 
             // PAYPAL CAPTURE BOX (WHEN PAYPAL & PENDING)
-            if (isPending && _order.paymentOpen && _effectiveProvider == PaymentProvider.paypal) ...[
+            if (_canPay && _effectiveProvider == PaymentProvider.paypal) ...[
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(AppShapes.spaceSm),
@@ -809,9 +838,12 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
             const SizedBox(height: 20),
 
             // ACTION BUTTONS
-            if (_order.paymentOpen && const {'FAILED','CANCELLED','EXPIRED'}.contains(_effectiveStatus)) ...[
+            if (_order.paymentOpen &&
+                const {'PENDING', 'FAILED', 'CANCELLED', 'EXPIRED'}.contains(_effectiveStatus)) ...[
               AppPillButton(
-                label: 'Thử thanh toán lại',
+                label: _effectiveStatus == 'PENDING'
+                    ? 'Đổi cổng thanh toán'
+                    : 'Thử thanh toán lại',
                 width: double.infinity,
                 onPressed: () {
                   if (!_order.paymentOpen) {

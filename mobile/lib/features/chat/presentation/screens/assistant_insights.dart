@@ -342,109 +342,102 @@ class _RecommendationSheetState extends State<RecommendationSheet> {
         }
       }
     }
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: FractionallySizedBox(
-          heightFactor: 0.8,
-          child: ListView(
-            padding: const EdgeInsets.all(AppShapes.gutterMobile),
-            children: [
-              LocalizedText(
-                'Gợi ý cho bạn',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: AppShapes.spaceSm),
-              TextField(
-                controller: query,
-                enabled: !loading,
-                textInputAction: TextInputAction.search,
-                onSubmitted: (_) => search(),
-                decoration: InputDecoration(
-                  hintText: tr(context, 'Bạn muốn trải nghiệm gì?'),
-                  suffixIcon: IconButton(
-                    tooltip: tr(context, 'Tìm kiếm'),
-                    icon: const Icon(Icons.search),
-                    onPressed: loading || sending.isNotEmpty ? null : search,
-                  ),
-                ),
-              ),
-              if (loading) const LinearProgressIndicator(),
-              if (error != null)
-                LocalizedText(
-                  error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              if (result != null && services.isEmpty)
-                const LocalizedText(
-                  'Chưa có gợi ý phù hợp. Hãy thử yêu cầu khác.',
-                ),
-              for (final entry in services.entries)
-                Card(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        title: Text(entry.value['service']['name']),
-                        trailing: const Icon(Icons.chevron_right),
-                        subtitle: entry.value['minimumPartyTotal'] is num
-                            ? Text(_price(entry.value['minimumPartyTotal']))
-                            : null,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                CatalogDetailScreen(serviceId: entry.key),
-                          ),
-                        ),
-                      ),
-                      if (recommendation.isNotEmpty)
-                        if (sending.contains(entry.key))
-                          const LinearProgressIndicator()
-                        else
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              if (votes.containsKey(entry.key))
-                                const Flexible(
-                                  child: LocalizedText('Đã gửi phản hồi'),
-                                ),
-                              for (final positive in [true, false])
-                                IconButton(
-                                  tooltip: tr(
-                                    context,
-                                    positive ? 'Phù hợp' : 'Không phù hợp',
-                                  ),
-                                  isSelected:
-                                      votes[entry.key] ==
-                                      (positive ? 'POSITIVE' : 'NEGATIVE'),
-                                  selectedIcon: Icon(
-                                    positive
-                                        ? Icons.thumb_up
-                                        : Icons.thumb_down,
-                                  ),
-                                  icon: Icon(
-                                    positive
-                                        ? Icons.thumb_up_outlined
-                                        : Icons.thumb_down_outlined,
-                                  ),
-                                  onPressed: votes.containsKey(entry.key)
-                                      ? null
-                                      : () => vote(
-                                          recommendation,
-                                          entry.key,
-                                          positive ? 'POSITIVE' : 'NEGATIVE',
-                                        ),
-                                ),
-                            ],
-                          ),
-                    ],
-                  ),
-                ),
-            ],
+    return FractionallySizedBox(
+      heightFactor: 0.8,
+      child: ListView(
+        padding: const EdgeInsets.all(AppShapes.gutterMobile),
+        children: [
+          LocalizedText(
+            'Gợi ý cho bạn',
+            style: Theme.of(context).textTheme.titleLarge,
           ),
-        ),
+          const SizedBox(height: AppShapes.spaceSm),
+          TextField(
+            controller: query,
+            enabled: !loading,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => search(),
+            decoration: InputDecoration(
+              hintText: tr(context, 'Bạn muốn trải nghiệm gì?'),
+              suffixIcon: IconButton(
+                tooltip: tr(context, 'Tìm kiếm'),
+                icon: const Icon(Icons.search),
+                onPressed: loading || sending.isNotEmpty ? null : search,
+              ),
+            ),
+          ),
+          if (loading) const LinearProgressIndicator(),
+          if (error != null)
+            LocalizedText(
+              error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          if (result != null && services.isEmpty)
+            const LocalizedText(
+              'Chưa có gợi ý phù hợp. Hãy thử yêu cầu khác.',
+            ),
+          for (final entry in services.entries)
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    title: Text(entry.value['service']['name']),
+                    trailing: const Icon(Icons.chevron_right),
+                    subtitle: entry.value['minimumPartyTotal'] is num
+                        ? Text(_price(entry.value['minimumPartyTotal']))
+                        : null,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            CatalogDetailScreen(serviceId: entry.key),
+                      ),
+                    ),
+                  ),
+                  if (recommendation.isNotEmpty)
+                    if (sending.contains(entry.key))
+                      const LinearProgressIndicator()
+                    else
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (votes.containsKey(entry.key))
+                            const Flexible(
+                              child: LocalizedText('Đã gửi phản hồi'),
+                            ),
+                          for (final positive in [true, false])
+                            IconButton(
+                              tooltip: tr(
+                                context,
+                                positive ? 'Phù hợp' : 'Không phù hợp',
+                              ),
+                              isSelected:
+                                  votes[entry.key] ==
+                                  (positive ? 'POSITIVE' : 'NEGATIVE'),
+                              selectedIcon: Icon(
+                                positive
+                                    ? Icons.thumb_up
+                                    : Icons.thumb_down,
+                              ),
+                              icon: Icon(
+                                positive
+                                    ? Icons.thumb_up_outlined
+                                    : Icons.thumb_down_outlined,
+                              ),
+                              onPressed: votes.containsKey(entry.key)
+                                  ? null
+                                  : () => vote(
+                                      recommendation,
+                                      entry.key,
+                                      positive ? 'POSITIVE' : 'NEGATIVE',
+                                    ),
+                            ),
+                        ],
+                      ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

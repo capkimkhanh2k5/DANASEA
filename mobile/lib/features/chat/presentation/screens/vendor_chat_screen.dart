@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/app_dialog.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/data/dispute_repository.dart';
@@ -170,7 +171,7 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
     final result = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
+        return AppAlertDialog(
           title: const LocalizedText('Đính kèm đường dẫn hình ảnh'),
           content: TextField(
             controller: urlController,
@@ -320,7 +321,6 @@ class _VendorChatScreenState extends State<VendorChatScreen> {
                       ),
                     ],
                   ),
-                    if (conv.isOnline) const LocalizedText('Đang trực tuyến'),
                 ],
               ),
             ),

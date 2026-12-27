@@ -1,3 +1,4 @@
+import 'package:mobile/core/widgets/app_dialog.dart';
 import '../../data/checkout_holds.dart';
 import '../widgets/booking_review.dart';
 import '../../../cart/data/cart_manager.dart';
@@ -48,7 +49,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   late final _orderRepository = widget.orderRepository ?? OrderRepository();
   late final _bookingRepository = widget.bookingRepository ?? BookingRepository();
   BookingHold? _cartHold;
-  BookingContact? _contact;
+  late BookingContact _contact;
+  late final String _customer;
+  late final CheckoutHolds _holds;
   bool _leaving = false;
 
   final String _cartOrderKey = OrderRepository.generateIdempotencyKey('cart');
@@ -82,6 +85,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    final profile = AuthSession.instance.profile;
+    _customer = profile?['id']?.toString() ?? '';
+    _contact = profileContact(profile);
+    _holds = CheckoutHolds(_bookingRepository, _customer);
     _cartHold = widget.hold;
     _order = widget.masterOrder;
     if (_order != null) {
@@ -90,9 +97,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
     }
     _initHoldCountdown();
-    if (!_reviewing) _loadAvailableProviders();
+    _loadAvailableProviders();
     if (_targetOrderId?.isNotEmpty ?? false) {
       _loadOrderAndPaymentStatus();
+    } else if (_needsHold) {
+      _startCheckout();
     }
   }
 
@@ -119,7 +128,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   DateTime? get _deadline =>
-      _order?.paymentDeadline ?? _cartHold?.expiresAt;
+      _order == null ? _cartHold?.expiresAt : _order!.paymentDeadline;
 
   bool get _expired => _deadline?.isAfter(DateTime.now()) == false;
 
@@ -167,6 +176,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _loadOrderAndPaymentStatus() async {
     if (_loadingOrder) return;
+    if (_needsHold) return _startCheckout();
     final targetId = _targetOrderId;
     if (targetId == null || targetId.isEmpty) return;
     setState(() {
@@ -209,34 +219,33 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Future<void> _startCheckout() async {
-    if (_loadingOrder || !_reviewing) return;
+    if (_loadingOrder || !_needsHold) return;
     setState(() {
       _loadingOrder = true;
       _error = null;
     });
     try {
-      final customer = AuthSession.instance.profile?['id']?.toString();
-      if (customer == null || customer.isEmpty) {
+      if (_customer.isEmpty || _customer != AuthSession.instance.profile?['id']?.toString()) {
         throw AuthFailure('Vui lòng đăng nhập lại.');
       }
-      final order = await CheckoutHolds(_bookingRepository, customer).start(
+      final result = await _holds.enter(
         items: widget.selectedItems,
         orders: _orderRepository,
         requestKey: _cartOrderKey,
-        code: _discountController.text.trim(),
-        contact: _contact!,
       );
-      if (customer != AuthSession.instance.profile?['id']?.toString()) return;
-      await CartManager.instance.removeOrderedItems(widget.selectedItems);
-      if (!mounted) return;
-      _order = order;
-      _waiverAccepted = order.subOrders.every((s) => !s.waiverRequired || s.waiverAccepted);
+      if (!mounted || _customer != AuthSession.instance.profile?['id']?.toString()) return;
+      _cartHold = result.hold;
+      _order = result.order;
+      if (_order != null) {
+        _waiverAccepted = _order!.subOrders.every((s) => !s.waiverRequired || s.waiverAccepted);
+        await CartManager.instance.removeOrderedItems(widget.selectedItems);
+        if (!mounted) return;
+      }
       _initHoldCountdown();
-      _loadAvailableProviders();
     } on AuthFailure catch (e) {
       if (mounted) _error = e.message;
     } catch (_) {
-      if (mounted) _error = 'Chưa xác định được kết quả tạo đơn. Vui lòng kiểm tra Đơn hàng của tôi.';
+      if (mounted) _error = 'Chưa thể xác minh giữ chỗ. Vui lòng thử lại sau.';
     } finally {
       if (mounted) setState(() => _loadingOrder = false);
     }
@@ -331,10 +340,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Future<void> _openVoucherWalletSheet() async {
-    showModalBottomSheet(
+    showAppDialog(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (ctx) {
         return Container(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
@@ -346,16 +353,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.outline.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -383,6 +380,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 future: Future.wait<dynamic>([
                   _loadOrderVendorPromotions(),
                   _orderRepository.getMyDiscountCodes(),
+                  _orderRepository.getPublicDiscountCodes(),
                 ]),
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
@@ -399,7 +397,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   final personalList =
                       (snapshot.data?[1] as List<CustomerDiscountCode>?) ??
                           const [];
-                  if (shopPromos.isEmpty && personalList.isEmpty) {
+                  if (snapshot.hasError) {
+                    return const LocalizedText('Không tải được mã ưu đãi. Vui lòng mở lại ví để thử lại.');
+                  }
+                  final platformPromotions = snapshot.data![2]
+                      as List<PublicVendorPromotionModel>;
+                  if (shopPromos.isEmpty && personalList.isEmpty &&
+                      platformPromotions.isEmpty) {
                     return Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
@@ -426,6 +430,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     child: ListView(
                       shrinkWrap: true,
                       children: [
+                        if (platformPromotions.isNotEmpty) ...[
+                          const LocalizedText('Mã giảm giá toàn sàn'),
+                          for (final promotion in platformPromotions)
+                            ListTile(
+                              title: Text(promotion.code),
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                _discountController.text = promotion.code;
+                                _applyDiscount();
+                              },
+                            ),
+                        ],
                         if (shopPromos.isNotEmpty) ...[
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
@@ -442,7 +458,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               onTap: () {
                                 Navigator.pop(ctx);
                                 _discountController.text = promo.code;
-                                if (!_reviewing) _applyDiscount();
+                                _applyDiscount();
                               },
                               borderRadius: BorderRadius.circular(12),
                               child: Container(
@@ -526,7 +542,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               onTap: () {
                                 Navigator.pop(ctx);
                                 _discountController.text = item.code;
-                                if (!_reviewing) _applyDiscount();
+                                _applyDiscount();
                               },
                               borderRadius: BorderRadius.circular(12),
                               child: Container(
@@ -656,23 +672,46 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  Future<void> _editContact() async {
+    final edited = await showAppDialog<BookingContact>(
+      context: context,
+      scrollable: false,
+      showCloseButton: false,
+      builder: (_) => BookingContactEditor(contact: _contact),
+    );
+    if (mounted && edited != null && _order == null) {
+      setState(() => _contact = edited);
+    }
+  }
+
   Future<void> _submitCheckout() async {
     if (_submitting || !_canCheckout) return;
     if (_order == null) {
+      if (!validContact(_contact)) {
+        await _editContact();
+        return;
+      }
+      if (_discountController.text.trim().isNotEmpty && _discountPreview?.valid != true) {
+        await _applyDiscount();
+        return;
+      }
+      if (_customer.isEmpty || _customer != AuthSession.instance.profile?['id']?.toString()) {
+        FeedbackDialog.warning.show(context, 'Vui lòng đăng nhập lại.');
+        return;
+      }
       setState(() {
         _submitting = true;
         _error = null;
       });
       try {
         final preview = _discountPreview;
-        final order = await _orderRepository.createOrder(
-          bookingId: _cartHold!.id,
-          contact: _contact,
-          idempotencyKey: _cartOrderKey,
-          discountCode: preview?.valid == true
-              ? (preview!.code.isEmpty ? _discountController.text.trim() : preview.code)
-              : null,
+        final order = await _holds.submit(
+          hold: _cartHold!, items: widget.selectedItems,
+          orders: _orderRepository, contact: _contact,
+          code: preview?.valid == true && preview!.code.isNotEmpty
+              ? preview.code : _discountController.text.trim(),
         );
+        if (_customer != AuthSession.instance.profile?['id']?.toString()) return;
         await CartManager.instance.removeOrderedItems(widget.selectedItems);
         if (!mounted) return;
         _order = order;
@@ -789,7 +828,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final matching = attempts.where((p) => p.masterOrderId == order.id);
       final active = matching.where((p) => p.status.toUpperCase() == 'SUCCESS').firstOrNull ??
           matching.where((p) => ['PENDING', 'PROCESSING'].contains(p.status.toUpperCase())).firstOrNull;
-      if (active != null) {
+      final switchingProvider = active != null &&
+          active.status.toUpperCase() == 'PENDING' &&
+          PaymentRepository.providerFromBackend(active.provider) !=
+              _selectedProvider;
+      if (active != null && !switchingProvider) {
         await Navigator.pushReplacement(context, MaterialPageRoute(
           builder: (_) => PaymentResultScreen(masterOrder: latest,
             provider: PaymentRepository.providerFromBackend(active.provider),
@@ -798,12 +841,57 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ));
         return;
       }
-      final intent = await _paymentRepository.createIntent(
+      if (switchingProvider) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AppAlertDialog(
+            title: const LocalizedText('Đổi cổng thanh toán'),
+            content: const LocalizedText(
+              'Yêu cầu thanh toán trước sẽ được hủy nếu cổng hiện tại cho phép. Bạn muốn tiếp tục với cổng đã chọn?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const LocalizedText('Quay lại'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const LocalizedText('Đổi cổng'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || confirmed != true) return;
+      }
+      final requestIntent = switchingProvider
+          ? _paymentRepository.switchProvider
+          : _paymentRepository.startPayment;
+      final intent = await requestIntent(
         orderId: order.id,
         provider: _selectedProvider,
         idempotencyKey: idempotencyKey,
       );
-      if (intent.orderId != order.id) throw AuthFailure('Không thể xác nhận mã giao dịch.');
+      if (intent.orderId != order.id || intent.paymentId.isEmpty ||
+          intent.amount != latest.totalAmount || intent.provider.toUpperCase() != PaymentRepository.providerToBackend(_selectedProvider)) {
+        throw AuthFailure('Không thể xác nhận mã giao dịch.');
+      }
+      // Use the payment deadline, never a locally extended hold or provider expiry.
+      final paymentOrder = intent.deadline == null
+          ? await _orderRepository.detail(order.id)
+          : latest.withPaymentDeadline(intent.deadline!);
+      if (paymentOrder.id != order.id || paymentOrder.customerId != order.customerId) {
+        throw AuthFailure('Không thể xác nhận mã giao dịch.');
+      }
+      if (!mounted) return;
+      _order = paymentOrder;
+      _initHoldCountdown();
+      if (paymentOrder.bookingId != null && paymentOrder.paymentDeadline != null) {
+        try {
+          await _holds.rememberDeadline(paymentOrder.bookingId!, paymentOrder.paymentDeadline!);
+        } catch (_) {
+          // The server already started payment. A local cache failure must not block it.
+        }
+      }
       OrderPaymentRecord? detail;
       try {
         detail = await _paymentRepository.getPaymentDetail(intent.paymentId);
@@ -828,10 +916,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         context,
         MaterialPageRoute(
           builder: (_) => PaymentResultScreen(
-            masterOrder: order,
+            masterOrder: paymentOrder,
             provider: _selectedProvider,
             isSuccess: confirmedSuccess,
-            openGateway: !confirmedSuccess && redirectUrl != null &&
+            openGateway: paymentOrder.paymentOpen && !confirmedSuccess && redirectUrl != null &&
                 (redirectUrl.startsWith('https://') || redirectUrl.startsWith('http://')),
             paymentIntent: intent,
             initialPayment: detail,
@@ -880,7 +968,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  bool get _reviewing => _targetOrderId == null && _cartHold == null && widget.selectedItems.isNotEmpty;
+  bool get _needsHold => _targetOrderId == null && _cartHold == null && widget.selectedItems.isNotEmpty;
   bool get _hasActiveHold => _deadline != null && !_expired &&
       (_order?.paymentOpen == true ||
        (_order == null && _cartHold?.status == 'HOLD'));
@@ -898,9 +986,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
       final leave = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => AppAlertDialog(
           title: const LocalizedText('Bạn muốn rời trang thanh toán?'),
-          content: Text(Localizations.localeOf(context).languageCode == 'en'
+          content: _order == null
+            ? Text(Localizations.localeOf(context).languageCode == 'en'
+              ? 'No order has been created. Your selection is held until $until.'
+              : 'Chưa tạo đơn hàng. Chỗ của bạn được giữ đến $until.')
+            : Text(Localizations.localeOf(context).languageCode == 'en'
             ? 'Your spot is held until $until. Resume payment in My orders.'
             : 'Chỗ của bạn vẫn được giữ đến $until. Bạn có thể tiếp tục thanh toán trong Đơn hàng của tôi.'),
           actions: [
@@ -923,29 +1015,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final profile = AuthSession.instance.profile;
-    final fullName = _order?.contactName ?? _contact?.name ?? (profile?['fullName']?.toString() ?? '').trim();
-    final email = _order?.contactEmail ?? _contact?.email ?? (profile?['email']?.toString() ?? '').trim();
-    final phone = _order?.contactPhone ?? _contact?.phone ?? (profile?['phone']?.toString() ?? '').trim();
+    final fullName = _order?.contactName ?? _contact.name;
+    final email = _order?.contactEmail ?? _contact.email;
+    final phone = _order?.contactPhone ?? _contact.phone;
     final order = _order;
     final itemCount = order != null
         ? order.subOrders.length
         : widget.selectedItems.length;
 
-    if (_reviewing) {
-      return BookingReview(
-        items: widget.selectedItems,
-        discountController: _discountController,
-        openWallet: _openVoucherWalletSheet,
-        contact: (name: fullName, phone: phone, email: email),
-        price: _formatPrice, error: _error, busy: _loadingOrder,
-        onContinue: (contact) {
-          if (_loadingOrder) return;
-          _contact = contact;
-          _startCheckout();
-        },
-      );
-    }
     return PopScope(
       canPop: !_hasActiveHold && !_submitting && !_leaving && !_loadingOrder,
       onPopInvokedWithResult: (popped, _) {
@@ -966,7 +1043,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
         centerTitle: true,
         actions: [
-          if (_targetOrderId != null || widget.selectedItems.isNotEmpty)
+          if (_targetOrderId != null || _needsHold)
             IconButton(
               icon: const Icon(Icons.refresh_rounded, color: AppColors.tertiary),
               onPressed: (_loadingOrder || _submitting)
@@ -1027,10 +1104,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   LocalizedText(
-                                    'Thời gian thanh toán còn lại: ',
+                                    order == null ? 'Thời gian giữ chỗ còn lại: ' : 'Thời gian thanh toán còn lại: ',
                                     style: AppTypography.labelMd(
                                       color: AppColors.onSurface,
                                       fontWeight: FontWeight.w700,
@@ -1051,7 +1129,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               ),
                               const SizedBox(height: 3),
                               LocalizedText(
-                                _expired ? 'Đã hết giờ. Hãy kiểm tra trạng thái đơn trước khi đặt lại.' : 'Vui lòng hoàn tất thanh toán trước khi hết giờ.',
+                                order == null
+                                    ? (_expired ? 'Đã hết thời gian giữ chỗ. Vui lòng đặt lại.' : 'Chưa tạo đơn hàng. Bấm thanh toán để tạo đơn và mở cổng thanh toán.')
+                                    : (_expired ? 'Đã hết giờ. Hãy kiểm tra trạng thái đơn trước khi đặt lại.' : 'Vui lòng hoàn tất thanh toán trước khi hết giờ.'),
                                 style: AppTypography.bodySm(
                                   color: AppColors.onSurfaceVariant,
                                 ).copyWith(
@@ -1120,12 +1200,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            LocalizedText(
-                              'Từ hồ sơ',
-                              style: AppTypography.labelSm(
-                                color: AppColors.secondary,
+                            if (order == null)
+                              TextButton.icon(
+                                onPressed: _submitting || _loadingOrder ? null : _editContact,
+                                icon: const Icon(Icons.edit_outlined, size: 17),
+                                label: const LocalizedText('Sửa'),
                               ),
-                            ),
                           ],
                         ),
                         const SizedBox(height: 10),
@@ -1362,6 +1442,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
+                                        for (final option in item.service.options.where((o)=>o.id==item.optionId))
+                                          Text(option.name),
+                                        Text('${MaterialLocalizations.of(context).formatMediumDate(item.slot.date)} • ${item.slot.startTime} – ${item.slot.endTime}'),
+                                        if (item.slot.perPackage)
+                                          Text('${tr(context,"Số gói")} ${item.units}'),
                                         LocalizedText(
                                           '${item.service.vendorName} • ${item.quantity} khách',
                                           style: AppTypography.bodySm(
@@ -1382,6 +1467,28 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               ),
                             );
                           }),
+                        if (order == null && widget.selectedItems.isNotEmpty)
+                          Material(
+                            type: MaterialType.transparency,
+                            child: ExpansionTile(
+                              tilePadding: EdgeInsets.zero,
+                              title: const LocalizedText('Chính sách dịch vụ'),
+                              children: [
+                                for (final item in widget.selectedItems)
+                                  ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: Text(item.service.name),
+                                    subtitle: item.service.cancellationPolicy.trim().isEmpty &&
+                                            item.service.refundPolicy.trim().isEmpty
+                                        ? const LocalizedText('Chưa có thông tin chính sách từ nhà cung cấp.')
+                                        : Text({
+                                            item.service.cancellationPolicy,
+                                            item.service.refundPolicy,
+                                          }.where((v) => v.trim().isNotEmpty).join('\n')),
+                                  ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -1704,13 +1811,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _openSubOrderWaiverSheet(SubOrderModel sub) async {
     if (_acceptingWaiver || _submitting) return;
-    final confirmed = await showModalBottomSheet<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      showCloseButton: false,
       builder: (sheetContext) {
         return SafeArea(
           child: Padding(

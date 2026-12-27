@@ -1,3 +1,4 @@
+import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -48,7 +49,7 @@ class _DisputeManagementScreenState extends State<DisputeManagementScreen> {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
+        builder: (ctx, setModalState) => AppAlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppShapes.rXl)),
           title: Row(
             children: [
