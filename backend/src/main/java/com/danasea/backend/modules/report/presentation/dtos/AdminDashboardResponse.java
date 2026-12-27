@@ -32,6 +32,12 @@ public class AdminDashboardResponse {
     private double paymentFailureRate;
     private long expiredHoldCount;
     private long pendingRiskCasesCount;
+    private BigDecimal grossPlatformCommission = BigDecimal.ZERO;
+    private BigDecimal flashSaleSubsidy = BigDecimal.ZERO;
+    private BigDecimal platformVoucherSubsidy = BigDecimal.ZERO;
+    private BigDecimal compensationVoucherAmount = BigDecimal.ZERO;
+    private BigDecimal platformSubsidy = BigDecimal.ZERO;
+    private BigDecimal netPlatformRevenue = BigDecimal.ZERO;
 
     public AdminDashboardResponse() {
         this.status = "ADMIN_ACCESS_GRANTED";
@@ -111,7 +117,14 @@ public class AdminDashboardResponse {
                         metrics.getFailedPaymentCount(),
                         metrics.getPaymentFailureRate(),
                         metrics.getExpiredHoldCount(),
-                        metrics.getPendingRiskCasesCount());
+                        metrics.getPendingRiskCasesCount())
+                .withPlatformRevenueBreakdown(
+                        metrics.getGrossPlatformCommission(),
+                        metrics.getFlashSaleSubsidy(),
+                        metrics.getPlatformVoucherSubsidy(),
+                        metrics.getCompensationVoucherAmount(),
+                        metrics.getPlatformSubsidy(),
+                        metrics.getNetPlatformRevenue());
     }
 
     private AdminDashboardResponse withExtendedTotals(
@@ -337,5 +350,77 @@ public class AdminDashboardResponse {
 
     public void setPendingRiskCasesCount(long pendingRiskCasesCount) {
         this.pendingRiskCasesCount = Math.max(0L, pendingRiskCasesCount);
+    }
+
+    private AdminDashboardResponse withPlatformRevenueBreakdown(
+            BigDecimal grossPlatformCommission,
+            BigDecimal flashSaleSubsidy,
+            BigDecimal platformVoucherSubsidy,
+            BigDecimal compensationVoucherAmount,
+            BigDecimal platformSubsidy,
+            BigDecimal netPlatformRevenue) {
+        this.grossPlatformCommission =
+                grossPlatformCommission != null ? grossPlatformCommission : BigDecimal.ZERO;
+        this.flashSaleSubsidy = flashSaleSubsidy != null ? flashSaleSubsidy : BigDecimal.ZERO;
+        this.platformVoucherSubsidy =
+                platformVoucherSubsidy != null ? platformVoucherSubsidy : BigDecimal.ZERO;
+        this.compensationVoucherAmount =
+                compensationVoucherAmount != null ? compensationVoucherAmount : BigDecimal.ZERO;
+        this.platformSubsidy = platformSubsidy != null ? platformSubsidy : BigDecimal.ZERO;
+        this.netPlatformRevenue =
+                netPlatformRevenue != null ? netPlatformRevenue : BigDecimal.ZERO;
+        return this;
+    }
+
+    public BigDecimal getGrossPlatformCommission() {
+        return grossPlatformCommission;
+    }
+
+    public void setGrossPlatformCommission(BigDecimal grossPlatformCommission) {
+        this.grossPlatformCommission =
+                grossPlatformCommission != null ? grossPlatformCommission : BigDecimal.ZERO;
+    }
+
+    public BigDecimal getFlashSaleSubsidy() {
+        return flashSaleSubsidy;
+    }
+
+    public void setFlashSaleSubsidy(BigDecimal flashSaleSubsidy) {
+        this.flashSaleSubsidy = flashSaleSubsidy != null ? flashSaleSubsidy : BigDecimal.ZERO;
+    }
+
+    public BigDecimal getPlatformVoucherSubsidy() {
+        return platformVoucherSubsidy;
+    }
+
+    public void setPlatformVoucherSubsidy(BigDecimal platformVoucherSubsidy) {
+        this.platformVoucherSubsidy =
+                platformVoucherSubsidy != null ? platformVoucherSubsidy : BigDecimal.ZERO;
+    }
+
+    public BigDecimal getCompensationVoucherAmount() {
+        return compensationVoucherAmount;
+    }
+
+    public void setCompensationVoucherAmount(BigDecimal compensationVoucherAmount) {
+        this.compensationVoucherAmount =
+                compensationVoucherAmount != null ? compensationVoucherAmount : BigDecimal.ZERO;
+    }
+
+    public BigDecimal getPlatformSubsidy() {
+        return platformSubsidy;
+    }
+
+    public void setPlatformSubsidy(BigDecimal platformSubsidy) {
+        this.platformSubsidy = platformSubsidy != null ? platformSubsidy : BigDecimal.ZERO;
+    }
+
+    public BigDecimal getNetPlatformRevenue() {
+        return netPlatformRevenue;
+    }
+
+    public void setNetPlatformRevenue(BigDecimal netPlatformRevenue) {
+        this.netPlatformRevenue =
+                netPlatformRevenue != null ? netPlatformRevenue : BigDecimal.ZERO;
     }
 }

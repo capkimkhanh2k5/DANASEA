@@ -29,11 +29,14 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
 
   const totalRevenue = points.reduce((sum, p) => sum + p.revenue, 0);
   const totalGmv = points.reduce((sum, p) => sum + p.gmv, 0);
-  const empty = points.every(p => p.revenue === 0 && p.gmv === 0 && p.commission === 0 && p.refunds === 0);
+  const empty = points.every(
+    p => p.revenue === 0 && p.gmv === 0 && p.commission === 0 && p.netPlatformRevenue === 0 && p.refunds === 0,
+  );
 
   const option = useMemo<EChartsOption>(() => {
     const categories = points.map(p => shortDate(p.date));
     const metricLabel = metricMode === 'gmv' ? 'GMV toàn sàn' : 'Thực thu';
+    const platformLineLabel = 'Doanh thu ròng';
     const line = {
       type: 'line',
       smooth: 0.25,
@@ -45,7 +48,12 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
     } as const;
     const barColor = metricMode === 'gmv' ? DANASEA_CHART_COLORS.teal : DANASEA_CHART_COLORS.primary;
     const teal = '#059669';
-    const axisMin = points.every(p => p[metricMode] >= 0 && p.commission >= 0 && (!showRefunds || p.refunds >= 0))
+    const axisMin = points.every(
+      p =>
+        p[metricMode] >= 0
+        && p.netPlatformRevenue >= 0
+        && (!showRefunds || p.refunds >= 0),
+    )
       ? 0 : undefined;
     const dateAxis = (limit: number) => ({
       axisLabel: { interval: Math.max(0, Math.ceil((points.length - 1) / (limit - 1)) - 1) },
@@ -63,10 +71,10 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
         data: points.map(p => metricMode === 'gmv' ? p.gmv : p.revenue),
       },
       {
-        ...line, name: 'Hoa hồng sàn', yAxisIndex: 1,
+        ...line, name: platformLineLabel, yAxisIndex: 1,
         itemStyle: { color: teal },
         lineStyle: { width: 2.5 },
-        data: points.map(p => p.commission),
+        data: points.map(p => p.netPlatformRevenue),
       },
     ];
     if (showRefunds) {
@@ -93,15 +101,23 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
         textStyle: { color: '#0F2430', fontSize: 13 },
         formatter: params => {
           if (!Array.isArray(params) || !params.length) return '';
-          const date = points[params[0].dataIndex]?.date;
-          if (!date) return '';
-          const rows = params.map(item => `
-            <div style="display:flex;align-items:center;gap:6px;line-height:23px">
+          const point = points[params[0].dataIndex];
+          if (!point) return '';
+          const rows = [
+            { label: 'GMV toàn sàn', value: point.gmv, color: DANASEA_CHART_COLORS.teal },
+            { label: 'Thực thu', value: point.revenue, color: DANASEA_CHART_COLORS.primary },
+            { label: 'Hoa hồng gộp', value: point.commission, color: '#0284C7' },
+            ...(point.flashSaleSubsidy !== 0 ? [{ label: 'Trợ giá Flash Sale', value: -point.flashSaleSubsidy, color: '#D97706' }] : []),
+            ...(point.platformVoucherSubsidy !== 0 ? [{ label: 'Voucher sàn', value: -point.platformVoucherSubsidy, color: '#D97706' }] : []),
+            { label: 'Doanh thu ròng', value: point.netPlatformRevenue, color: point.netPlatformRevenue < 0 ? '#DC2626' : '#059669' },
+            ...(showRefunds ? [{ label: 'Hoàn tiền', value: point.refunds, color: DANASEA_CHART_COLORS.rose }] : []),
+          ].map(item => `
+            <div style="display:flex;align-items:center;gap:6px;line-height:22px">
               <span style="width:8px;height:8px;border-radius:50%;background:${item.color}"></span>
-              <span>${item.seriesName}</span>
-              <strong style="margin-left:auto;padding-left:12px;font-variant-numeric:tabular-nums">${formatVND(Number(item.value))}</strong>
+              <span>${item.label}</span>
+              <strong style="margin-left:auto;padding-left:14px;font-variant-numeric:tabular-nums">${formatVND(item.value)}</strong>
             </div>`);
-          return `<div style="color:#475569;font-weight:600;margin-bottom:4px">${shortDate(date)}/${date.slice(0, 4)}</div>${rows.join('')}`;
+          return `<div style="color:#475569;font-weight:600;margin-bottom:4px">${shortDate(point.date)}/${point.date.slice(0, 4)}</div>${rows.join('')}`;
         },
       },
       legend: {
@@ -142,7 +158,7 @@ export function RevenueChart({ points, loading, error, onRetry }: RevenueChartPr
         {
           type: 'value',
           min: axisMin,
-          name: 'Hoa hồng',
+          name: 'Doanh thu ròng',
           nameGap: 14,
           nameTextStyle: { color: '#047857', fontSize: 12, align: 'right' },
           splitLine: { show: false },

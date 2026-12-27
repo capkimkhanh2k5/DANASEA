@@ -16,6 +16,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -31,7 +33,13 @@ final class ReportFinancialLedger {
             BigDecimal refunds,
             BigDecimal commission,
             boolean payment,
-            BigDecimal payout) {
+            BigDecimal payout,
+            BigDecimal vendorDiscount,
+            BigDecimal flashSaleSubsidy,
+            BigDecimal platformVoucherSubsidy,
+            BigDecimal compensationVoucher,
+            BigDecimal platformSubsidy,
+            BigDecimal netPlatformRevenue) {
         public Entry(
                 UUID subOrderId,
                 UUID vendorId,
@@ -54,7 +62,57 @@ final class ReportFinancialLedger {
                     payment,
                     payment ? cash.subtract(commission) : commission.subtract(refunds));
         }
+
+        public Entry(
+                UUID subOrderId,
+                UUID vendorId,
+                OffsetDateTime occurredAt,
+                BigDecimal gmv,
+                BigDecimal discount,
+                BigDecimal cash,
+                BigDecimal refunds,
+                BigDecimal commission,
+                boolean payment,
+                BigDecimal payout) {
+            this(
+                    subOrderId,
+                    vendorId,
+                    occurredAt,
+                    gmv,
+                    discount,
+                    cash,
+                    refunds,
+                    commission,
+                    payment,
+                    payout,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    commission);
+        }
     }
+
+    private record IncentiveBreakdown(
+            BigDecimal vendorDiscount,
+            BigDecimal flashSaleSubsidy,
+            BigDecimal platformVoucherSubsidy,
+            BigDecimal compensationVoucher) {
+        BigDecimal platformSubsidy() {
+            return flashSaleSubsidy.add(platformVoucherSubsidy);
+        }
+    }
+
+    private record RefundStepAdjustments(
+            BigDecimal commissionReversal,
+            BigDecimal payoutReversal,
+            BigDecimal vendorDiscountReversal,
+            BigDecimal flashSaleSubsidyReversal,
+            BigDecimal platformVoucherSubsidyReversal,
+            BigDecimal compensationVoucherReversal,
+            BigDecimal platformSubsidyReversal,
+            BigDecimal netPlatformRevenueReversal) {}
 
     private ReportFinancialLedger() {}
 
@@ -77,6 +135,38 @@ final class ReportFinancialLedger {
                 .forEach(o -> orders.put(o.id(), o));
         port.findSubOrdersByIds(refunds.stream().map(RefundRecord::subOrderId).distinct().toList())
                 .forEach(o -> orders.put(o.id(), o));
+
+        List<UUID> bookingItemIds =
+                orders.values().stream()
+                        .map(SubOrderRecord::bookingItemId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList();
+        Map<UUID, BigDecimal> rawFsMap =
+                bookingItemIds.isEmpty()
+                        ? Map.of()
+                        : port.findFlashSaleSubsidiesByBookingItemIds(bookingItemIds);
+        Map<UUID, BigDecimal> fsSubsidyByBookingItemId = rawFsMap != null ? rawFsMap : Map.of();
+
+        List<UUID> masterOrderIds =
+                orders.values().stream()
+                        .map(SubOrderRecord::masterOrderId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList();
+        Set<UUID> rawCompMasters =
+                masterOrderIds.isEmpty()
+                        ? Set.of()
+                        : port.findCompensationOrReplacementMasterOrderIds(masterOrderIds);
+        Set<UUID> compMasterOrderIds = rawCompMasters != null ? rawCompMasters : Set.of();
+
+        Map<UUID, IncentiveBreakdown> breakdowns = new HashMap<>();
+        for (SubOrderRecord order : orders.values()) {
+            breakdowns.put(
+                    order.id(),
+                    resolveIncentiveBreakdown(order, fsSubsidyByBookingItemId, compMasterOrderIds));
+        }
+
         Map<UUID, List<SubOrderRecord>> byMaster =
                 orders.values().stream()
                         .collect(Collectors.groupingBy(SubOrderRecord::masterOrderId));
@@ -94,6 +184,9 @@ final class ReportFinancialLedger {
                 BigDecimal comm = commission(order, BigDecimal.ZERO);
                 BigDecimal vendorNet = effectiveVendorNetRevenue(order);
                 BigDecimal payout = vendorNet.subtract(comm).max(BigDecimal.ZERO);
+                IncentiveBreakdown inc = breakdowns.get(order.id());
+                BigDecimal platformSub = inc.platformSubsidy();
+                BigDecimal netPlatform = comm.subtract(platformSub);
                 result.add(
                         new Entry(
                                 order.id(),
@@ -105,10 +198,16 @@ final class ReportFinancialLedger {
                                 BigDecimal.ZERO,
                                 comm,
                                 true,
-                                payout));
+                                payout,
+                                inc.vendorDiscount(),
+                                inc.flashSaleSubsidy(),
+                                inc.platformVoucherSubsidy(),
+                                inc.compensationVoucher(),
+                                platformSub,
+                                netPlatform));
             }
         }
-        // Read the full refund history for each affected line to reverse rounded commission once.
+        // Read the full refund history for each affected line to reverse rounded amounts once.
         Map<UUID, List<RefundRecord>> history =
                 port
                         .findRefundsBySubOrderIds(
@@ -119,11 +218,11 @@ final class ReportFinancialLedger {
                                         r.status() == RefundStatus.PROCESSED
                                                 && r.processedAt() != null)
                         .collect(Collectors.groupingBy(RefundRecord::subOrderId));
-        Map<UUID, BigDecimal> commissionReversals = new HashMap<>();
-        Map<UUID, BigDecimal> payoutReversals = new HashMap<>();
+        Map<UUID, RefundStepAdjustments> refundAdjustments = new HashMap<>();
         for (Map.Entry<UUID, List<RefundRecord>> group : history.entrySet()) {
             SubOrderRecord order = orders.get(group.getKey());
             if (order == null) continue;
+            IncentiveBreakdown inc = breakdowns.get(order.id());
             BigDecimal vendorNet = effectiveVendorNetRevenue(order);
             BigDecimal cash = effectiveCashPayable(order);
             BigDecimal cumulative = BigDecimal.ZERO;
@@ -132,28 +231,66 @@ final class ReportFinancialLedger {
                             .sorted(
                                     Comparator.comparing(RefundRecord::processedAt)
                                             .thenComparing(r -> r.id().toString()))
-                                    .toList()) {
-                BigDecimal beforeVendorNet = vendorNet.subtract(cash.signum() > 0 ? vendorNet.multiply(cumulative).divide(cash, 2, RoundingMode.HALF_UP) : cumulative).max(BigDecimal.ZERO);
+                            .toList()) {
+                BigDecimal beforeVendorNet = remainingAfterRefund(vendorNet, cumulative, cash);
                 BigDecimal beforeComm = commission(order, cumulative);
+                BigDecimal beforeVd = remainingAfterRefund(inc.vendorDiscount(), cumulative, cash);
+                BigDecimal beforeFs = remainingAfterRefund(inc.flashSaleSubsidy(), cumulative, cash);
+                BigDecimal beforePv =
+                        remainingAfterRefund(inc.platformVoucherSubsidy(), cumulative, cash);
+                BigDecimal beforeComp =
+                        remainingAfterRefund(inc.compensationVoucher(), cumulative, cash);
 
                 cumulative = cumulative.add(safe(refund.amount()));
 
-                BigDecimal afterVendorNet = vendorNet.subtract(cash.signum() > 0 ? vendorNet.multiply(cumulative).divide(cash, 2, RoundingMode.HALF_UP) : cumulative).max(BigDecimal.ZERO);
+                BigDecimal afterVendorNet = remainingAfterRefund(vendorNet, cumulative, cash);
                 BigDecimal afterComm = commission(order, cumulative);
+                BigDecimal afterVd = remainingAfterRefund(inc.vendorDiscount(), cumulative, cash);
+                BigDecimal afterFs = remainingAfterRefund(inc.flashSaleSubsidy(), cumulative, cash);
+                BigDecimal afterPv =
+                        remainingAfterRefund(inc.platformVoucherSubsidy(), cumulative, cash);
+                BigDecimal afterComp =
+                        remainingAfterRefund(inc.compensationVoucher(), cumulative, cash);
 
                 BigDecimal commReversal = beforeComm.subtract(afterComm);
                 BigDecimal vendorNetReversal = beforeVendorNet.subtract(afterVendorNet);
                 BigDecimal payoutReversal = vendorNetReversal.subtract(commReversal);
+                BigDecimal vdReversal = beforeVd.subtract(afterVd);
+                BigDecimal fsReversal = beforeFs.subtract(afterFs);
+                BigDecimal pvReversal = beforePv.subtract(afterPv);
+                BigDecimal compReversal = beforeComp.subtract(afterComp);
+                BigDecimal platformSubReversal = fsReversal.add(pvReversal);
+                BigDecimal netPlatformReversal = commReversal.subtract(platformSubReversal);
 
-                commissionReversals.put(refund.id(), commReversal);
-                payoutReversals.put(refund.id(), payoutReversal);
+                refundAdjustments.put(
+                        refund.id(),
+                        new RefundStepAdjustments(
+                                commReversal,
+                                payoutReversal,
+                                vdReversal,
+                                fsReversal,
+                                pvReversal,
+                                compReversal,
+                                platformSubReversal,
+                                netPlatformReversal));
             }
         }
         for (RefundRecord refund : refunds) {
             SubOrderRecord order = orders.get(refund.subOrderId());
             if (order == null || (vendorId != null && !vendorId.equals(order.vendorId()))) continue;
-            BigDecimal commReversal = commissionReversals.getOrDefault(refund.id(), BigDecimal.ZERO);
-            BigDecimal payoutReversal = payoutReversals.getOrDefault(refund.id(), BigDecimal.ZERO);
+            RefundStepAdjustments adj = refundAdjustments.get(refund.id());
+            BigDecimal commReversal = adj != null ? adj.commissionReversal() : BigDecimal.ZERO;
+            BigDecimal payoutReversal = adj != null ? adj.payoutReversal() : BigDecimal.ZERO;
+            BigDecimal vdReversal = adj != null ? adj.vendorDiscountReversal() : BigDecimal.ZERO;
+            BigDecimal fsReversal = adj != null ? adj.flashSaleSubsidyReversal() : BigDecimal.ZERO;
+            BigDecimal pvReversal =
+                    adj != null ? adj.platformVoucherSubsidyReversal() : BigDecimal.ZERO;
+            BigDecimal compReversal =
+                    adj != null ? adj.compensationVoucherReversal() : BigDecimal.ZERO;
+            BigDecimal platformSubReversal =
+                    adj != null ? adj.platformSubsidyReversal() : BigDecimal.ZERO;
+            BigDecimal netPlatformReversal =
+                    adj != null ? adj.netPlatformRevenueReversal() : BigDecimal.ZERO;
             result.add(
                     new Entry(
                             order.id(),
@@ -165,9 +302,52 @@ final class ReportFinancialLedger {
                             safe(refund.amount()),
                             commReversal.negate(),
                             false,
-                            payoutReversal.negate()));
+                            payoutReversal.negate(),
+                            vdReversal.negate(),
+                            fsReversal.negate(),
+                            pvReversal.negate(),
+                            compReversal.negate(),
+                            platformSubReversal.negate(),
+                            netPlatformReversal.negate()));
         }
         return result;
+    }
+
+    private static IncentiveBreakdown resolveIncentiveBreakdown(
+            SubOrderRecord order, Map<UUID, BigDecimal> fsMap, Set<UUID> compMasterIds) {
+        BigDecimal vendorDiscount = safe(order.vendorDiscountAmount()).max(BigDecimal.ZERO);
+        if (order.flashSaleSubsidyAmount() != null
+                || order.platformVoucherDiscountAmount() != null
+                || order.compensationVoucherDiscountAmount() != null) {
+            return new IncentiveBreakdown(
+                    vendorDiscount,
+                    safe(order.flashSaleSubsidyAmount()).max(BigDecimal.ZERO),
+                    safe(order.platformVoucherDiscountAmount()).max(BigDecimal.ZERO),
+                    safe(order.compensationVoucherDiscountAmount()).max(BigDecimal.ZERO));
+        }
+        BigDecimal totalPlatformDisc = safe(order.platformDiscountAmount()).max(BigDecimal.ZERO);
+        BigDecimal rawFs =
+                order.bookingItemId() != null
+                        ? safe(fsMap.get(order.bookingItemId())).max(BigDecimal.ZERO)
+                        : BigDecimal.ZERO;
+        BigDecimal fs = totalPlatformDisc.min(rawFs).max(BigDecimal.ZERO);
+        BigDecimal rem = totalPlatformDisc.subtract(fs).max(BigDecimal.ZERO);
+        boolean isComp =
+                order.masterOrderId() != null && compMasterIds.contains(order.masterOrderId());
+        BigDecimal comp = isComp ? rem : BigDecimal.ZERO;
+        BigDecimal pv = isComp ? BigDecimal.ZERO : rem;
+        return new IncentiveBreakdown(vendorDiscount, fs, pv, comp);
+    }
+
+    private static BigDecimal remainingAfterRefund(
+            BigDecimal total, BigDecimal cumulativeRefund, BigDecimal cash) {
+        BigDecimal safeTotal = safe(total).max(BigDecimal.ZERO);
+        BigDecimal safeCum = safe(cumulativeRefund).max(BigDecimal.ZERO);
+        BigDecimal reversed =
+                cash.signum() > 0
+                        ? safeTotal.multiply(safeCum).divide(cash, 2, RoundingMode.HALF_UP)
+                        : safeCum;
+        return safeTotal.subtract(reversed).max(BigDecimal.ZERO);
     }
 
     private static boolean isPaid(PaymentRecord p) {

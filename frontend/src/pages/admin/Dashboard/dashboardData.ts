@@ -99,10 +99,32 @@ function parseBookings(value: unknown, range: DateRange): BookingMetric[] {
 
 function parseRevenue(value: unknown, range: DateRange): RevenueMetric[] {
   return reportRows(value, range).map(row => {
-    return { periodKey: row.periodKey, collectedCash: numeric(row.collectedCash), gmv: numeric(row.gmv), platformCommission: numeric(row.platformCommission), refunds: numeric(row.refunds),
+    const platformCommission = numeric(row.platformCommission);
+    const vendorDiscountAmount = row.vendorDiscountAmount == null ? 0 : numeric(row.vendorDiscountAmount);
+    const flashSaleSubsidy = row.flashSaleSubsidy == null ? 0 : numeric(row.flashSaleSubsidy);
+    const platformVoucherSubsidy = row.platformVoucherSubsidy == null ? 0 : numeric(row.platformVoucherSubsidy);
+    const compensationVoucherAmount = row.compensationVoucherAmount == null ? 0 : numeric(row.compensationVoucherAmount);
+    const platformSubsidy = row.platformSubsidy == null
+      ? flashSaleSubsidy + platformVoucherSubsidy
+      : numeric(row.platformSubsidy);
+    const netPlatformRevenue = row.netPlatformRevenue == null
+      ? platformCommission - platformSubsidy
+      : numeric(row.netPlatformRevenue);
+    return {
+      periodKey: row.periodKey,
+      collectedCash: numeric(row.collectedCash),
+      gmv: numeric(row.gmv),
+      platformCommission,
+      refunds: numeric(row.refunds),
       netVendorPayout: row.netVendorPayout == null ? undefined : numeric(row.netVendorPayout),
       discountAmount: row.discountAmount == null ? undefined : numeric(row.discountAmount),
       orderCount: row.orderCount == null ? undefined : orderCount(row.orderCount),
+      vendorDiscountAmount,
+      flashSaleSubsidy,
+      platformVoucherSubsidy,
+      compensationVoucherAmount,
+      platformSubsidy,
+      netPlatformRevenue,
     };
   });
 }

@@ -27,7 +27,35 @@ public record SubOrderRecord(
         BigDecimal finalAmount,
         BigDecimal platformDiscountAmount,
         BigDecimal commissionBasisAmount,
-        BigDecimal vendorDiscountAmount) {
+        BigDecimal vendorDiscountAmount,
+        UUID bookingItemId,
+        BigDecimal flashSaleSubsidyAmount,
+        BigDecimal platformVoucherDiscountAmount,
+        BigDecimal compensationVoucherDiscountAmount) {
+    public SubOrderRecord(
+            UUID id,
+            UUID masterOrderId,
+            UUID vendorId,
+            UUID serviceId,
+            UUID slotId,
+            Integer quantity,
+            BigDecimal unitPrice,
+            BigDecimal subtotalAmount,
+            BigDecimal commissionRate,
+            BigDecimal commissionAmount,
+            BigDecimal vendorPayoutAmount,
+            SubOrderStatus status,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
+            RefundReason cancellationReason,
+            BigDecimal finalAmount,
+            BigDecimal platformDiscountAmount,
+            BigDecimal commissionBasisAmount,
+            BigDecimal vendorDiscountAmount) {
+        this(id, masterOrderId, vendorId, serviceId, slotId, quantity, unitPrice, subtotalAmount, commissionRate,
+                commissionAmount, vendorPayoutAmount, status, createdAt, updatedAt, cancellationReason, finalAmount,
+                platformDiscountAmount, commissionBasisAmount, vendorDiscountAmount, null, null, null, null);
+    }
     public SubOrderRecord(
             UUID id,
             UUID masterOrderId,
@@ -49,7 +77,7 @@ public record SubOrderRecord(
             BigDecimal commissionBasisAmount) {
         this(id, masterOrderId, vendorId, serviceId, slotId, quantity, unitPrice, subtotalAmount, commissionRate,
                 commissionAmount, vendorPayoutAmount, status, createdAt, updatedAt, cancellationReason, finalAmount,
-                platformDiscountAmount, commissionBasisAmount, null);
+                platformDiscountAmount, commissionBasisAmount, null, null, null, null, null);
     }
     public SubOrderRecord(UUID id,UUID masterOrderId,UUID vendorId,UUID serviceId,UUID slotId,Integer quantity,
             BigDecimal unitPrice,BigDecimal subtotalAmount,BigDecimal commissionRate,BigDecimal commissionAmount,

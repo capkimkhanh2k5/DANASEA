@@ -19,8 +19,32 @@ public interface AdminAiDataPort {
             long activeServices,
             long activeVendors,
             long criticalVendorsCount,
-            List<String> operationalAlerts
-    ) {}
+            List<String> operationalAlerts,
+            BigDecimal platformSubsidy,
+            BigDecimal netPlatformRevenue
+    ) {
+        public PlatformDashboardMetrics(
+                BigDecimal totalGmv,
+                BigDecimal netPayout,
+                BigDecimal platformCommission,
+                long totalBookings,
+                long activeServices,
+                long activeVendors,
+                long criticalVendorsCount,
+                List<String> operationalAlerts) {
+            this(
+                    totalGmv,
+                    netPayout,
+                    platformCommission,
+                    totalBookings,
+                    activeServices,
+                    activeVendors,
+                    criticalVendorsCount,
+                    operationalAlerts,
+                    BigDecimal.ZERO,
+                    platformCommission);
+        }
+    }
 
     record RevenueTimeSeriesItem(
             String period,
@@ -28,8 +52,28 @@ public interface AdminAiDataPort {
             BigDecimal collectedCash,
             BigDecimal refunds,
             BigDecimal commission,
-            BigDecimal netVendorPayout
-    ) {}
+            BigDecimal netVendorPayout,
+            BigDecimal platformSubsidy,
+            BigDecimal netPlatformRevenue
+    ) {
+        public RevenueTimeSeriesItem(
+                String period,
+                BigDecimal gmv,
+                BigDecimal collectedCash,
+                BigDecimal refunds,
+                BigDecimal commission,
+                BigDecimal netVendorPayout) {
+            this(
+                    period,
+                    gmv,
+                    collectedCash,
+                    refunds,
+                    commission,
+                    netVendorPayout,
+                    BigDecimal.ZERO,
+                    commission);
+        }
+    }
 
     record BookingCancellationBreakdown(
             long totalBookings,

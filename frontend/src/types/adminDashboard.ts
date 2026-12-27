@@ -39,6 +39,12 @@ export interface AdminDashboardResponse {
   status: string;
   totalRevenue: number;     // Gross Merchandise Value (GMV) across all bookings
   netPayout: number;        // Platform Commission / Sàn thực thu (legacy field)
+  grossPlatformCommission?: number;
+  flashSaleSubsidy?: number;
+  platformVoucherSubsidy?: number;
+  compensationVoucherAmount?: number;
+  platformSubsidy?: number;
+  netPlatformRevenue?: number;
   collectedCash?: number;
   totalRefunds?: number;
   newOrders: number;        // Total bookings in the time period
@@ -69,6 +75,12 @@ export interface RevenueReportItem {
   platformCommission: number;
   netVendorPayout: number;
   orderCount: number;
+  vendorDiscountAmount?: number;
+  flashSaleSubsidy?: number;
+  platformVoucherSubsidy?: number;
+  compensationVoucherAmount?: number;
+  platformSubsidy?: number;
+  netPlatformRevenue?: number;
 }
 
 export interface RevenueReportResponse {

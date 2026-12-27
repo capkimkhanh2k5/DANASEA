@@ -571,3 +571,69 @@ test('vendor payout distinguishes missing, zero and negative amounts', async () 
   assert.equal(summarizeRevenueList([{ ...row, netVendorPayout: 0 }]).payout, 0);
   assert.equal(summarizeRevenueList([{ ...row, netVendorPayout: -5 }]).payout, -5);
 });
+
+describe('Admin Dashboard & Reports — Platform Incentive Breakdown & Net Platform Revenue', () => {
+  test('aggregates flashSaleSubsidy, platformVoucherSubsidy, compensationVoucher and netPlatformRevenue accurately (including negative net)', async () => {
+    const { summarizeRevenueList } = await import('../dashboardModel.ts');
+    const range = { from: '2026-12-20', to: '2026-12-21' };
+    const revenue: RevenueMetric[] = [
+      {
+        periodKey: '2026-12-20',
+        gmv: 500000,
+        collectedCash: 470000,
+        platformCommission: 50000,
+        netVendorPayout: 450000,
+        refunds: 0,
+        vendorDiscountAmount: 0,
+        flashSaleSubsidy: 30000,
+        platformVoucherSubsidy: 0,
+        compensationVoucherAmount: 0,
+        platformSubsidy: 30000,
+        netPlatformRevenue: 20000,
+      },
+      {
+        periodKey: '2026-12-21',
+        gmv: 500000,
+        collectedCash: 420000,
+        platformCommission: 50000,
+        netVendorPayout: 450000,
+        refunds: 0,
+        vendorDiscountAmount: 0,
+        flashSaleSubsidy: 0,
+        platformVoucherSubsidy: 80000,
+        compensationVoucherAmount: 0,
+        platformSubsidy: 80000,
+        netPlatformRevenue: -30000,
+      },
+    ];
+
+    const summary = summarizeRevenueList(revenue);
+    assert.equal(summary.commission, 100000);
+    assert.equal(summary.flashSaleSubsidy, 30000);
+    assert.equal(summary.platformVoucherSubsidy, 80000);
+    assert.equal(summary.platformSubsidy, 110000);
+    assert.equal(summary.netPlatformRevenue, -10000);
+
+    const points = mergeDailyReports([], revenue, range);
+    const metrics = summarizeMetrics(points);
+    assert.equal(metrics.commission, 100000);
+    assert.equal(metrics.platformSubsidy, 110000);
+    assert.equal(metrics.netPlatformRevenue, -10000);
+  });
+
+  test('falls back safely when legacy revenue rows omit incentive breakdown fields', async () => {
+    const { summarizeRevenueList } = await import('../dashboardModel.ts');
+    const summary = summarizeRevenueList([
+      {
+        periodKey: '2026-12-20',
+        gmv: 1000000,
+        collectedCash: 1000000,
+        platformCommission: 100000,
+        netVendorPayout: 900000,
+        refunds: 0,
+      },
+    ]);
+    assert.equal(summary.platformSubsidy, 0);
+    assert.equal(summary.netPlatformRevenue, 100000);
+  });
+});

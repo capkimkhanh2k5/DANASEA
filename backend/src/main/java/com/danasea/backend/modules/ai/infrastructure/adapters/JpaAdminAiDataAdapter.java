@@ -143,7 +143,9 @@ public class JpaAdminAiDataAdapter implements AdminAiDataPort {
                 serviceRepo.countByStatus(ServiceStatus.PUBLISHED),
                 vendors.size(),
                 criticalVendors,
-                metrics.getAlerts().stream().map(VendorDiagnosisAlert::getMessage).toList()
+                metrics.getAlerts().stream().map(VendorDiagnosisAlert::getMessage).toList(),
+                metrics.getPlatformSubsidy(),
+                metrics.getNetPlatformRevenue()
         );
     }
 
@@ -162,7 +164,9 @@ public class JpaAdminAiDataAdapter implements AdminAiDataPort {
                 item.getCollectedCash(),
                 item.getRefunds(),
                 item.getPlatformCommission(),
-                item.getNetVendorPayout()
+                item.getNetVendorPayout(),
+                item.getPlatformSubsidy(),
+                item.getNetPlatformRevenue()
         )).toList();
     }
 
