@@ -1078,6 +1078,42 @@ class AdminDiscountCodeUseCaseTest {
                     .contains("\"scope\":\"PLATFORM\"")
                     .contains("\"totalBudget\":5000000")
                     .contains("\"spentBudget\":0");
+
+            // Update branch: unlimited budget + null spentBudget falls back to 0
+            DiscountCodeJpaEntity existing = createValidPlatformEntity();
+            existing.setTotalBudget(null);
+            existing.setSpentBudget(null);
+            existing.setValidTo(OffsetDateTime.now().plusDays(14));
+            when(discountCodeRepository.findByIdForUpdate(discountId)).thenReturn(Optional.of(existing));
+            useCase.updateDiscountCode(discountId, new UpdateDiscountCodeRequest(
+                    null, null, null, null, null, null, null, false, null, null, null));
+
+            ArgumentCaptor<String> updateMetaCaptor = ArgumentCaptor.forClass(String.class);
+            verify(auditApi).recordAuditLog(
+                    ArgumentMatchers.eq(actorId),
+                    ArgumentMatchers.eq("DISCOUNT_CODE_UPDATED"),
+                    ArgumentMatchers.eq("DISCOUNT_CODE"),
+                    ArgumentMatchers.eq(discountId),
+                    updateMetaCaptor.capture());
+            assertThat(updateMetaCaptor.getValue())
+                    .contains("\"totalBudget\":\"UNLIMITED\"")
+                    .contains("\"spentBudget\":0")
+                    .contains("\"isActive\":false");
+
+            // Entity with null ID must skip audit recording
+            when(discountCodeRepository.existsByCodeIgnoreCase("NOIDLOG")).thenReturn(false);
+            org.mockito.Mockito.doAnswer(inv -> inv.getArgument(0)).when(discountCodeRepository).save(any());
+            CreateDiscountCodeRequest noIdReq = new CreateDiscountCodeRequest(
+                    "NOIDLOG", DiscountScope.PLATFORM, DiscountSponsorType.PLATFORM, null, null,
+                    DiscountType.FIXED, new BigDecimal("50000"), new BigDecimal("200000"), null,
+                    100, 1, null, OffsetDateTime.now().plusDays(14), true, null, null);
+            useCase.createDiscountCode(noIdReq);
+            verify(auditApi, org.mockito.Mockito.times(1)).recordAuditLog(
+                    ArgumentMatchers.eq(actorId),
+                    ArgumentMatchers.eq("DISCOUNT_CODE_CREATED"),
+                    ArgumentMatchers.eq("DISCOUNT_CODE"),
+                    any(),
+                    any());
         } finally {
             SecurityContextHolder.clearContext();
         }

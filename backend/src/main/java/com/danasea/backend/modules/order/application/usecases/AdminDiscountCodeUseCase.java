@@ -221,34 +221,24 @@ public class AdminDiscountCodeUseCase {
     }
 
     private void recordAudit(String action, DiscountCodeJpaEntity entity) {
-        if (auditLogInternalApi == null || entity == null || entity.getId() == null) {
+        if (auditLogInternalApi == null || entity.getId() == null) {
             return;
         }
-        SecurityUtils.getCurrentUserId().ifPresent(actorId -> {
-            String metadata = buildAuditMetadata(entity);
-            auditLogInternalApi.recordAuditLog(actorId, action, "DISCOUNT_CODE", entity.getId(), metadata);
-        });
+        SecurityUtils.getCurrentUserId().ifPresent(actorId ->
+                auditLogInternalApi.recordAuditLog(actorId, action, "DISCOUNT_CODE", entity.getId(), buildAuditMetadata(entity)));
     }
 
     private static String buildAuditMetadata(DiscountCodeJpaEntity entity) {
-        try {
-            Map<String, Object> meta = new LinkedHashMap<>();
-            meta.put("code", entity.getCode());
-            meta.put("scope", entity.getScope() != null ? entity.getScope().name() : null);
-            meta.put("sponsorType", entity.getSponsorType() != null ? entity.getSponsorType().name() : null);
-            meta.put("discountType", entity.getDiscountType() != null ? entity.getDiscountType().name() : null);
-            meta.put("discountValue", entity.getDiscountValue());
-            meta.put("totalBudget", entity.getTotalBudget() != null ? entity.getTotalBudget() : "UNLIMITED");
-            meta.put("spentBudget", entity.getSpentBudget() != null ? entity.getSpentBudget() : BigDecimal.ZERO);
-            meta.put("isActive", entity.getIsActive());
-            return AUDIT_JSON_MAPPER.writeValueAsString(meta);
-        } catch (Exception ex) {
-            String budgetMeta = entity.getTotalBudget() != null
-                    ? entity.getTotalBudget().toPlainString()
-                    : "UNLIMITED";
-            return String.format("code=%s;scope=%s;budget=%s",
-                    entity.getCode(), entity.getScope(), budgetMeta);
-        }
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("code", entity.getCode());
+        meta.put("scope", entity.getScope());
+        meta.put("sponsorType", entity.getSponsorType());
+        meta.put("discountType", entity.getDiscountType());
+        meta.put("discountValue", entity.getDiscountValue());
+        meta.put("totalBudget", entity.getTotalBudget() != null ? entity.getTotalBudget() : "UNLIMITED");
+        meta.put("spentBudget", entity.getSpentBudget() != null ? entity.getSpentBudget() : BigDecimal.ZERO);
+        meta.put("isActive", entity.getIsActive());
+        return AUDIT_JSON_MAPPER.writeValueAsString(meta);
     }
 
     private void validateConfiguration(DiscountCodeJpaEntity entity, boolean isCreate) {
