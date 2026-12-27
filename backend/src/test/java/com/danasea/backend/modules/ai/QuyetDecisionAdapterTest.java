@@ -32,12 +32,14 @@ class QuyetDecisionAdapterTest {
     private final AtomicReference<String> response = new AtomicReference<>();
     private final AtomicReference<String> received = new AtomicReference<>();
     private final AtomicReference<String> authorization = new AtomicReference<>();
+    private final AtomicReference<String> upgradeHeader = new AtomicReference<>();
     private int status = 200;
     @BeforeEach void setup() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/decisions", exchange -> {
             received.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            upgradeHeader.set(exchange.getRequestHeaders().getFirst("Upgrade"));
             byte[] bytes = response.get().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(status, bytes.length);
@@ -48,7 +50,7 @@ class QuyetDecisionAdapterTest {
     @AfterEach void teardown() { server.stop(0); }
     private QuyetDecisionAdapter adapter(boolean enabled, String url, String key) {
         return new QuyetDecisionAdapter(RestClient.builder(), new QuyetProperties(enabled, url, key,
-                Duration.ofMillis(300), Duration.ofSeconds(3), REVISION), JsonMapper.builder().build());
+                Duration.ofMillis(300), Duration.ofSeconds(12), REVISION), JsonMapper.builder().build());
     }
     private QuyetDecisionAdapter adapter() { return adapter(true, "http://127.0.0.1:" + server.getAddress().getPort(), KEY); }
     private String valid() { return """
@@ -59,6 +61,7 @@ class QuyetDecisionAdapterTest {
         var result = adapter().decide(DecisionTask.RISK, Map.of("complaint", "Failed payments"));
         assertThat(result.available()).isTrue(); assertThat(result.probability("needs_review")).isEqualTo(.71);
         assertThat(result.suggestionOnly()).isTrue(); assertThat(authorization.get()).isEqualTo("Bearer " + KEY);
+        assertThat(upgradeHeader.get()).isNull();
         var request = JsonMapper.builder().build().readTree(received.get());
         assertThat(request.path("task").asText()).isEqualTo("risk"); assertThat(request.has("questions")).isFalse();
     }

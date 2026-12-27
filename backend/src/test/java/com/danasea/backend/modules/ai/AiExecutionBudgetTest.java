@@ -30,8 +30,10 @@ class AiExecutionBudgetTest {
             assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(121))).isFalse();
         });
         var search = new MockHttpServletRequest("POST", "/api/ai/search");
-        filter.doFilter(search, new MockHttpServletResponse(), (request, response) ->
-                assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(20))).isFalse());
+        filter.doFilter(search, new MockHttpServletResponse(), (request, response) -> {
+            assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(24))).isTrue();
+            assertThat(AiExecutionBudget.hasTimeFor(Duration.ofSeconds(26))).isFalse();
+        });
     }
 
     @Test void budgetBoundsModelFanoutAndDoesNotLeakAcrossRequests() {
@@ -109,7 +111,7 @@ class AiExecutionBudgetTest {
         var props = new AiExecutionBudgetProperties(null, Duration.ZERO, Duration.ofSeconds(-5), 0, -2);
         assertThat(props.assistantTimeout()).isEqualTo(Duration.ofSeconds(120));
         assertThat(props.copilotTimeout()).isEqualTo(Duration.ofSeconds(30));
-        assertThat(props.featureTimeout()).isEqualTo(Duration.ofSeconds(12));
+        assertThat(props.featureTimeout()).isEqualTo(Duration.ofSeconds(25));
         assertThat(props.maxConcurrentRequests()).isEqualTo(16);
         assertThat(props.maxModelCalls()).isEqualTo(6);
     }

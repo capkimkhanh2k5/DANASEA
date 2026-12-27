@@ -51,6 +51,7 @@ public class QuyetDecisionAdapter implements DecisionModelPort {
         this.properties = properties;
         this.mapper = mapper;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(properties.connectTimeout())
                 .build());
         factory.setReadTimeout(properties.readTimeout());

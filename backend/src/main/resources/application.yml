@@ -204,7 +204,7 @@ ai:
     base-url: ${AI_QUYET_BASE_URL:http://127.0.0.1:8091}
     api-key: ${AI_QUYET_API_KEY:}
     connect-timeout: ${AI_QUYET_CONNECT_TIMEOUT:1s}
-    read-timeout: ${AI_QUYET_READ_TIMEOUT:3s}
+    read-timeout: ${AI_QUYET_READ_TIMEOUT:12s}
     revision: 233167bba5df61b5375a522bf8a042d8d2189379
   cliproxy:
     enabled: ${AI_CLIPROXY_ENABLED:true}
@@ -233,7 +233,7 @@ ai:
   budget:
     assistant-timeout: ${AI_BUDGET_ASSISTANT_TIMEOUT:120s}
     copilot-timeout: ${AI_BUDGET_COPILOT_TIMEOUT:30s}
-    feature-timeout: ${AI_BUDGET_FEATURE_TIMEOUT:12s}
+    feature-timeout: ${AI_BUDGET_FEATURE_TIMEOUT:25s}
     max-concurrent-requests: ${AI_BUDGET_MAX_CONCURRENT_REQUESTS:16}
     max-model-calls: ${AI_BUDGET_MAX_MODEL_CALLS:6}
 
