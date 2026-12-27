@@ -25,7 +25,14 @@ import tools.jackson.databind.JsonNode;
 final class CopilotEntityAndToolResolver {
 
     static final Pattern ADMIN_REVENUE = CopilotRequest.words("hoa hong|commission|tien da thu|cash collected|"
-            + "tien hoan|so tien hoan|refunds|^tien$");
+            + "tien hoan|so tien hoan|refunds|tro gia|subsidy|doanh thu rong|net platform revenue|net revenue|^tien$");
+    static final Pattern ADMIN_VOUCHER_BUDGET = Pattern.compile(
+            "(?:\\b(?:vouchers?|ma giam gia|khuyen mai|promotions?|promo codes?)\\b.*"
+                    + "\\b(?:ngan sach|han muc|tran ngan sach|dat tran|budget|spent|remaining|exhausted|"
+                    + "da chi|con lai|het ngan sach|tinh hinh|trang thai|danh sach|thong ke)\\b"
+                    + "|\\b(?:ngan sach|han muc|tran|budget)\\b.*"
+                    + "\\b(?:vouchers?|ma giam gia|khuyen mai|promotions?|promo codes?)\\b)"
+    );
     static final Pattern ADMIN_CANCELLATION = CopilotRequest.words("huy|ly do|thoi tiet|cancel|cancellations?|weather");
     static final Pattern ADMIN_DIAGNOSTICS = CopilotRequest.words("vendor|doi tac|chan doan|canh bao|diagnostic");
     static final Pattern VENDOR_ACTOR = CopilotRequest.words("vendor|doi tac");
@@ -341,6 +348,13 @@ final class CopilotEntityAndToolResolver {
                     && ((VENDOR_ACTOR.matcher(text).find() && VENDOR_DIAGNOSTIC_SIGNAL.matcher(text).find())
                     || isVendorDiagnosticOrRevenue(text, rawMessage))) {
                 return "admin_vendor_diagnostics";
+            }
+            boolean voucherPolicyProcedure = CopilotRequest.matches(
+                    CopilotRequest.words("quy trinh|sop|cam nang|chinh sach|bo quy tac|policy|procedure|steps?"), text)
+                    || isDisputeAssessmentProcedureCue(text, rawMessage)
+                    || isRefundReconciliationProcedureCue(text, rawMessage);
+            if (!voucherPolicyProcedure && CopilotRequest.matches(ADMIN_VOUCHER_BUDGET, text)) {
+                return "admin_voucher_budget_summary";
             }
             if ((CopilotRequest.isRevenue(text) || CopilotRequest.matches(ADMIN_REVENUE, text))
                     && !isRefundReconciliationProcedureCue(text, rawMessage)) {
@@ -720,6 +734,7 @@ final class CopilotEntityAndToolResolver {
         boolean disputeProcedureConflict = CopilotRequest.matches(AdminDecisionGuardrail.ADMIN_DISPUTE, intentNormalized)
                 && CopilotRequest.matches(DISPUTE_SUMMARY, intentNormalized);
         return !disputeProcedureConflict
+                && !(admin && CopilotRequest.matches(ADMIN_VOUCHER_BUDGET, intentNormalized))
                 && !CopilotRequest.hasExplicitPeriod(strippedMessage, normalized)
                 && !CopilotRequest.isRevenue(intentNormalized)
                 && !CopilotRequest.isServiceCount(intentNormalized)

@@ -2526,6 +2526,18 @@
             "uuid",
             false,
             ""
+          ],
+          [
+            "total_budget",
+            "numeric(19,2)",
+            false,
+            ""
+          ],
+          [
+            "spent_budget",
+            "numeric(19,2)",
+            true,
+            ""
           ]
         ]
       },

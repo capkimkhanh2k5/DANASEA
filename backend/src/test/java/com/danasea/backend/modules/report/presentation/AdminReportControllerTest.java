@@ -112,6 +112,8 @@ class AdminReportControllerTest {
                 .andExpect(jsonPath("$.items[0].collectedCash").value(9500000))
                 .andExpect(jsonPath("$.items[0].refunds").value(1000000))
                 .andExpect(jsonPath("$.items[0].platformCommission").value(950000))
+                .andExpect(jsonPath("$.items[0].netPlatformRevenue").value(950000))
+                .andExpect(jsonPath("$.items[0].platformSubsidy").value(0))
                 .andExpect(jsonPath("$.items[0].netVendorPayout").value(7550000))
                 .andExpect(jsonPath("$.items[0].orderCount").value(10))
                 .andExpect(jsonPath("$.items[1].periodKey").value("2026-10-02"))

@@ -19,8 +19,65 @@ public interface AdminAiDataPort {
             long activeServices,
             long activeVendors,
             long criticalVendorsCount,
-            List<String> operationalAlerts
-    ) {}
+            List<String> operationalAlerts,
+            BigDecimal platformSubsidy,
+            BigDecimal netPlatformRevenue,
+            BigDecimal flashSaleSubsidy,
+            BigDecimal platformVoucherSubsidy,
+            BigDecimal compensationVoucherAmount
+    ) {
+        public PlatformDashboardMetrics(
+                BigDecimal totalGmv,
+                BigDecimal netPayout,
+                BigDecimal platformCommission,
+                long totalBookings,
+                long activeServices,
+                long activeVendors,
+                long criticalVendorsCount,
+                List<String> operationalAlerts) {
+            this(
+                    totalGmv,
+                    netPayout,
+                    platformCommission,
+                    totalBookings,
+                    activeServices,
+                    activeVendors,
+                    criticalVendorsCount,
+                    operationalAlerts,
+                    BigDecimal.ZERO,
+                    platformCommission,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO);
+        }
+
+        public PlatformDashboardMetrics(
+                BigDecimal totalGmv,
+                BigDecimal netPayout,
+                BigDecimal platformCommission,
+                long totalBookings,
+                long activeServices,
+                long activeVendors,
+                long criticalVendorsCount,
+                List<String> operationalAlerts,
+                BigDecimal platformSubsidy,
+                BigDecimal netPlatformRevenue) {
+            this(
+                    totalGmv,
+                    netPayout,
+                    platformCommission,
+                    totalBookings,
+                    activeServices,
+                    activeVendors,
+                    criticalVendorsCount,
+                    operationalAlerts,
+                    platformSubsidy,
+                    netPlatformRevenue,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO);
+        }
+    }
 
     record RevenueTimeSeriesItem(
             String period,
@@ -28,8 +85,57 @@ public interface AdminAiDataPort {
             BigDecimal collectedCash,
             BigDecimal refunds,
             BigDecimal commission,
-            BigDecimal netVendorPayout
-    ) {}
+            BigDecimal netVendorPayout,
+            BigDecimal platformSubsidy,
+            BigDecimal netPlatformRevenue,
+            BigDecimal flashSaleSubsidy,
+            BigDecimal platformVoucherSubsidy,
+            BigDecimal compensationVoucherAmount
+    ) {
+        public RevenueTimeSeriesItem(
+                String period,
+                BigDecimal gmv,
+                BigDecimal collectedCash,
+                BigDecimal refunds,
+                BigDecimal commission,
+                BigDecimal netVendorPayout) {
+            this(
+                    period,
+                    gmv,
+                    collectedCash,
+                    refunds,
+                    commission,
+                    netVendorPayout,
+                    BigDecimal.ZERO,
+                    commission,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO);
+        }
+
+        public RevenueTimeSeriesItem(
+                String period,
+                BigDecimal gmv,
+                BigDecimal collectedCash,
+                BigDecimal refunds,
+                BigDecimal commission,
+                BigDecimal netVendorPayout,
+                BigDecimal platformSubsidy,
+                BigDecimal netPlatformRevenue) {
+            this(
+                    period,
+                    gmv,
+                    collectedCash,
+                    refunds,
+                    commission,
+                    netVendorPayout,
+                    platformSubsidy,
+                    netPlatformRevenue,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO,
+                    BigDecimal.ZERO);
+        }
+    }
 
     record BookingCancellationBreakdown(
             long totalBookings,
@@ -177,7 +283,44 @@ public interface AdminAiDataPort {
         return Optional.empty();
     }
 
+    record VoucherBudgetItem(
+            UUID id,
+            String code,
+            String scope,
+            String sponsorType,
+            String discountType,
+            BigDecimal discountValue,
+            Integer maxUses,
+            int usedCount,
+            BigDecimal totalBudget,
+            BigDecimal spentBudget,
+            BigDecimal remainingBudget,
+            boolean active,
+            boolean budgetExhausted,
+            OffsetDateTime validFrom,
+            OffsetDateTime validTo
+    ) {}
+
+    record VoucherBudgetSummary(
+            int totalPlatformVouchers,
+            int activePlatformVouchers,
+            int cappedPlatformVouchers,
+            int exhaustedPlatformVouchers,
+            BigDecimal totalPlatformSpentBudget,
+            BigDecimal totalPlatformAllocatedBudget,
+            BigDecimal cappedPlatformSpentBudget,
+            BigDecimal remainingAllocatedBudget,
+            List<VoucherBudgetItem> vouchers
+    ) {}
+
     default Optional<SlotWeatherRuleTrace> getSlotWeatherRuleTrace(UUID slotOrOrderId) {
         return Optional.empty();
+    }
+
+    default VoucherBudgetSummary getVoucherBudgetSummary() {
+        return new VoucherBudgetSummary(
+                0, 0, 0, 0,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                List.of());
     }
 }

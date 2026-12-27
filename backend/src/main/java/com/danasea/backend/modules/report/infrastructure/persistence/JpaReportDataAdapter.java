@@ -33,13 +33,18 @@ import jakarta.persistence.TypedQuery;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.nio.ByteBuffer;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -538,6 +543,78 @@ public class JpaReportDataAdapter implements ReportDataPort {
         return total != null ? total : 0L;
     }
 
+    @Override
+    public Map<UUID, BigDecimal> findFlashSaleSubsidiesByBookingItemIds(
+            Collection<UUID> bookingItemIds) {
+        if (bookingItemIds == null || bookingItemIds.isEmpty()) {
+            return Map.of();
+        }
+        Number tableCount =
+                (Number)
+                        entityManager
+                                .createNativeQuery(
+                                        "SELECT COUNT(*) FROM information_schema.tables"
+                                                + " WHERE LOWER(table_name) ="
+                                                + " 'flash_sale_allocations'")
+                                .getSingleResult();
+        if (tableCount == null || tableCount.longValue() <= 0L) {
+            return Map.of();
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows =
+                entityManager
+                        .createNativeQuery(
+                                "SELECT booking_item_id, subsidy_amount"
+                                        + " FROM flash_sale_allocations"
+                                        + " WHERE booking_item_id IN (:ids)")
+                        .setParameter("ids", bookingItemIds)
+                        .getResultList();
+        Map<UUID, BigDecimal> result = new HashMap<>();
+        for (Object[] row : rows) {
+            UUID itemId = toUuid(row[0]);
+            if (itemId != null && row[1] != null) {
+                BigDecimal amount =
+                        row[1] instanceof BigDecimal bd ? bd : new BigDecimal(row[1].toString());
+                result.put(itemId, amount);
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public Set<UUID> findCompensationOrReplacementMasterOrderIds(
+            Collection<UUID> masterOrderIds) {
+        if (masterOrderIds == null || masterOrderIds.isEmpty()) {
+            return Set.of();
+        }
+        List<UUID> matched =
+                entityManager
+                        .createQuery(
+                                "SELECT m.id FROM MasterOrderJpaEntity m, DiscountCodeJpaEntity d"
+                                        + " WHERE m.id IN :ids"
+                                        + " AND m.discountCodeId = d.id"
+                                        + " AND (d.compensationDisruptionId IS NOT NULL"
+                                        + " OR d.replacementSubOrderId IS NOT NULL)",
+                                UUID.class)
+                        .setParameter("ids", masterOrderIds)
+                        .getResultList();
+        return matched.isEmpty() ? Set.of() : new HashSet<>(matched);
+    }
+
+    private static UUID toUuid(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof UUID uuid) {
+            return uuid;
+        }
+        if (raw instanceof byte[] bytes && bytes.length == 16) {
+            ByteBuffer bb = ByteBuffer.wrap(bytes);
+            return new UUID(bb.getLong(), bb.getLong());
+        }
+        return UUID.fromString(raw.toString());
+    }
+
     private ServiceRecord toServiceRecord(ServiceJpaEntity s) {
         return new ServiceRecord(
                 s.getId(),
@@ -569,7 +646,11 @@ public class JpaReportDataAdapter implements ReportDataPort {
                 s.getFinalAmount(),
                 s.getPlatformDiscountAmount(),
                 s.getCommissionBasisAmount(),
-                s.getVendorDiscountAmount());
+                s.getVendorDiscountAmount(),
+                s.getBookingItemId(),
+                null,
+                null,
+                null);
     }
 
     private MasterOrderRecord toMasterOrderRecord(MasterOrderJpaEntity m) {

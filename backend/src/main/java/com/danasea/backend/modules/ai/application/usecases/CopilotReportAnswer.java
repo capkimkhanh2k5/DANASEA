@@ -114,6 +114,22 @@ final class CopilotReportAnswer {
         String collected = total(data, "collectedCash", english);
         String refunds = total(data, "refunds", english);
         String commission = total(data, "commission", english);
+        BigDecimal subsidyVal = sum(data, "platformSubsidy");
+        BigDecimal flashSaleVal = sum(data, "flashSaleSubsidy");
+        BigDecimal voucherVal = sum(data, "platformVoucherSubsidy");
+        boolean hasSubsidyFields = false;
+        boolean hasNetField = false;
+        for (JsonNode row : data) {
+            if (row.hasNonNull("platformSubsidy") || row.hasNonNull("flashSaleSubsidy") || row.hasNonNull("platformVoucherSubsidy")) {
+                hasSubsidyFields = true;
+            }
+            if (row.hasNonNull("netPlatformRevenue")) {
+                hasNetField = true;
+            }
+        }
+        BigDecimal netRevVal = hasNetField
+                ? sum(data, "netPlatformRevenue")
+                : sum(data, "commission").subtract(subsidyVal);
 
         StringBuilder sb = new StringBuilder();
         sb.append(english
@@ -121,6 +137,19 @@ final class CopilotReportAnswer {
                         .formatted(dates, gmv, collected, refunds, commission)
                 : "Số liệu toàn sàn kỳ %s. GMV %s, tiền đã thu %s, hoàn tiền %s và hoa hồng nền tảng %s."
                         .formatted(dates, gmv, collected, refunds, commission));
+
+        if (hasSubsidyFields || hasNetField || subsidyVal.signum() != 0) {
+            String subsidy = money(subsidyVal, english);
+            String netRev = money(netRevVal, english);
+            String breakdown = (flashSaleVal.signum() > 0 || voucherVal.signum() > 0)
+                    ? (english
+                            ? " (Flash Sale: %s, Platform voucher: %s)".formatted(money(flashSaleVal, true), money(voucherVal, true))
+                            : " (Flash Sale: %s, Voucher sàn: %s)".formatted(money(flashSaleVal, false), money(voucherVal, false)))
+                    : "";
+            sb.append(english
+                    ? " Platform subsidy: %s%s; net platform revenue: %s.".formatted(subsidy, breakdown, netRev)
+                    : " Trợ giá sàn: %s%s; doanh thu ròng sàn: %s.".formatted(subsidy, breakdown, netRev));
+        }
 
         if (normalizedQuestion != null && CopilotRequest.matches(TIMEZONE_QUERY, normalizedQuestion)) {
             sb.append(english
@@ -265,18 +294,101 @@ final class CopilotReportAnswer {
         if (data == null || (!data.has("totalGmv") && !data.has("totalBookings"))) {
             return unavailable(english);
         }
-        String gmv = money(data.path("totalGmv").decimalValue(), english);
-        String payout = money(data.path("netPayout").decimalValue(), english);
-        String commission = money(data.path("platformCommission").decimalValue(), english);
+        String gmv = money(decimal(data.path("totalGmv")), english);
+        String payout = money(decimal(data.path("netPayout")), english);
+        BigDecimal commissionVal = decimal(data.path("platformCommission"));
+        String commission = money(commissionVal, english);
+        BigDecimal subsidyVal = decimal(data.path("platformSubsidy"));
+        BigDecimal flashVal = decimal(data.path("flashSaleSubsidy"));
+        BigDecimal voucherVal = decimal(data.path("platformVoucherSubsidy"));
+        BigDecimal netRevVal = data.hasNonNull("netPlatformRevenue")
+                ? decimal(data.path("netPlatformRevenue"))
+                : commissionVal.subtract(subsidyVal);
         long bookings = data.path("totalBookings").asLong(0);
         long services = data.path("activeServices").asLong(0);
         long vendors = data.path("activeVendors").asLong(0);
         long critical = data.path("criticalVendorsCount").asLong(0);
+
+        StringBuilder finExtra = new StringBuilder();
+        if (data.hasNonNull("platformSubsidy") || data.hasNonNull("netPlatformRevenue") || subsidyVal.signum() != 0) {
+            String subsidy = money(subsidyVal, english);
+            String netRev = money(netRevVal, english);
+            String breakdown = (flashVal.signum() > 0 || voucherVal.signum() > 0)
+                    ? (english
+                            ? " (Flash Sale: %s, Platform voucher: %s)".formatted(money(flashVal, true), money(voucherVal, true))
+                            : " (Flash Sale: %s, Voucher sàn: %s)".formatted(money(flashVal, false), money(voucherVal, false)))
+                    : "";
+            finExtra.append(english
+                    ? ", platform subsidy %s%s, net platform revenue %s".formatted(subsidy, breakdown, netRev)
+                    : ", trợ giá sàn %s%s, doanh thu ròng sàn %s".formatted(subsidy, breakdown, netRev));
+        }
+
         return english
-                ? "Platform overview (current operational snapshot): GMV %s, net payout %s, platform commission %s, %d total bookings across %d active services and %d active vendors (%d vendor(s) flagged for review). See the dashboard card below for alerts."
-                        .formatted(gmv, payout, commission, bookings, services, vendors, critical)
-                : "Tổng quan vận hành toàn nền tảng (ảnh chụp hiện tại): GMV %s, thực thu đối tác %s, hoa hồng nền tảng %s, tổng %d đơn đặt trên %d dịch vụ và %d đối tác đang hoạt động (%d đối tác cần lưu ý). Chi tiết cảnh báo xem thẻ bên dưới."
-                        .formatted(gmv, payout, commission, bookings, services, vendors, critical);
+                ? "Platform overview (current operational snapshot): GMV %s, net payout %s, platform commission %s%s, %d total bookings across %d active services and %d active vendors (%d vendor(s) flagged for review). See the dashboard card below for alerts."
+                        .formatted(gmv, payout, commission, finExtra, bookings, services, vendors, critical)
+                : "Tổng quan vận hành toàn nền tảng (ảnh chụp hiện tại): GMV %s, thực thu đối tác %s, hoa hồng nền tảng %s%s, tổng %d đơn đặt trên %d dịch vụ và %d đối tác đang hoạt động (%d đối tác cần lưu ý). Chi tiết cảnh báo xem thẻ bên dưới."
+                        .formatted(gmv, payout, commission, finExtra, bookings, services, vendors, critical);
+    }
+
+    static String adminVoucherBudget(JsonNode data, boolean english) {
+        if (data == null || !data.has("totalPlatformVouchers")) {
+            return unavailable(english);
+        }
+        int total = data.path("totalPlatformVouchers").asInt(0);
+        int active = data.path("activePlatformVouchers").asInt(0);
+        int capped = data.path("cappedPlatformVouchers").asInt(0);
+        int exhausted = data.path("exhaustedPlatformVouchers").asInt(0);
+        String spentAll = money(decimal(data.path("totalPlatformSpentBudget")), english);
+        String allocated = money(decimal(data.path("totalPlatformAllocatedBudget")), english);
+        String cappedSpent = money(decimal(data.path("cappedPlatformSpentBudget")), english);
+        String remaining = money(decimal(data.path("remainingAllocatedBudget")), english);
+
+        StringBuilder sb = new StringBuilder();
+        if (english) {
+            sb.append("Platform voucher budget summary: %d active / %d platform voucher(s); total spent budget is %s."
+                    .formatted(active, total, spentAll));
+            if (capped > 0) {
+                sb.append(" %d capped voucher(s) have %s spent / %s total budget cap (%s remaining; %d exhausted)."
+                        .formatted(capped, cappedSpent, allocated, remaining, exhausted));
+            } else {
+                sb.append(" No platform vouchers currently have a hard budget cap configured.");
+            }
+        } else {
+            sb.append("Tình hình ngân sách voucher toàn sàn: %d/%d mã đang áp dụng; tổng ngân sách sàn đã chi là %s."
+                    .formatted(active, total, spentAll));
+            if (capped > 0) {
+                sb.append(" Có %d mã đặt trần ngân sách: đã chi %s / tổng trần %s (còn lại %s; %d mã đã hết ngân sách)."
+                        .formatted(capped, cappedSpent, allocated, remaining, exhausted));
+            } else {
+                sb.append(" Hiện chưa có mã toàn sàn nào đặt trần ngân sách cứng.");
+            }
+        }
+
+        JsonNode list = data.path("vouchers");
+        if (list.isArray() && !list.isEmpty()) {
+            List<String> highlights = new ArrayList<>();
+            int limit = Math.min(5, list.size());
+            for (int i = 0; i < limit; i++) {
+                JsonNode v = list.get(i);
+                String code = v.path("code").asText("?");
+                String vSpent = money(decimal(v.path("spentBudget")), english);
+                if (v.hasNonNull("totalBudget") && decimal(v.path("totalBudget")).signum() > 0) {
+                    String vCap = money(decimal(v.path("totalBudget")), english);
+                    boolean isExhausted = v.path("budgetExhausted").asBoolean(false);
+                    String statusTag = isExhausted
+                            ? (english ? "exhausted" : "hết ngân sách")
+                            : (v.path("active").asBoolean(false) ? (english ? "active" : "đang chạy") : (english ? "inactive" : "tạm tắt"));
+                    highlights.add("%s (%s / %s, %s)".formatted(code, vSpent, vCap, statusTag));
+                } else {
+                    String statusTag = v.path("active").asBoolean(false) ? (english ? "active" : "đang chạy") : (english ? "inactive" : "tạm tắt");
+                    highlights.add("%s (%s, %s, %s)".formatted(code, vSpent, english ? "uncapped" : "không đặt trần", statusTag));
+                }
+            }
+            sb.append(english
+                    ? "\nNotable vouchers: %s. See the full breakdown card below.".formatted(String.join("; ", highlights))
+                    : "\nMột số mã tiêu biểu: %s. Chi tiết từng mã xem thẻ bên dưới.".formatted(String.join("; ", highlights)));
+        }
+        return sb.toString();
     }
 
     static String adminQueue(JsonNode data, boolean english) {
@@ -1047,9 +1159,24 @@ final class CopilotReportAnswer {
     private static BigDecimal sum(JsonNode rows, String field) {
         BigDecimal sum = BigDecimal.ZERO;
         for (JsonNode row : rows) {
-            sum = sum.add(row.path(field).decimalValue());
+            sum = sum.add(decimal(row.path(field)));
         }
         return sum;
+    }
+
+    private static BigDecimal decimal(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return BigDecimal.ZERO;
+        }
+        if (node.isNumber()) {
+            return node.decimalValue();
+        }
+        if (node.isTextual()) {
+            try {
+                return new BigDecimal(node.asText().trim());
+            } catch (NumberFormatException ignored) {}
+        }
+        return BigDecimal.ZERO;
     }
 
     private static String money(BigDecimal amount, boolean english) {

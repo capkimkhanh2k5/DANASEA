@@ -144,6 +144,9 @@ class GetAdminDashboardUseCaseTest {
         assertThat(metrics.getCompletionRate()).isEqualTo(66.67);
         assertThat(metrics.getCancellationRate()).isEqualTo(33.33);
         assertThat(response.getCollectedCash()).isEqualByComparingTo("3500000");
+        assertThat(response.getGrossPlatformCommission()).isEqualByComparingTo("300000");
+        assertThat(response.getPlatformSubsidy()).isEqualByComparingTo("0");
+        assertThat(response.getNetPlatformRevenue()).isEqualByComparingTo("300000");
         assertThat(response.getActiveServices()).isEqualTo(14L);
         assertThat(response.getPendingRefunds()).isEqualTo(3L);
     }

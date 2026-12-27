@@ -32,7 +32,12 @@ public record UpdateDiscountCodeRequest(
 
         Boolean clearMaxDiscountAmount,
 
-        Boolean clearMaxUsesPerUser
+        Boolean clearMaxUsesPerUser,
+
+        @DecimalMin(value = "0.01", message = "{validation.discount_budget_positive}")
+        BigDecimal totalBudget,
+
+        Boolean clearTotalBudget
 ) {
     public UpdateDiscountCodeRequest(
             BigDecimal discountValue,
@@ -45,6 +50,23 @@ public record UpdateDiscountCodeRequest(
             Boolean isActive
     ) {
         this(discountValue, minOrderAmount, maxDiscountAmount, maxUses, maxUsesPerUser,
-                validFrom, validTo, isActive, null, null, null);
+                validFrom, validTo, isActive, null, null, null, null, null);
+    }
+
+    public UpdateDiscountCodeRequest(
+            BigDecimal discountValue,
+            BigDecimal minOrderAmount,
+            BigDecimal maxDiscountAmount,
+            Integer maxUses,
+            Integer maxUsesPerUser,
+            OffsetDateTime validFrom,
+            OffsetDateTime validTo,
+            Boolean isActive,
+            Boolean clearMinOrderAmount,
+            Boolean clearMaxDiscountAmount,
+            Boolean clearMaxUsesPerUser
+    ) {
+        this(discountValue, minOrderAmount, maxDiscountAmount, maxUses, maxUsesPerUser,
+                validFrom, validTo, isActive, clearMinOrderAmount, clearMaxDiscountAmount, clearMaxUsesPerUser, null, null);
     }
 }

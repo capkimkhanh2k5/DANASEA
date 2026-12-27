@@ -6,6 +6,8 @@ import type {
   PlatformDashboardMetrics,
   QueueOverview,
   DisputeArbitrationResult,
+  VoucherBudgetSummary,
+  VoucherBudgetItem,
 } from '../../../types/adminAi';
 
 /**
@@ -106,13 +108,30 @@ export function extractRevenueChartData(data: unknown): RevenueTimeSeriesItem[] 
     if (!item || typeof item !== 'object') continue;
     const period = String(item.period ?? '');
     if (!period) continue;
+    const commission = Number(item.commission ?? 0) || 0;
+    const flashSaleSubsidy = Number(item.flashSaleSubsidy ?? 0) || 0;
+    const platformVoucherSubsidy = Number(item.platformVoucherSubsidy ?? 0) || 0;
+    const compensationVoucherAmount = Number(item.compensationVoucherAmount ?? 0) || 0;
+    const platformSubsidy =
+      item.platformSubsidy !== undefined && item.platformSubsidy !== null
+        ? Number(item.platformSubsidy) || 0
+        : flashSaleSubsidy + platformVoucherSubsidy;
+    const netPlatformRevenue =
+      item.netPlatformRevenue !== undefined && item.netPlatformRevenue !== null
+        ? Number(item.netPlatformRevenue) || 0
+        : commission - platformSubsidy;
     items.push({
       period,
       gmv: Number(item.gmv ?? 0) || 0,
       collectedCash: Number(item.collectedCash ?? 0) || 0,
       refunds: Number(item.refunds ?? 0) || 0,
-      commission: Number(item.commission ?? 0) || 0,
+      commission,
       netVendorPayout: Number(item.netVendorPayout ?? 0) || 0,
+      platformSubsidy,
+      netPlatformRevenue,
+      flashSaleSubsidy,
+      platformVoucherSubsidy,
+      compensationVoucherAmount,
     });
   }
   return items;
@@ -246,10 +265,27 @@ export function extractPlatformMetricsData(data: unknown): PlatformDashboardMetr
   if (!data || typeof data !== 'object') return null;
   const obj = data as Record<string, unknown>;
   if (obj.totalGmv === undefined && obj.totalBookings === undefined) return null;
+  const platformCommission = Number(obj.platformCommission ?? 0) || 0;
+  const flashSaleSubsidy = Number(obj.flashSaleSubsidy ?? 0) || 0;
+  const platformVoucherSubsidy = Number(obj.platformVoucherSubsidy ?? 0) || 0;
+  const compensationVoucherAmount = Number(obj.compensationVoucherAmount ?? 0) || 0;
+  const platformSubsidy =
+    obj.platformSubsidy !== undefined && obj.platformSubsidy !== null
+      ? Number(obj.platformSubsidy) || 0
+      : flashSaleSubsidy + platformVoucherSubsidy;
+  const netPlatformRevenue =
+    obj.netPlatformRevenue !== undefined && obj.netPlatformRevenue !== null
+      ? Number(obj.netPlatformRevenue) || 0
+      : platformCommission - platformSubsidy;
   return {
     totalGmv: Number(obj.totalGmv ?? 0) || 0,
     netPayout: Number(obj.netPayout ?? 0) || 0,
-    platformCommission: Number(obj.platformCommission ?? 0) || 0,
+    platformCommission,
+    platformSubsidy,
+    netPlatformRevenue,
+    flashSaleSubsidy,
+    platformVoucherSubsidy,
+    compensationVoucherAmount,
     totalBookings: Number(obj.totalBookings ?? 0) || 0,
     activeServices: Number(obj.activeServices ?? 0) || 0,
     activeVendors: Number(obj.activeVendors ?? 0) || 0,
@@ -257,6 +293,61 @@ export function extractPlatformMetricsData(data: unknown): PlatformDashboardMetr
     operationalAlerts: Array.isArray(obj.operationalAlerts)
       ? obj.operationalAlerts.map(String)
       : [],
+  };
+}
+
+/**
+ * Extract VoucherBudgetSummary from artifact data.
+ */
+export function extractVoucherBudgetData(data: unknown): VoucherBudgetSummary | null {
+  if (!data || typeof data !== 'object') return null;
+  const obj = data as Record<string, unknown>;
+  if (obj.totalPlatformVouchers === undefined && !Array.isArray(obj.vouchers)) {
+    return null;
+  }
+  const rawList = Array.isArray(obj.vouchers) ? obj.vouchers : [];
+  const vouchers: VoucherBudgetItem[] = [];
+  for (const row of rawList) {
+    if (!row || typeof row !== 'object') continue;
+    const r = row as Record<string, unknown>;
+    const totalBudget =
+      r.totalBudget !== undefined && r.totalBudget !== null ? Number(r.totalBudget) : null;
+    const spentBudget = Number(r.spentBudget ?? 0) || 0;
+    const remainingBudget =
+      r.remainingBudget !== undefined && r.remainingBudget !== null
+        ? Number(r.remainingBudget)
+        : totalBudget != null
+          ? Math.max(0, totalBudget - spentBudget)
+          : null;
+    vouchers.push({
+      id: String(r.id ?? r.code ?? ''),
+      code: String(r.code ?? ''),
+      scope: String(r.scope ?? 'PLATFORM'),
+      sponsorType: String(r.sponsorType ?? 'PLATFORM'),
+      discountType: String(r.discountType ?? 'FIXED'),
+      discountValue: Number(r.discountValue ?? 0) || 0,
+      maxUses: r.maxUses !== undefined && r.maxUses !== null ? Number(r.maxUses) : null,
+      usedCount: Number(r.usedCount ?? 0) || 0,
+      totalBudget: totalBudget != null && Number.isFinite(totalBudget) ? totalBudget : null,
+      spentBudget,
+      remainingBudget:
+        remainingBudget != null && Number.isFinite(remainingBudget) ? remainingBudget : null,
+      active: Boolean(r.active),
+      budgetExhausted: Boolean(r.budgetExhausted),
+      validFrom: r.validFrom ? String(r.validFrom) : null,
+      validTo: r.validTo ? String(r.validTo) : null,
+    });
+  }
+  return {
+    totalPlatformVouchers: Number(obj.totalPlatformVouchers ?? vouchers.length) || 0,
+    activePlatformVouchers: Number(obj.activePlatformVouchers ?? 0) || 0,
+    cappedPlatformVouchers: Number(obj.cappedPlatformVouchers ?? 0) || 0,
+    exhaustedPlatformVouchers: Number(obj.exhaustedPlatformVouchers ?? 0) || 0,
+    totalPlatformSpentBudget: Number(obj.totalPlatformSpentBudget ?? 0) || 0,
+    totalPlatformAllocatedBudget: Number(obj.totalPlatformAllocatedBudget ?? 0) || 0,
+    cappedPlatformSpentBudget: Number(obj.cappedPlatformSpentBudget ?? 0) || 0,
+    remainingAllocatedBudget: Number(obj.remainingAllocatedBudget ?? 0) || 0,
+    vouchers,
   };
 }
 

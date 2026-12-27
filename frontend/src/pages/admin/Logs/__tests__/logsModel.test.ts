@@ -344,4 +344,45 @@ describe('Audit Logs Model & Transformations', () => {
     assert.equal(filterAuditLogs(sampleLogs, '#VEN-B2C3D4E5', 'ALL', 'ALL').length, 1);
     assert.equal(filterAuditLogs(sampleLogs, '#PAYV-D4E5F607', 'ALL', 'ALL').length, 1);
   });
+
+  it('supports DISCOUNT_CODE entity, VCH prefix, and voucher budget metadata parsing', () => {
+    assert.equal(getLogEntityDisplayPrefix('DISCOUNT_CODE'), 'VCH');
+    assert.equal(ENTITY_LABELS['DISCOUNT_CODE'], 'Mã giảm giá');
+
+    const createdMeta = getActionMeta('DISCOUNT_CODE_CREATED');
+    assert.equal(createdMeta.label, 'Tạo mã giảm giá');
+    assert.equal(createdMeta.tone, 'teal');
+
+    const updatedMeta = getActionMeta('DISCOUNT_CODE_UPDATED');
+    assert.equal(updatedMeta.label, 'Cập nhật mã giảm giá');
+    assert.equal(updatedMeta.tone, 'amber');
+
+    const voucherLogs: AdminAuditLogItem[] = [
+      {
+        id: 'e5f60718-1111-2222-3333-888888888888',
+        action: 'DISCOUNT_CODE_CREATED',
+        entityType: 'DISCOUNT_CODE',
+        entityId: 'f6071829-1111-2222-3333-999999999999',
+        actorUserId: '11111111-1111-4111-8111-111111111111',
+        metadata: JSON.stringify({
+          code: 'TET2027',
+          scope: 'PLATFORM',
+          sponsorType: 'PLATFORM',
+          discountType: 'FIXED',
+          discountValue: 50000,
+          totalBudget: 2000000,
+          spentBudget: 0,
+        }),
+        createdAt: '2026-12-27T06:00:00Z',
+      },
+    ];
+
+    assert.equal(filterAuditLogs(voucherLogs, '#VCH-F6071829', 'DISCOUNT_CODE_CREATED', 'DISCOUNT_CODE').length, 1);
+
+    const outcomes = parseAuditOutcome(voucherLogs[0].metadata);
+    assert.equal(outcomes.find(o => o.key === 'totalBudget')?.label, 'Trần ngân sách (VNĐ)');
+    assert.ok(outcomes.find(o => o.key === 'totalBudget')?.value.includes('2.000.000'));
+    assert.ok(outcomes.find(o => o.key === 'discountValue')?.value.includes('50.000'));
+    assert.equal(outcomes.find(o => o.key === 'scope')?.value, 'Toàn sàn (PLATFORM)');
+  });
 });

@@ -202,6 +202,7 @@ final class CopilotTurnExecutionEngine {
                     || CopilotRequest.matches(CopilotRequest.words("hang doi|queue|cho xu ly|pending"), text);
             boolean hasOrderRisk = CopilotEntityAndToolResolver.ADMIN_ORDER_RISK.matcher(text).find();
             boolean hasModeration = CopilotEntityAndToolResolver.isContentModerationQuery(text, rawMessage);
+            boolean hasVoucherBudget = CopilotRequest.matches(CopilotEntityAndToolResolver.ADMIN_VOUCHER_BUDGET, text);
             if (hasOverview) intents++;
             if (hasRevenue) intents++;
             if (hasCancellation) intents++;
@@ -210,6 +211,7 @@ final class CopilotTurnExecutionEngine {
             if (hasQueue) intents++;
             if (hasOrderRisk) intents++;
             if (hasModeration) intents++;
+            if (hasVoucherBudget) intents++;
         } else {
             boolean hasRevenue = CopilotRequest.isRevenue(text);
             boolean hasReviewReply = CopilotEntityAndToolResolver.isReviewDraftIntent(text, null);
@@ -265,6 +267,7 @@ final class CopilotTurnExecutionEngine {
             }
             if (CopilotRequest.matches(AdminDecisionGuardrail.ADMIN_DISPUTE, text)) planned.add("admin_dispute_summarize");
             if (CopilotEntityAndToolResolver.isContentModerationQuery(text, rawMessage)) planned.add("admin_text_assessment");
+            if (CopilotRequest.matches(CopilotEntityAndToolResolver.ADMIN_VOUCHER_BUDGET, text)) planned.add("admin_voucher_budget_summary");
         } else {
             if (CopilotRequest.isRevenue(text)) planned.add("vendor_dashboard_summary");
             if (CopilotRequest.isServiceCount(text)) planned.add("vendor_service_count");
@@ -624,6 +627,7 @@ final class CopilotTurnExecutionEngine {
             case "admin_vendor_diagnostics" -> CopilotReportAnswer.adminVendorDiagnostics(data, period, message, normalized, english);
             case "admin_order_risk_assessment" -> CopilotReportAnswer.adminOrderRiskAssessment(data, english);
             case "admin_platform_dashboard" -> CopilotReportAnswer.adminPlatformDashboard(data, english);
+            case "admin_voucher_budget_summary" -> CopilotReportAnswer.adminVoucherBudget(data, english);
             case "admin_risk_and_support_queue_overview" -> CopilotReportAnswer.adminQueue(data, english);
             case "admin_dispute_summarize" -> english
                     ? "I found the dispute evidence below. An administrator must review it before deciding."

@@ -53,7 +53,10 @@ public record CreateDiscountCodeRequest(
 
         Boolean isActive,
 
-        UUID categoryId
+        UUID categoryId,
+
+        @DecimalMin(value = "0.01", message = "{validation.discount_budget_positive}")
+        BigDecimal totalBudget
 ) {
     public CreateDiscountCodeRequest(
             String code,
@@ -72,6 +75,27 @@ public record CreateDiscountCodeRequest(
             Boolean isActive
     ) {
         this(code, scope, sponsorType, vendorId, serviceId, discountType, discountValue,
-                minOrderAmount, maxDiscountAmount, maxUses, maxUsesPerUser, validFrom, validTo, isActive, null);
+                minOrderAmount, maxDiscountAmount, maxUses, maxUsesPerUser, validFrom, validTo, isActive, null, null);
+    }
+
+    public CreateDiscountCodeRequest(
+            String code,
+            DiscountScope scope,
+            DiscountSponsorType sponsorType,
+            UUID vendorId,
+            UUID serviceId,
+            DiscountType discountType,
+            BigDecimal discountValue,
+            BigDecimal minOrderAmount,
+            BigDecimal maxDiscountAmount,
+            Integer maxUses,
+            Integer maxUsesPerUser,
+            OffsetDateTime validFrom,
+            OffsetDateTime validTo,
+            Boolean isActive,
+            UUID categoryId
+    ) {
+        this(code, scope, sponsorType, vendorId, serviceId, discountType, discountValue,
+                minOrderAmount, maxDiscountAmount, maxUses, maxUsesPerUser, validFrom, validTo, isActive, categoryId, null);
     }
 }

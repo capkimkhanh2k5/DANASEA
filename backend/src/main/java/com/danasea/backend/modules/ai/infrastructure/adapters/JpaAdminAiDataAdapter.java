@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,8 +27,12 @@ import com.danasea.backend.modules.checkin.infrastructure.persistence.repositori
 import com.danasea.backend.modules.dispute.domain.models.DisputeStatus;
 import com.danasea.backend.modules.dispute.infrastructure.persistence.entities.DisputeJpaEntity;
 import com.danasea.backend.modules.dispute.infrastructure.persistence.repositories.JpaDisputeRepository;
+import com.danasea.backend.modules.order.domain.models.DiscountSponsorType;
+import com.danasea.backend.modules.order.domain.models.DiscountType;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
+import com.danasea.backend.modules.order.infrastructure.persistence.entities.DiscountCodeJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
+import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaDiscountCodeRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
 import com.danasea.backend.modules.report.application.usecases.GetAdminDashboardUseCase;
 import com.danasea.backend.modules.report.application.usecases.GetBookingReportUseCase;
@@ -67,6 +72,12 @@ public class JpaAdminAiDataAdapter implements AdminAiDataPort {
     private final JpaAiCustomerSupportRequestRepository supportRequestRepo;
     private final VendorInternalApi vendorInternalApi;
     private final JdbcTemplate jdbc;
+    private JpaDiscountCodeRepository discountCodeRepo;
+
+    @Autowired(required = false)
+    public void setDiscountCodeRepo(JpaDiscountCodeRepository discountCodeRepo) {
+        this.discountCodeRepo = discountCodeRepo;
+    }
 
     public JpaAdminAiDataAdapter(
             GetAdminDashboardUseCase adminDashboardUseCase,
@@ -143,7 +154,12 @@ public class JpaAdminAiDataAdapter implements AdminAiDataPort {
                 serviceRepo.countByStatus(ServiceStatus.PUBLISHED),
                 vendors.size(),
                 criticalVendors,
-                metrics.getAlerts().stream().map(VendorDiagnosisAlert::getMessage).toList()
+                metrics.getAlerts().stream().map(VendorDiagnosisAlert::getMessage).toList(),
+                metrics.getPlatformSubsidy(),
+                metrics.getNetPlatformRevenue(),
+                metrics.getFlashSaleSubsidy(),
+                metrics.getPlatformVoucherSubsidy(),
+                metrics.getCompensationVoucherAmount()
         );
     }
 
@@ -162,7 +178,12 @@ public class JpaAdminAiDataAdapter implements AdminAiDataPort {
                 item.getCollectedCash(),
                 item.getRefunds(),
                 item.getPlatformCommission(),
-                item.getNetVendorPayout()
+                item.getNetVendorPayout(),
+                item.getPlatformSubsidy(),
+                item.getNetPlatformRevenue(),
+                item.getFlashSaleSubsidy(),
+                item.getPlatformVoucherSubsidy(),
+                item.getCompensationVoucherAmount()
         )).toList();
     }
 
@@ -451,5 +472,96 @@ public class JpaAdminAiDataAdapter implements AdminAiDataPort {
                 rs.getObject("current_rule_updated_at", OffsetDateTime.class),
                 rs.getString("current_thunderstorm_codes")
         ), slotId).stream().findFirst();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public VoucherBudgetSummary getVoucherBudgetSummary() {
+        if (discountCodeRepo == null) {
+            return AdminAiDataPort.super.getVoucherBudgetSummary();
+        }
+        OffsetDateTime now = OffsetDateTime.now(TimeRange.VIETNAM_ZONE);
+        List<DiscountCodeJpaEntity> platformVouchers = discountCodeRepo.findAll().stream()
+                .filter(e -> e.getSponsorType() == DiscountSponsorType.PLATFORM)
+                .filter(e -> e.getRecipientCustomerId() == null
+                        && e.getCompensationDisruptionId() == null
+                        && e.getReplacementSubOrderId() == null)
+                .toList();
+
+        int activeCount = 0;
+        int cappedCount = 0;
+        int exhaustedCount = 0;
+        BigDecimal totalSpent = BigDecimal.ZERO;
+        BigDecimal totalAllocated = BigDecimal.ZERO;
+        BigDecimal cappedSpent = BigDecimal.ZERO;
+        List<VoucherBudgetItem> items = new java.util.ArrayList<>(platformVouchers.size());
+
+        for (DiscountCodeJpaEntity e : platformVouchers) {
+            BigDecimal spent = e.getSpentBudget() != null ? e.getSpentBudget() : BigDecimal.ZERO;
+            BigDecimal total = e.getTotalBudget();
+            BigDecimal remaining = total != null ? total.subtract(spent).max(BigDecimal.ZERO) : null;
+            boolean hasCap = total != null && total.signum() > 0;
+            boolean budgetExhausted = false;
+            if (hasCap) {
+                cappedCount++;
+                totalAllocated = totalAllocated.add(total);
+                cappedSpent = cappedSpent.add(spent);
+                budgetExhausted = (e.getDiscountType() == DiscountType.FIXED && e.getDiscountValue() != null)
+                        ? remaining.compareTo(e.getDiscountValue()) < 0
+                        : remaining.signum() <= 0;
+            }
+            if (budgetExhausted) {
+                exhaustedCount++;
+            }
+            totalSpent = totalSpent.add(spent);
+
+            int used = e.getUsedCount() != null ? e.getUsedCount() : 0;
+            boolean usesExhausted = e.getMaxUses() != null && e.getMaxUses() > 0 && used >= e.getMaxUses();
+            boolean withinWindow = (e.getValidFrom() == null || !e.getValidFrom().isAfter(now))
+                    && (e.getValidTo() == null || e.getValidTo().isAfter(now));
+            boolean active = Boolean.TRUE.equals(e.getIsActive()) && withinWindow && !usesExhausted && !budgetExhausted;
+            if (active) {
+                activeCount++;
+            }
+
+            items.add(new VoucherBudgetItem(
+                    e.getId(),
+                    e.getCode(),
+                    e.getScope() != null ? e.getScope().name() : "PLATFORM",
+                    e.getSponsorType() != null ? e.getSponsorType().name() : "PLATFORM",
+                    e.getDiscountType() != null ? e.getDiscountType().name() : "FIXED",
+                    e.getDiscountValue(),
+                    e.getMaxUses(),
+                    used,
+                    total,
+                    spent,
+                    remaining,
+                    active,
+                    budgetExhausted,
+                    e.getValidFrom(),
+                    e.getValidTo()
+            ));
+        }
+
+        List<VoucherBudgetItem> sorted = items.stream()
+                .sorted(Comparator.comparing(VoucherBudgetItem::budgetExhausted, Comparator.reverseOrder())
+                        .thenComparing(VoucherBudgetItem::active, Comparator.reverseOrder())
+                        .thenComparing(VoucherBudgetItem::spentBudget, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(VoucherBudgetItem::code, Comparator.nullsLast(String::compareToIgnoreCase)))
+                .limit(20)
+                .toList();
+
+        BigDecimal remainingAllocated = totalAllocated.subtract(cappedSpent).max(BigDecimal.ZERO);
+        return new VoucherBudgetSummary(
+                platformVouchers.size(),
+                activeCount,
+                cappedCount,
+                exhaustedCount,
+                totalSpent,
+                totalAllocated,
+                cappedSpent,
+                remainingAllocated,
+                sorted
+        );
     }
 }

@@ -59,6 +59,16 @@ public final class DiscountCodeRules {
         } else if (Boolean.TRUE.equals(request.clearMaxUsesPerUser())) {
             entity.setMaxUsesPerUser(null);
         }
+        if (request.totalBudget() != null) {
+            BigDecimal currentSpent = entity.getSpentBudget() != null ? entity.getSpentBudget() : BigDecimal.ZERO;
+            if (request.totalBudget().compareTo(currentSpent) < 0) {
+                throw new InvalidDiscountException("TOTAL_BUDGET_LESS_THAN_SPENT",
+                        "Total budget cannot be less than already reserved or consumed budget.");
+            }
+            entity.setTotalBudget(request.totalBudget());
+        } else if (Boolean.TRUE.equals(request.clearTotalBudget())) {
+            entity.setTotalBudget(null);
+        }
         if (request.validFrom() != null) {
             entity.setValidFrom(request.validFrom());
         }
@@ -147,6 +157,31 @@ public final class DiscountCodeRules {
         }
         if (!isWholeVnd(code.getMinOrderAmount()) || !isWholeVnd(code.getMaxDiscountAmount())) {
             invalid("INVALID_MONEY_PRECISION", "Monetary discount thresholds must be whole VND amounts.");
+        }
+        if (code.getTotalBudget() != null) {
+            if (code.getTotalBudget().signum() <= 0) {
+                invalid("INVALID_DISCOUNT", "Total budget must be positive.");
+            }
+            if (!isWholeVnd(code.getTotalBudget())) {
+                invalid("INVALID_MONEY_PRECISION", "Total budget must be a whole VND amount.");
+            }
+            BigDecimal spent = code.getSpentBudget() != null ? code.getSpentBudget() : BigDecimal.ZERO;
+            if (code.getTotalBudget().compareTo(spent) < 0) {
+                invalid("TOTAL_BUDGET_LESS_THAN_SPENT",
+                        "Total budget cannot be less than already reserved or consumed budget.");
+            }
+            if (code.getDiscountType() == DiscountType.FIXED
+                    && code.getDiscountValue() != null
+                    && code.getTotalBudget().compareTo(code.getDiscountValue()) < 0) {
+                invalid("DISCOUNT_BUDGET_BELOW_MIN_DISCOUNT",
+                        "Total budget must be at least the fixed discount value.");
+            }
+            if (code.getDiscountType() == DiscountType.PERCENTAGE
+                    && code.getMaxDiscountAmount() != null
+                    && code.getTotalBudget().compareTo(code.getMaxDiscountAmount()) < 0) {
+                invalid("DISCOUNT_BUDGET_BELOW_MAX_CAP",
+                        "Total budget must be at least the maximum discount cap.");
+            }
         }
     }
 

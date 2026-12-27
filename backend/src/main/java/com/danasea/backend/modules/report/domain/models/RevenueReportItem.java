@@ -19,6 +19,12 @@ public final class RevenueReportItem {
     private final BigDecimal platformCommission;
     private final BigDecimal netVendorPayout;
     private final long orderCount;
+    private final BigDecimal vendorDiscountAmount;
+    private final BigDecimal flashSaleSubsidy;
+    private final BigDecimal platformVoucherSubsidy;
+    private final BigDecimal compensationVoucherAmount;
+    private final BigDecimal platformSubsidy;
+    private final BigDecimal netPlatformRevenue;
 
     public RevenueReportItem(
             String periodKey,
@@ -29,6 +35,38 @@ public final class RevenueReportItem {
             BigDecimal platformCommission,
             BigDecimal netVendorPayout,
             long orderCount) {
+        this(
+                periodKey,
+                gmv,
+                discountAmount,
+                collectedCash,
+                refunds,
+                platformCommission,
+                netVendorPayout,
+                orderCount,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                platformCommission);
+    }
+
+    public RevenueReportItem(
+            String periodKey,
+            BigDecimal gmv,
+            BigDecimal discountAmount,
+            BigDecimal collectedCash,
+            BigDecimal refunds,
+            BigDecimal platformCommission,
+            BigDecimal netVendorPayout,
+            long orderCount,
+            BigDecimal vendorDiscountAmount,
+            BigDecimal flashSaleSubsidy,
+            BigDecimal platformVoucherSubsidy,
+            BigDecimal compensationVoucherAmount,
+            BigDecimal platformSubsidy,
+            BigDecimal netPlatformRevenue) {
         this.periodKey = Objects.requireNonNull(periodKey, "periodKey cannot be null");
         this.gmv = gmv != null ? gmv : BigDecimal.ZERO;
         this.discountAmount = discountAmount != null ? discountAmount : BigDecimal.ZERO;
@@ -37,6 +75,16 @@ public final class RevenueReportItem {
         this.platformCommission = platformCommission != null ? platformCommission : BigDecimal.ZERO;
         this.netVendorPayout = netVendorPayout != null ? netVendorPayout : BigDecimal.ZERO;
         this.orderCount = orderCount;
+        this.vendorDiscountAmount =
+                vendorDiscountAmount != null ? vendorDiscountAmount : BigDecimal.ZERO;
+        this.flashSaleSubsidy = flashSaleSubsidy != null ? flashSaleSubsidy : BigDecimal.ZERO;
+        this.platformVoucherSubsidy =
+                platformVoucherSubsidy != null ? platformVoucherSubsidy : BigDecimal.ZERO;
+        this.compensationVoucherAmount =
+                compensationVoucherAmount != null ? compensationVoucherAmount : BigDecimal.ZERO;
+        this.platformSubsidy = platformSubsidy != null ? platformSubsidy : BigDecimal.ZERO;
+        this.netPlatformRevenue =
+                netPlatformRevenue != null ? netPlatformRevenue : this.platformCommission;
     }
 
     /** Tạo một dòng báo cáo doanh thu với các chỉ số được tính toán đối soát tự động. */
@@ -116,6 +164,30 @@ public final class RevenueReportItem {
         return orderCount;
     }
 
+    public BigDecimal getVendorDiscountAmount() {
+        return vendorDiscountAmount;
+    }
+
+    public BigDecimal getFlashSaleSubsidy() {
+        return flashSaleSubsidy;
+    }
+
+    public BigDecimal getPlatformVoucherSubsidy() {
+        return platformVoucherSubsidy;
+    }
+
+    public BigDecimal getCompensationVoucherAmount() {
+        return compensationVoucherAmount;
+    }
+
+    public BigDecimal getPlatformSubsidy() {
+        return platformSubsidy;
+    }
+
+    public BigDecimal getNetPlatformRevenue() {
+        return netPlatformRevenue;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -128,7 +200,13 @@ public final class RevenueReportItem {
                 && Objects.equals(collectedCash, that.collectedCash)
                 && Objects.equals(refunds, that.refunds)
                 && Objects.equals(platformCommission, that.platformCommission)
-                && Objects.equals(netVendorPayout, that.netVendorPayout);
+                && Objects.equals(netVendorPayout, that.netVendorPayout)
+                && Objects.equals(vendorDiscountAmount, that.vendorDiscountAmount)
+                && Objects.equals(flashSaleSubsidy, that.flashSaleSubsidy)
+                && Objects.equals(platformVoucherSubsidy, that.platformVoucherSubsidy)
+                && Objects.equals(compensationVoucherAmount, that.compensationVoucherAmount)
+                && Objects.equals(platformSubsidy, that.platformSubsidy)
+                && Objects.equals(netPlatformRevenue, that.netPlatformRevenue);
     }
 
     @Override
@@ -141,7 +219,13 @@ public final class RevenueReportItem {
                 refunds,
                 platformCommission,
                 netVendorPayout,
-                orderCount);
+                orderCount,
+                vendorDiscountAmount,
+                flashSaleSubsidy,
+                platformVoucherSubsidy,
+                compensationVoucherAmount,
+                platformSubsidy,
+                netPlatformRevenue);
     }
 
     @Override
@@ -164,6 +248,18 @@ public final class RevenueReportItem {
                 + netVendorPayout
                 + ", orderCount="
                 + orderCount
+                + ", vendorDiscountAmount="
+                + vendorDiscountAmount
+                + ", flashSaleSubsidy="
+                + flashSaleSubsidy
+                + ", platformVoucherSubsidy="
+                + platformVoucherSubsidy
+                + ", compensationVoucherAmount="
+                + compensationVoucherAmount
+                + ", platformSubsidy="
+                + platformSubsidy
+                + ", netPlatformRevenue="
+                + netPlatformRevenue
                 + '}';
     }
 }

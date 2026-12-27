@@ -28,9 +28,38 @@ public class DiscountCode extends BaseDomainModel {
     private Integer maxUses;
     private Integer usedCount = 0;
     private Integer maxUsesPerUser;
+    private BigDecimal totalBudget;
+    private BigDecimal spentBudget = BigDecimal.ZERO;
     private OffsetDateTime validFrom;
     private OffsetDateTime validTo;
     private Boolean isActive = true;
+
+    public BigDecimal getRemainingBudget() {
+        if (totalBudget == null) {
+            return null;
+        }
+        BigDecimal safeSpent = spentBudget != null ? spentBudget : BigDecimal.ZERO;
+        return totalBudget.subtract(safeSpent).max(BigDecimal.ZERO);
+    }
+
+    public boolean hasBudgetRemaining() {
+        if (totalBudget == null) {
+            return true;
+        }
+        BigDecimal remaining = getRemainingBudget();
+        if (discountType == DiscountType.FIXED && discountValue != null && discountValue.signum() > 0) {
+            return remaining.compareTo(discountValue) >= 0;
+        }
+        return remaining.signum() > 0;
+    }
+
+    public boolean canAccommodateBudget(BigDecimal discountAmount) {
+        if (totalBudget == null || discountAmount == null) {
+            return true;
+        }
+        BigDecimal safeSpent = spentBudget != null ? spentBudget : BigDecimal.ZERO;
+        return safeSpent.add(discountAmount).compareTo(totalBudget) <= 0;
+    }
 
     public boolean isCurrentlyActive(OffsetDateTime now) {
         if (Boolean.FALSE.equals(isActive)) {

@@ -94,18 +94,24 @@ public final class RoleCopilotToolDefinitions {
         var defs = List.of(
                 definition(
                         "admin_platform_dashboard",
-                        "Read platform-wide executive operational snapshot (total users, vendors, services, orders, active disputes and support queue summary).",
+                        "Read platform-wide executive operational snapshot (total GMV, net vendor payout, gross commission, platform subsidy breakdown across Flash Sale and platform vouchers, net platform revenue, total bookings, active services/vendors, and operational alerts).",
                         Map.of(),
                         List.of()
                 ),
                 definition(
                         "admin_revenue_timeseries",
-                        "Read platform GMV, cash collected, refunds, net platform commission and daily/weekly/monthly timeseries for a YYYY-MM-DD date range.",
+                        "Read platform GMV, cash collected, refunds, gross platform commission, platform subsidy breakdown (Flash Sale + platform vouchers), net platform revenue, and net vendor payout in a daily/weekly/monthly timeseries for a YYYY-MM-DD date range.",
                         Map.of(
                                 "from", dateField("Start date (YYYY-MM-DD)"),
                                 "to", dateField("End date (YYYY-MM-DD)"),
                                 "groupBy", Map.of("type", "string", "enum", List.of("day", "week", "month"), "description", "Aggregation bucket (default day)")
                         ),
+                        List.of()
+                ),
+                definition(
+                        "admin_voucher_budget_summary",
+                        "Read platform-sponsored voucher budget status (active voucher count, capped vouchers, exhausted vouchers, spent budget, allocated budget caps, remaining budget, and per-code progress).",
+                        Map.of(),
                         List.of()
                 ),
                 definition(

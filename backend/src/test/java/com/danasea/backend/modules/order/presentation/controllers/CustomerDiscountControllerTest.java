@@ -3,7 +3,10 @@ package com.danasea.backend.modules.order.presentation.controllers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.danasea.backend.modules.order.domain.models.DiscountScope;
@@ -15,6 +18,12 @@ import com.danasea.backend.modules.order.infrastructure.persistence.repositories
 import com.danasea.backend.modules.order.presentation.dtos.PublicDiscountCodeResponse;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Path;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -23,6 +32,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -104,5 +114,49 @@ class CustomerDiscountControllerTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> controller.listPublicPlatformVouchers(null, null, 0, 51))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("listPublicPlatformVouchers specification includes totalBudget and spentBudget eligibility predicates")
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void listPublicPlatformVouchersFiltersExhaustedBudgetsInSpecification() {
+        when(discounts.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(Page.empty());
+
+        controller.listPublicPlatformVouchers(null, null, 0, 20);
+
+        ArgumentCaptor<Specification<DiscountCodeJpaEntity>> specCaptor =
+                ArgumentCaptor.forClass(Specification.class);
+        verify(discounts).findAll(specCaptor.capture(), any(Pageable.class));
+
+        Root<DiscountCodeJpaEntity> root = mock(Root.class);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class);
+        CriteriaBuilder cb = mock(CriteriaBuilder.class);
+        Path<Object> path = mock(Path.class);
+        Expression<BigDecimal> spentExpr = mock(Expression.class);
+        Expression<BigDecimal> diffExpr = mock(Expression.class);
+        Predicate pred = mock(Predicate.class);
+
+        doReturn(path).when(root).get(any(String.class));
+        when(cb.coalesce(any(Expression.class), any(BigDecimal.class))).thenReturn(spentExpr);
+        when(cb.coalesce(any(Expression.class), any(Integer.class))).thenReturn(mock(Expression.class));
+        when(cb.diff(any(Expression.class), any(Expression.class))).thenReturn(diffExpr);
+        when(cb.equal(any(), any())).thenReturn(pred);
+        when(cb.notEqual(any(), any())).thenReturn(pred);
+        when(cb.isTrue(any())).thenReturn(pred);
+        when(cb.isNull(any())).thenReturn(pred);
+        when(cb.lessThan(any(Expression.class), any(Expression.class))).thenReturn(pred);
+        when(cb.lessThanOrEqualTo(any(Expression.class), any(Comparable.class))).thenReturn(pred);
+        when(cb.greaterThan(any(Expression.class), any(Comparable.class))).thenReturn(pred);
+        when(cb.greaterThanOrEqualTo(any(Expression.class), any(Expression.class))).thenReturn(pred);
+        when(cb.and(any(Predicate[].class))).thenReturn(pred);
+        when(cb.or(any(Predicate[].class))).thenReturn(pred);
+        when(cb.or(any(Predicate.class), any(Predicate.class))).thenReturn(pred);
+        when(cb.or(any(Predicate.class), any(Predicate.class), any(Predicate.class))).thenReturn(pred);
+
+        Predicate combined = specCaptor.getValue().toPredicate(root, query, cb);
+        assertThat(combined).isSameAs(pred);
+        verify(root, atLeastOnce()).get("totalBudget");
+        verify(root, atLeastOnce()).get("spentBudget");
     }
 }

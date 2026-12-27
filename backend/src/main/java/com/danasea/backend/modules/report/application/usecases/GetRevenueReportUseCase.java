@@ -74,6 +74,13 @@ public class GetRevenueReportUseCase {
             acc.refunds = acc.refunds.add(entry.refunds());
             acc.commission = acc.commission.add(entry.commission());
             acc.payout = acc.payout.add(entry.payout());
+            acc.vendorDiscount = acc.vendorDiscount.add(entry.vendorDiscount());
+            acc.flashSaleSubsidy = acc.flashSaleSubsidy.add(entry.flashSaleSubsidy());
+            acc.platformVoucherSubsidy =
+                    acc.platformVoucherSubsidy.add(entry.platformVoucherSubsidy());
+            acc.compensationVoucher = acc.compensationVoucher.add(entry.compensationVoucher());
+            acc.platformSubsidy = acc.platformSubsidy.add(entry.platformSubsidy());
+            acc.netPlatformRevenue = acc.netPlatformRevenue.add(entry.netPlatformRevenue());
             if (entry.payment()) acc.paidOrders.add(entry.subOrderId());
         }
 
@@ -95,7 +102,13 @@ public class GetRevenueReportUseCase {
                             acc.refunds,
                             acc.commission,
                             netPayout,
-                            acc.paidOrders.size()));
+                            acc.paidOrders.size(),
+                            acc.vendorDiscount,
+                            acc.flashSaleSubsidy,
+                            acc.platformVoucherSubsidy,
+                            acc.compensationVoucher,
+                            acc.platformSubsidy,
+                            acc.netPlatformRevenue));
         }
 
         return result;
@@ -112,6 +125,12 @@ public class GetRevenueReportUseCase {
         BigDecimal commission = BigDecimal.ZERO;
         BigDecimal cash = BigDecimal.ZERO;
         BigDecimal payout = BigDecimal.ZERO;
+        BigDecimal vendorDiscount = BigDecimal.ZERO;
+        BigDecimal flashSaleSubsidy = BigDecimal.ZERO;
+        BigDecimal platformVoucherSubsidy = BigDecimal.ZERO;
+        BigDecimal compensationVoucher = BigDecimal.ZERO;
+        BigDecimal platformSubsidy = BigDecimal.ZERO;
+        BigDecimal netPlatformRevenue = BigDecimal.ZERO;
         Set<UUID> paidOrders = new HashSet<>();
     }
 }

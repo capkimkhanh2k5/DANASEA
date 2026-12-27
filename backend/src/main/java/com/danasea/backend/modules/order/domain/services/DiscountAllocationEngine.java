@@ -164,6 +164,10 @@ public class DiscountAllocationEngine {
             return AllocationResult.invalid("DISCOUNT_QUOTA_EXCEEDED", "Discount usage quota is exhausted.");
         }
 
+        if (!discountCode.hasBudgetRemaining()) {
+            return AllocationResult.invalid("DISCOUNT_BUDGET_EXHAUSTED", "Discount budget is exhausted.");
+        }
+
         if (!discountCode.canUserRedeem(customerUsageCount)) {
             return AllocationResult.invalid("DISCOUNT_USER_LIMIT_EXCEEDED", "Customer discount usage limit is exhausted.");
         }
@@ -243,6 +247,10 @@ public class DiscountAllocationEngine {
         totalDiscountAmount = allItemsTotal.subtract(finalPayableAmount);
         if (totalDiscountAmount.signum() <= 0) {
             return AllocationResult.invalid("DISCOUNT_AMOUNT_TOO_SMALL", "Discount must reduce the amount due in VND.");
+        }
+        if (!discountCode.canAccommodateBudget(totalDiscountAmount)) {
+            return AllocationResult.invalid("DISCOUNT_BUDGET_EXHAUSTED",
+                    "Remaining discount budget is insufficient for this order.");
         }
 
         // 4. Giải thuật phân bổ Largest Remainder (Hare-Niemeyer) theo đơn vị 1 VND nguyên

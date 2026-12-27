@@ -37,9 +37,14 @@ public class Rfc4180Utf8BomCsvExporter implements CsvExporterPort {
                 "Kỳ báo cáo",
                 "Tổng giá trị đặt (GMV)",
                 "Giảm giá",
+                "Giảm giá Vendor",
+                "Trợ giá Flash Sale",
+                "Voucher sàn",
+                "Voucher bồi hoàn (truy thu)",
                 "Thực thu từ khách",
                 "Tiền hoàn lại",
-                "Hoa hồng sàn",
+                "Hoa hồng sàn (gộp)",
+                "Doanh thu ròng sàn",
                 "Thực nhận Vendor",
                 "Số đơn hàng");
 
@@ -50,9 +55,14 @@ public class Rfc4180Utf8BomCsvExporter implements CsvExporterPort {
                         item.getPeriodKey(),
                         item.getGmv().toPlainString(),
                         item.getDiscountAmount().toPlainString(),
+                        item.getVendorDiscountAmount().toPlainString(),
+                        item.getFlashSaleSubsidy().toPlainString(),
+                        item.getPlatformVoucherSubsidy().toPlainString(),
+                        item.getCompensationVoucherAmount().toPlainString(),
                         item.getCollectedCash().toPlainString(),
                         item.getRefunds().toPlainString(),
                         item.getPlatformCommission().toPlainString(),
+                        item.getNetPlatformRevenue().toPlainString(),
                         item.getNetVendorPayout().toPlainString(),
                         String.valueOf(item.getOrderCount()));
             }

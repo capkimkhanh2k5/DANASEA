@@ -12,6 +12,7 @@ import {
   extractQueueOverviewData,
   extractOrderRiskAssessmentData,
   extractContentAssessmentData,
+  extractVoucherBudgetData,
   formatVendorIssueLabel,
   formatAssessmentStatusLabel,
   formatRiskSignalLabel,
@@ -280,6 +281,76 @@ describe('Copilot Artifact Helpers & Safety Handlers', () => {
       assert.ok(mod);
       assert.equal(mod.publicationAuthorized, false);
       assert.equal(mod.status, 'NEEDS_REVIEW');
+    });
+
+    it('extracts subsidy breakdown, netPlatformRevenue, and voucher budget summary artifacts', () => {
+      const chart = extractRevenueChartData([
+        {
+          period: '2026-12-20',
+          gmv: 10000000,
+          collectedCash: 9200000,
+          refunds: 0,
+          commission: 1000000,
+          netVendorPayout: 8500000,
+          flashSaleSubsidy: 300000,
+          platformVoucherSubsidy: 200000,
+          platformSubsidy: 500000,
+          netPlatformRevenue: 500000,
+        },
+      ]);
+      assert.ok(chart);
+      assert.equal(chart[0].platformSubsidy, 500000);
+      assert.equal(chart[0].flashSaleSubsidy, 300000);
+      assert.equal(chart[0].platformVoucherSubsidy, 200000);
+      assert.equal(chart[0].netPlatformRevenue, 500000);
+
+      const metrics = extractPlatformMetricsData({
+        totalGmv: 20000000,
+        netPayout: 17000000,
+        platformCommission: 2000000,
+        flashSaleSubsidy: 400000,
+        platformVoucherSubsidy: 100000,
+        platformSubsidy: 500000,
+        netPlatformRevenue: 1500000,
+        totalBookings: 20,
+      });
+      assert.ok(metrics);
+      assert.equal(metrics.platformSubsidy, 500000);
+      assert.equal(metrics.netPlatformRevenue, 1500000);
+
+      const voucherSummary = extractVoucherBudgetData({
+        totalPlatformVouchers: 3,
+        activePlatformVouchers: 2,
+        cappedPlatformVouchers: 1,
+        exhaustedPlatformVouchers: 1,
+        totalPlatformSpentBudget: 600000,
+        totalPlatformAllocatedBudget: 500000,
+        cappedPlatformSpentBudget: 500000,
+        remainingAllocatedBudget: 0,
+        vouchers: [
+          {
+            id: 'v-1',
+            code: 'TEST50',
+            scope: 'PLATFORM',
+            sponsorType: 'PLATFORM',
+            discountType: 'FIXED',
+            discountValue: 50000,
+            maxUses: 10,
+            usedCount: 10,
+            totalBudget: 500000,
+            spentBudget: 500000,
+            remainingBudget: 0,
+            active: false,
+            budgetExhausted: true,
+          },
+        ],
+      });
+      assert.ok(voucherSummary);
+      assert.equal(voucherSummary.activePlatformVouchers, 2);
+      assert.equal(voucherSummary.exhaustedPlatformVouchers, 1);
+      assert.equal(voucherSummary.vouchers[0].code, 'TEST50');
+      assert.equal(voucherSummary.vouchers[0].budgetExhausted, true);
+      assert.equal(extractVoucherBudgetData(null), null);
     });
   });
 });

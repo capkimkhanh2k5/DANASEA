@@ -92,6 +92,30 @@ public class GetAdminDashboardUseCase {
                 financialEntries.stream()
                         .map(e -> vendorId == null ? e.commission() : e.payout())
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal grossPlatformCommission =
+                financialEntries.stream()
+                        .map(ReportFinancialLedger.Entry::commission)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal flashSaleSubsidy =
+                financialEntries.stream()
+                        .map(ReportFinancialLedger.Entry::flashSaleSubsidy)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal platformVoucherSubsidy =
+                financialEntries.stream()
+                        .map(ReportFinancialLedger.Entry::platformVoucherSubsidy)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal compensationVoucherAmount =
+                financialEntries.stream()
+                        .map(ReportFinancialLedger.Entry::compensationVoucher)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal platformSubsidy =
+                financialEntries.stream()
+                        .map(ReportFinancialLedger.Entry::platformSubsidy)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal netPlatformRevenue =
+                financialEntries.stream()
+                        .map(ReportFinancialLedger.Entry::netPlatformRevenue)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         // 4. Phát hiện cảnh báo bất thường
         List<VendorDiagnosisAlert> alerts = new ArrayList<>();
@@ -319,7 +343,14 @@ public class GetAdminDashboardUseCase {
                         failedPaymentCount,
                         paymentFailureRate,
                         expiredHoldCount,
-                        pendingRiskCasesCount);
+                        pendingRiskCasesCount)
+                .withPlatformRevenueBreakdown(
+                        grossPlatformCommission,
+                        flashSaleSubsidy,
+                        platformVoucherSubsidy,
+                        compensationVoucherAmount,
+                        platformSubsidy,
+                        netPlatformRevenue);
     }
 
     public DashboardMetrics execute(TimeRange timeRange) {

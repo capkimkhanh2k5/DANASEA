@@ -20,6 +20,9 @@ export interface DiscountCodeResponse {
   validFrom?: string | null;
   validTo?: string | null;
   isActive: boolean;
+  totalBudget?: number | null;
+  spentBudget?: number | null;
+  remainingBudget?: number | null;
   createdAt?: string;
   updatedAt?: string;
   recipientCustomerId?: string | null;
@@ -43,6 +46,7 @@ export interface CreateDiscountCodeRequest {
   validFrom?: string | null;
   validTo?: string | null;
   isActive?: boolean;
+  totalBudget?: number | null;
 }
 
 export interface UpdateDiscountCodeRequest {
@@ -57,6 +61,8 @@ export interface UpdateDiscountCodeRequest {
   clearMinOrderAmount?: boolean;
   clearMaxDiscountAmount?: boolean;
   clearMaxUsesPerUser?: boolean;
+  totalBudget?: number | null;
+  clearTotalBudget?: boolean;
 }
 
 export interface GetDiscountCodesParams {

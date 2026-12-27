@@ -1,7 +1,10 @@
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  mapDtoToDiscountCode, sponsorLabel, usagePercent, isPromotionDepleted,
+  mapDtoToDiscountCode, sponsorLabel, usagePercent, budgetPercent, isPromotionDepleted,
+  isPromotionBudgetDepleted,
+  computeVoucherBudgetSummary,
+  estimateVoucherMaxExposure,
   canAdminEditPromotion,
   canAdminTogglePromotion,
   computeNextValidToOnStartChange,
@@ -306,4 +309,91 @@ test('funding is independent from service and category restrictions', () => {
   assert.equal(sponsorLabel(mapDtoToDiscountCode({ ...dto, categoryId: 'cat' })), 'Sàn tài trợ');
   assert.equal(sponsorLabel(mapDtoToDiscountCode({ ...dto, scope: 'VENDOR', vendorId: 'ven' })), 'Sàn tài trợ');
   assert.equal(sponsorLabel(mapDtoToDiscountCode({ ...dto, scope: 'VENDOR', sponsorType: 'VENDOR', vendorId: 'ven' })), 'Đối tác tài trợ');
+});
+
+test('budget helpers validate, track depletion, summarize platform spend, and estimate exposure', () => {
+  const fixedPromo = mapDtoToDiscountCode({
+    ...makePromo({ discountType: 'FIXED', discountValue: 50000, minOrderAmount: 100000 }),
+    scope: 'PLATFORM',
+    sponsorType: 'PLATFORM',
+    totalBudget: 200000,
+    spentBudget: 160000,
+  });
+  // Remaining 40,000 < fixed 50,000 -> depleted even if usedCount < maxUses
+  assert.equal(budgetPercent(fixedPromo), 80);
+  assert.equal(isPromotionBudgetDepleted(fixedPromo), true);
+  assert.equal(isPromotionDepleted(fixedPromo), true);
+
+  const pctPromo = mapDtoToDiscountCode({
+    ...makePromo({ discountType: 'PERCENTAGE', discountValue: 10, maxDiscountAmount: 100000 }),
+    scope: 'PLATFORM',
+    sponsorType: 'PLATFORM',
+    totalBudget: 500000,
+    spentBudget: 250000,
+  });
+  assert.equal(budgetPercent(pctPromo), 50);
+  assert.equal(isPromotionBudgetDepleted(pctPromo), false);
+  assert.equal(isPromotionDepleted(pctPromo), false);
+
+  const vendorPromo = mapDtoToDiscountCode({
+    ...makePromo({ scope: 'VENDOR', vendorId: 'ven-1', usedCount: 3 }),
+    scope: 'VENDOR',
+    sponsorType: 'VENDOR',
+    totalBudget: 1000000,
+    spentBudget: 150000,
+  });
+  const uncappedActivePlatform = mapDtoToDiscountCode({
+    ...makePromo({ id: 'p-uncapped', usedCount: 2 }),
+    scope: 'PLATFORM',
+    sponsorType: 'PLATFORM',
+    totalBudget: null,
+    spentBudget: 40000,
+  });
+
+  const summary = computeVoucherBudgetSummary([fixedPromo, pctPromo, vendorPromo, uncappedActivePlatform]);
+  assert.equal(summary.totalCount, 4);
+  assert.equal(summary.platformSpentBudget, 450000);
+  assert.equal(summary.cappedPlatformSpentBudget, 410000);
+  assert.equal(summary.platformAllocatedBudget, 700000);
+  assert.equal(summary.platformRemainingBudget, 290000);
+  assert.equal(summary.platformBudgetUtilizationPercent, 59);
+  assert.equal(summary.cappedPlatformCount, 2);
+  assert.equal(summary.uncappedActivePlatformCount, 1);
+
+  const fourUncappedPlusOneCapped = computeVoucherBudgetSummary([
+    mapDtoToDiscountCode({ ...makePromo({ id: 'u1', usedCount: 12 }), scope: 'PLATFORM', sponsorType: 'PLATFORM', totalBudget: null, spentBudget: 995000 }),
+    mapDtoToDiscountCode({ ...makePromo({ id: 'u2', usedCount: 5 }), scope: 'PLATFORM', sponsorType: 'PLATFORM', totalBudget: null, spentBudget: 250000 }),
+    mapDtoToDiscountCode({ ...makePromo({ id: 'u3', usedCount: 0 }), scope: 'PLATFORM', sponsorType: 'PLATFORM', totalBudget: null, spentBudget: 0 }),
+    mapDtoToDiscountCode({ ...makePromo({ id: 'u4', usedCount: 0 }), scope: 'PLATFORM', sponsorType: 'PLATFORM', totalBudget: null, spentBudget: 0 }),
+    mapDtoToDiscountCode({ ...makePromo({ id: 'c1', usedCount: 0 }), scope: 'PLATFORM', sponsorType: 'PLATFORM', totalBudget: 5000000, spentBudget: 0 }),
+  ]);
+  assert.equal(fourUncappedPlusOneCapped.platformSpentBudget, 1245000);
+  assert.equal(fourUncappedPlusOneCapped.cappedPlatformSpentBudget, 0);
+  assert.equal(fourUncappedPlusOneCapped.platformAllocatedBudget, 5000000);
+  assert.equal(fourUncappedPlusOneCapped.platformRemainingBudget, 5000000);
+  assert.equal(fourUncappedPlusOneCapped.platformBudgetUtilizationPercent, 0);
+  assert.equal(fourUncappedPlusOneCapped.uncappedActivePlatformCount, 4);
+
+  assert.equal(validatePromotionForm(makeForm({ totalBudget: '500' }), '2026-12-01').valid, false);
+  assert.equal(validatePromotionForm(makeForm({
+    discountType: 'FIXED', discountValue: 50000, minOrderAmount: '100000', totalBudget: '40000',
+  }), '2026-12-01').valid, false);
+  assert.equal(validatePromotionForm(makeForm({
+    discountType: 'PERCENTAGE', discountValue: 20, maxDiscountAmount: '100000', totalBudget: '90000',
+  }), '2026-12-01').valid, false);
+  assert.equal(validatePromotionForm(makeForm({ totalBudget: '150000' }), '2026-12-01', 200000).valid, false);
+  assert.equal(validatePromotionForm(makeForm({ totalBudget: '500000' }), '2026-12-01', 200000).valid, true);
+
+  const cappedExposure = estimateVoucherMaxExposure(makeForm({
+    discountType: 'FIXED', discountValue: 50000, maxUses: 100, totalBudget: '2000000',
+  }));
+  assert.equal(cappedExposure.hardBudgetCap, 2000000);
+  assert.equal(cappedExposure.estimatedMaxExposure, 2000000);
+  assert.equal(cappedExposure.isUnbounded, false);
+
+  const unboundedExposure = estimateVoucherMaxExposure(makeForm({
+    discountType: 'PERCENTAGE', discountValue: 15, maxDiscountAmount: '', maxUses: null, totalBudget: '',
+  }));
+  assert.equal(unboundedExposure.estimatedMaxExposure, null);
+  assert.equal(unboundedExposure.isUnbounded, true);
 });

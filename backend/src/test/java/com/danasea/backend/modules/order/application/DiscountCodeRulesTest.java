@@ -216,6 +216,56 @@ class DiscountCodeRulesTest {
                 .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_EXPIRED_END_DATE");
     }
 
+    @Test
+    @DisplayName("applyUpdates and validate enforce totalBudget constraints against spentBudget, fixed value, cap, and precision")
+    void budgetRulesEnforceConstraintsAndClearFlag() {
+        DiscountCodeJpaEntity entity = validPlatformEntity();
+        entity.setTotalBudget(new BigDecimal("500000"));
+        entity.setSpentBudget(new BigDecimal("120000"));
+        DiscountCodeRules.validate(entity);
+
+        UpdateDiscountCodeRequest belowSpent = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, null, null, null, null,
+                new BigDecimal("100000"), null);
+        assertThatThrownBy(() -> DiscountCodeRules.applyUpdates(entity, belowSpent))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "TOTAL_BUDGET_LESS_THAN_SPENT");
+
+        UpdateDiscountCodeRequest clearBudget = new UpdateDiscountCodeRequest(
+                null, null, null, null, null, null, null, null, null, null, null,
+                null, true);
+        DiscountCodeRules.applyUpdates(entity, clearBudget);
+        assertThat(entity.getTotalBudget()).isNull();
+
+        DiscountCodeJpaEntity zeroBudget = validPlatformEntity();
+        zeroBudget.setTotalBudget(BigDecimal.ZERO);
+        assertThatThrownBy(() -> DiscountCodeRules.validate(zeroBudget))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "INVALID_DISCOUNT");
+
+        DiscountCodeJpaEntity fractionalBudget = validPlatformEntity();
+        fractionalBudget.setTotalBudget(new BigDecimal("500000.50"));
+        assertThatThrownBy(() -> DiscountCodeRules.validate(fractionalBudget))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "INVALID_MONEY_PRECISION");
+
+        DiscountCodeJpaEntity belowMinFixed = validPlatformEntity();
+        belowMinFixed.setTotalBudget(new BigDecimal("49999"));
+        assertThatThrownBy(() -> DiscountCodeRules.validate(belowMinFixed))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_BUDGET_BELOW_MIN_DISCOUNT");
+
+        DiscountCodeJpaEntity pctBelowCap = validPlatformEntity();
+        pctBelowCap.setDiscountType(DiscountType.PERCENTAGE);
+        pctBelowCap.setDiscountValue(new BigDecimal("20"));
+        pctBelowCap.setMinOrderAmount(BigDecimal.ZERO);
+        pctBelowCap.setMaxDiscountAmount(new BigDecimal("100000"));
+        pctBelowCap.setTotalBudget(new BigDecimal("99000"));
+        assertThatThrownBy(() -> DiscountCodeRules.validate(pctBelowCap))
+                .isInstanceOf(InvalidDiscountException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "DISCOUNT_BUDGET_BELOW_MAX_CAP");
+    }
+
     @ParameterizedTest(name = "validate rejects invalid replacement voucher: {0}")
     @MethodSource("invalidReplacementVouchers")
     @DisplayName("validate enforces all invariants for replacement vouchers")

@@ -30,6 +30,7 @@ export function getLogEntityDisplayPrefix(entityType?: string | null): string {
     AI_RISK_CASE: 'CASE',
     RISK_CASE: 'CASE',
     CASE: 'CASE',
+    DISCOUNT_CODE: 'VCH',
   };
   return map[norm] || 'LOG';
 }
@@ -77,6 +78,8 @@ export type LogActionFilter =
   | 'COMPLETE_SUB_ORDER_NO_SHOW'
   | 'DISPATCH_OVERDUE_SLOT'
   | 'EARLY_DISPATCH_SLOT'
+  | 'DISCOUNT_CODE_CREATED'
+  | 'DISCOUNT_CODE_UPDATED'
   // Planned Actions (Chưa có log BE)
   | 'VERIFY_VENDOR'
   | 'PROCESS_REFUND'
@@ -118,6 +121,7 @@ export type LogEntityFilter =
   | 'MASTER_ORDER'
   | 'SUB_ORDER'
   | 'FLASH_SALE'
+  | 'DISCOUNT_CODE'
   // Planned Entities
   | 'PROMOTION'
   // Legacy PascalCase aliases
@@ -317,6 +321,16 @@ export const ACTION_METAS: Record<string, ActionMeta> = {
     tone: 'neutral',
     description: 'Hệ thống xử lý mở sớm khung giờ dịch vụ.',
   },
+  DISCOUNT_CODE_CREATED: {
+    label: 'Tạo mã giảm giá',
+    tone: 'teal',
+    description: 'Quản trị viên phát hành mã voucher giảm giá và cấu hình ngân sách tối đa (nếu có).',
+  },
+  DISCOUNT_CODE_UPDATED: {
+    label: 'Cập nhật mã giảm giá',
+    tone: 'amber',
+    description: 'Quản trị viên điều chỉnh cấu hình, trạng thái hoặc trần ngân sách mã voucher giảm giá.',
+  },
 
   // Planned Actions (Chưa có log BE)
   VERIFY_VENDOR: {
@@ -427,6 +441,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   MASTER_ORDER: 'Đơn hàng tổng',
   SUB_ORDER: 'Đơn hàng dịch vụ',
   FLASH_SALE: 'Flash Sale',
+  DISCOUNT_CODE: 'Mã giảm giá',
   PROMOTION: 'Mã khuyến mãi (Chưa có log BE)',
 
   // Legacy / PascalCase aliases
@@ -642,6 +657,13 @@ export const FIELD_LABELS: Record<string, string> = {
   reconciliationNextAttemptAt: 'Lần thử đối soát kế tiếp',
   lastReconciledAt: 'Thời điểm đối soát gần nhất',
   actorRole: 'Vai trò người thực hiện',
+  code: 'Mã giảm giá',
+  scope: 'Phạm vi áp dụng',
+  sponsorType: 'Nguồn tài trợ',
+  discountType: 'Loại giảm giá',
+  discountValue: 'Giá trị giảm',
+  totalBudget: 'Trần ngân sách (VNĐ)',
+  spentBudget: 'Ngân sách đã chi (VNĐ)',
   note: 'Ghi chú thẩm định',
   adminNote: 'Ghi chú quản trị',
   ipAddress: 'Địa chỉ IP',
@@ -673,6 +695,13 @@ export const VALUE_TRANSLATIONS: Record<string, string> = {
   MIN_STRICT: 'Siết ngưỡng thấp nhất — Chặn tối đa (MIN_STRICT)',
   DEFAULT_BENCHMARK: 'Khôi phục chuẩn tham chiếu ASTM/PADI (DEFAULT_BENCHMARK)',
   BENCHMARK_BY_CATEGORY: 'Chuẩn tham chiếu theo từng danh mục',
+  PLATFORM: 'Toàn sàn (PLATFORM)',
+  CATEGORY: 'Theo danh mục (CATEGORY)',
+  SERVICE: 'Theo dịch vụ (SERVICE)',
+  VENDOR: 'Theo đối tác (VENDOR)',
+  PERCENTAGE: 'Giảm theo phần trăm (%)',
+  FIXED: 'Giảm số tiền cố định (VNĐ)',
+  UNLIMITED: 'Không đặt trần ngân sách',
 };
 
 /**
@@ -698,8 +727,17 @@ export function parseAuditOutcome(rawMetadata?: string | null): FormattedAuditOu
 
     if (val === null || val === undefined) {
       displayVal = 'Chưa ghi nhận (null)';
-    } else if (key === 'amount' && (typeof val === 'number' || !isNaN(Number(val)))) {
+    } else if (
+      (key === 'amount' || key === 'totalBudget' || key === 'spentBudget') &&
+      (typeof val === 'number' || (typeof val === 'string' && val.trim() !== '' && !isNaN(Number(val))))
+    ) {
       displayVal = formatVND(Number(val));
+    } else if (
+      key === 'discountValue' &&
+      (typeof val === 'number' || (typeof val === 'string' && val.trim() !== '' && !isNaN(Number(val))))
+    ) {
+      const discountType = (sanitized as Record<string, unknown>).discountType;
+      displayVal = discountType === 'PERCENTAGE' ? `${val}%` : formatVND(Number(val));
     } else if (key === 'verifiedDocs') {
       displayVal = `${val} tài liệu đã kiểm tra hợp lệ`;
     } else if (typeof val === 'string' && VALUE_TRANSLATIONS[val]) {

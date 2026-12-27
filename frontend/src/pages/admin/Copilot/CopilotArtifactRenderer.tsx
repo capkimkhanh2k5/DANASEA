@@ -15,6 +15,7 @@ import {
   UserX,
   ShieldAlert,
   Info,
+  TicketPercent,
 } from 'lucide-react';
 import type { CopilotArtifact } from '../../../types/adminAi';
 import { formatDisplayCode } from '../../../utils/displayCode';
@@ -36,6 +37,7 @@ import {
   extractDisputeBriefData,
   extractOrderRiskAssessmentData,
   extractContentAssessmentData,
+  extractVoucherBudgetData,
 } from './copilotArtifactHelpers';
 
 interface ArtifactRendererProps {
@@ -73,6 +75,9 @@ export const CopilotArtifactRenderer: React.FC<ArtifactRendererProps> = ({ artif
         ) {
           return <PlatformMetricsCard key={key} artifact={artifact} />;
         }
+        if (type === 'ADMIN_VOUCHER_BUDGET_CARD' || tool === 'admin_voucher_budget_summary') {
+          return <VoucherBudgetCard key={key} artifact={artifact} />;
+        }
         if (type === 'ADMIN_DISPUTE_BRIEF_CARD' || tool === 'admin_dispute_summarize') {
           return <DisputeBriefCard key={key} artifact={artifact} />;
         }
@@ -95,8 +100,38 @@ export const CopilotArtifactRenderer: React.FC<ArtifactRendererProps> = ({ artif
 const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact }) => {
   const items = extractRevenueChartData(artifact.data);
 
+  const totalSubsidyTotal = useMemo(
+    () => (items ?? []).reduce((sum, i) => sum + (i.platformSubsidy ?? 0), 0),
+    [items],
+  );
+
   const option = useMemo<EChartsOption>(() => {
     const safeItems = items ?? [];
+    const seriesList: NonNullable<EChartsOption['series']> = [
+      {
+        name: 'GMV',
+        type: 'bar',
+        barMaxWidth: 20,
+        itemStyle: { color: DANASEA_CHART_COLORS.teal, borderRadius: [4, 4, 0, 0] },
+        data: safeItems.map(i => i.gmv),
+      },
+      {
+        name: 'Doanh thu ròng sàn',
+        type: 'bar',
+        barMaxWidth: 20,
+        itemStyle: { color: DANASEA_CHART_COLORS.primary, borderRadius: [4, 4, 0, 0] },
+        data: safeItems.map(i => i.netPlatformRevenue ?? i.commission),
+      },
+    ];
+    if (totalSubsidyTotal > 0) {
+      seriesList.push({
+        name: 'Trợ giá sàn',
+        type: 'bar',
+        barMaxWidth: 20,
+        itemStyle: { color: '#D97706', borderRadius: [4, 4, 0, 0] },
+        data: safeItems.map(i => i.platformSubsidy ?? 0),
+      });
+    }
     return {
       tooltip: {
         trigger: 'axis',
@@ -110,12 +145,25 @@ const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact })
           const first = list[0] as { dataIndex?: number } | undefined;
           const item = first?.dataIndex != null ? safeItems[first.dataIndex] : undefined;
           if (!item) return '';
+          const subsidy = item.platformSubsidy ?? 0;
+          const netRev = item.netPlatformRevenue ?? (item.commission - subsidy);
+          const flashSub = item.flashSaleSubsidy ?? 0;
+          const voucherSub = item.platformVoucherSubsidy ?? 0;
           const rows = [
             `<div style="font-weight:700;margin-bottom:4px;">Kỳ ${item.period}</div>`,
             `<div>GMV: <strong>${formatVND(item.gmv)}</strong></div>`,
-            `<div>Hoa hồng: <strong style="color:#38BDF8;">${formatVND(item.commission)}</strong></div>`,
-            `<div>Payout: <strong>${formatVND(item.netVendorPayout)}</strong></div>`,
+            `<div>Hoa hồng gộp: <strong>${formatVND(item.commission)}</strong></div>`,
+            `<div>Trợ giá sàn: <strong style="color:#FBBF24;">−${formatVND(subsidy)}</strong></div>`,
           ];
+          if (flashSub > 0 || voucherSub > 0) {
+            rows.push(
+              `<div style="font-size:11px;color:#CBD5E1;">&nbsp;&nbsp;• Flash Sale: −${formatVND(flashSub)} · Voucher sàn: −${formatVND(voucherSub)}</div>`,
+            );
+          }
+          rows.push(
+            `<div>Doanh thu ròng sàn: <strong style="color:#38BDF8;">${formatVND(netRev)}</strong></div>`,
+            `<div>Payout đối tác: <strong>${formatVND(item.netVendorPayout)}</strong></div>`,
+          );
           if (item.refunds > 0) {
             rows.push(`<div style="color:#FDA4AF;">Hoàn tiền: <strong>${formatVND(item.refunds)}</strong></div>`);
           }
@@ -138,24 +186,9 @@ const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact })
           formatter: (val: number) => formatCompactVND(val),
         },
       },
-      series: [
-        {
-          name: 'GMV',
-          type: 'bar',
-          barMaxWidth: 20,
-          itemStyle: { color: DANASEA_CHART_COLORS.teal, borderRadius: [4, 4, 0, 0] },
-          data: safeItems.map(i => i.gmv),
-        },
-        {
-          name: 'Hoa hồng sàn',
-          type: 'bar',
-          barMaxWidth: 20,
-          itemStyle: { color: DANASEA_CHART_COLORS.primary, borderRadius: [4, 4, 0, 0] },
-          data: safeItems.map(i => i.commission),
-        },
-      ],
+      series: seriesList,
     };
-  }, [items]);
+  }, [items, totalSubsidyTotal]);
 
   if (!items || items.length === 0) {
     return (
@@ -175,6 +208,13 @@ const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact })
   // Exact aggregates from verified data points
   const totalGmv = items.reduce((sum, i) => sum + i.gmv, 0);
   const totalCommission = items.reduce((sum, i) => sum + i.commission, 0);
+  const totalSubsidy = items.reduce((sum, i) => sum + (i.platformSubsidy ?? 0), 0);
+  const totalFlashSaleSubsidy = items.reduce((sum, i) => sum + (i.flashSaleSubsidy ?? 0), 0);
+  const totalVoucherSubsidy = items.reduce((sum, i) => sum + (i.platformVoucherSubsidy ?? 0), 0);
+  const totalNetRevenue = items.reduce(
+    (sum, i) => sum + (i.netPlatformRevenue ?? (i.commission - (i.platformSubsidy ?? 0))),
+    0,
+  );
   const totalPayout = items.reduce((sum, i) => sum + i.netVendorPayout, 0);
   const totalRefunds = items.reduce((sum, i) => sum + i.refunds, 0);
 
@@ -189,7 +229,7 @@ const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact })
             <BarChart3 size={12} />
             Dữ liệu hệ thống
           </span>
-          <span className="copilot-artifact-title">Doanh thu & Hoa hồng theo chu kỳ</span>
+          <span className="copilot-artifact-title">Doanh thu, Trợ giá & Hoa hồng theo chu kỳ</span>
         </div>
         <div className="copilot-artifact-period">
           Kỳ thực tế: <strong>{firstPeriod}</strong> → <strong>{lastPeriod}</strong> ({items.length} kỳ)
@@ -205,10 +245,29 @@ const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact })
           </span>
         </div>
         <div className="copilot-artifact-stat-item">
-          <span className="copilot-artifact-stat-label">Hoa hồng sàn</span>
-          <span className="copilot-artifact-stat-value copilot-artifact-stat-value--sky">
-            {formatVND(totalCommission)}
+          <span className="copilot-artifact-stat-label">Doanh thu ròng sàn</span>
+          <span
+            className={`copilot-artifact-stat-value ${
+              totalNetRevenue < 0 ? 'copilot-artifact-stat-value--danger' : 'copilot-artifact-stat-value--sky'
+            }`}
+          >
+            {formatVND(totalNetRevenue)}
           </span>
+        </div>
+        <div className="copilot-artifact-stat-item">
+          <span className="copilot-artifact-stat-label">Hoa hồng gộp</span>
+          <span className="copilot-artifact-stat-value">{formatVND(totalCommission)}</span>
+        </div>
+        <div className="copilot-artifact-stat-item">
+          <span className="copilot-artifact-stat-label">Trợ giá sàn</span>
+          <span className="copilot-artifact-stat-value copilot-artifact-stat-value--amber">
+            {totalSubsidy > 0 ? `−${formatVND(totalSubsidy)}` : formatVND(0)}
+          </span>
+          {(totalFlashSaleSubsidy > 0 || totalVoucherSubsidy > 0) && (
+            <span className="copilot-artifact-stat-sub">
+              Flash Sale: −{formatVND(totalFlashSaleSubsidy)} · Voucher sàn: −{formatVND(totalVoucherSubsidy)}
+            </span>
+          )}
         </div>
         <div className="copilot-artifact-stat-item">
           <span className="copilot-artifact-stat-label">Quyết toán đối tác</span>
@@ -227,7 +286,7 @@ const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact })
         <EChartBox
           option={option}
           className="copilot-chart-svg"
-          ariaLabel={`Biểu đồ doanh thu và hoa hồng sàn (${items.length} kỳ)`}
+          ariaLabel={`Biểu đồ GMV, doanh thu ròng sàn và trợ giá (${items.length} kỳ)`}
         />
       </div>
 
@@ -239,8 +298,14 @@ const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact })
         </div>
         <div className="copilot-chart-legend-item">
           <span className="copilot-chart-legend-dot copilot-chart-legend-dot--com" />
-          <span>Hoa hồng sàn ({formatVND(totalCommission)})</span>
+          <span>Doanh thu ròng sàn ({formatVND(totalNetRevenue)})</span>
         </div>
+        {totalSubsidy > 0 && (
+          <div className="copilot-chart-legend-item">
+            <span className="copilot-chart-legend-dot copilot-chart-legend-dot--subsidy" />
+            <span>Trợ giá sàn ({formatVND(totalSubsidy)})</span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -529,10 +594,33 @@ const PlatformMetricsCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact
             </span>
           </div>
           <div className="copilot-artifact-stat-item">
-            <span className="copilot-artifact-stat-label">Hoa hồng sàn</span>
-            <span className="copilot-artifact-stat-value copilot-artifact-stat-value--sky">
-              {formatVND(metrics.platformCommission)}
+            <span className="copilot-artifact-stat-label">Doanh thu ròng sàn</span>
+            <span
+              className={`copilot-artifact-stat-value ${
+                (metrics.netPlatformRevenue ?? metrics.platformCommission) < 0
+                  ? 'copilot-artifact-stat-value--danger'
+                  : 'copilot-artifact-stat-value--sky'
+              }`}
+            >
+              {formatVND(metrics.netPlatformRevenue ?? metrics.platformCommission)}
             </span>
+          </div>
+          <div className="copilot-artifact-stat-item">
+            <span className="copilot-artifact-stat-label">Hoa hồng gộp</span>
+            <span className="copilot-artifact-stat-value">{formatVND(metrics.platformCommission)}</span>
+          </div>
+          <div className="copilot-artifact-stat-item">
+            <span className="copilot-artifact-stat-label">Trợ giá sàn</span>
+            <span className="copilot-artifact-stat-value copilot-artifact-stat-value--amber">
+              {(metrics.platformSubsidy ?? 0) > 0
+                ? `−${formatVND(metrics.platformSubsidy ?? 0)}`
+                : formatVND(0)}
+            </span>
+            {((metrics.flashSaleSubsidy ?? 0) > 0 || (metrics.platformVoucherSubsidy ?? 0) > 0) && (
+              <span className="copilot-artifact-stat-sub">
+                Flash Sale: −{formatVND(metrics.flashSaleSubsidy ?? 0)} · Voucher sàn: −{formatVND(metrics.platformVoucherSubsidy ?? 0)}
+              </span>
+            )}
           </div>
           <div className="copilot-artifact-stat-item">
             <span className="copilot-artifact-stat-label">Net Payout đối tác</span>
@@ -610,6 +698,126 @@ const PlatformMetricsCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact
   }
 
   return <SafeFallbackCard artifact={artifact} />;
+};
+
+/* =========================================================================
+   4B. PLATFORM VOUCHER BUDGET SUMMARY CARD
+   ========================================================================= */
+const VoucherBudgetCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact }) => {
+  const summary = extractVoucherBudgetData(artifact.data);
+  if (!summary) return <SafeFallbackCard artifact={artifact} />;
+
+  return (
+    <div className="copilot-artifact-card">
+      <div className="copilot-artifact-header">
+        <div className="copilot-artifact-header-left">
+          <span className="copilot-artifact-badge">
+            <TicketPercent size={12} />
+            Dữ liệu hệ thống
+          </span>
+          <span className="copilot-artifact-title">Ngân sách Voucher toàn sàn</span>
+        </div>
+        <div className="copilot-artifact-period">
+          {formatNumber(summary.activePlatformVouchers)}/{formatNumber(summary.totalPlatformVouchers)} mã đang chạy
+        </div>
+      </div>
+
+      <div className="copilot-artifact-stat-grid">
+        <div className="copilot-artifact-stat-item">
+          <span className="copilot-artifact-stat-label">Mã sàn đang chạy</span>
+          <span className="copilot-artifact-stat-value copilot-artifact-stat-value--primary">
+            {formatNumber(summary.activePlatformVouchers)} / {formatNumber(summary.totalPlatformVouchers)}
+          </span>
+        </div>
+        <div className="copilot-artifact-stat-item">
+          <span className="copilot-artifact-stat-label">Ngân sách sàn đã chi</span>
+          <span className="copilot-artifact-stat-value copilot-artifact-stat-value--amber">
+            {formatVND(summary.totalPlatformSpentBudget)}
+          </span>
+        </div>
+        <div className="copilot-artifact-stat-item">
+          <span className="copilot-artifact-stat-label">Tổng trần ({summary.cappedPlatformVouchers} mã)</span>
+          <span className="copilot-artifact-stat-value">
+            {summary.cappedPlatformVouchers > 0 ? formatVND(summary.totalPlatformAllocatedBudget) : 'Chưa đặt trần'}
+          </span>
+        </div>
+        <div className="copilot-artifact-stat-item">
+          <span className="copilot-artifact-stat-label">Ngân sách còn lại</span>
+          <span
+            className={`copilot-artifact-stat-value ${
+              summary.exhaustedPlatformVouchers > 0
+                ? 'copilot-artifact-stat-value--danger'
+                : 'copilot-artifact-stat-value--sky'
+            }`}
+          >
+            {summary.cappedPlatformVouchers > 0 ? formatVND(summary.remainingAllocatedBudget) : '—'}
+          </span>
+          {summary.exhaustedPlatformVouchers > 0 && (
+            <span className="copilot-artifact-stat-sub">
+              {formatNumber(summary.exhaustedPlatformVouchers)} mã đã hết ngân sách
+            </span>
+          )}
+        </div>
+      </div>
+
+      {summary.vouchers.length > 0 && (
+        <div className="copilot-table-container">
+          <table className="copilot-data-table">
+            <thead>
+              <tr>
+                <th>Mã</th>
+                <th>Mức giảm</th>
+                <th>Lượt dùng</th>
+                <th>Ngân sách đã chi / Trần</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summary.vouchers.map((v) => {
+                const statusBadge = v.budgetExhausted
+                  ? { label: 'Hết ngân sách', cls: 'copilot-badge-severity--critical' }
+                  : v.active
+                    ? { label: 'Đang chạy', cls: 'copilot-badge-severity--healthy' }
+                    : { label: 'Tạm tắt / Hết hạn', cls: 'copilot-badge-severity--warning' };
+                return (
+                  <tr
+                    key={v.id || v.code}
+                    className={v.budgetExhausted ? 'copilot-table-row--critical' : undefined}
+                  >
+                    <td>
+                      <div className="copilot-table-vendor-name">{v.code}</div>
+                      <div className="copilot-table-vendor-id">
+                        {v.scope === 'VENDOR' ? 'Theo đối tác' : 'Toàn sàn'}
+                      </div>
+                    </td>
+                    <td>
+                      {v.discountType === 'PERCENTAGE'
+                        ? `${v.discountValue}%`
+                        : formatVND(v.discountValue)}
+                    </td>
+                    <td>
+                      {formatNumber(v.usedCount)} / {v.maxUses != null ? formatNumber(v.maxUses) : '∞'}
+                    </td>
+                    <td>
+                      {formatVND(v.spentBudget)}{' '}
+                      <span className="copilot-table-vendor-id">
+                        / {v.totalBudget != null ? formatVND(v.totalBudget) : 'Không đặt trần'}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={`copilot-badge-severity ${statusBadge.cls}`}>
+                        {statusBadge.label}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
 };
 
 /* =========================================================================

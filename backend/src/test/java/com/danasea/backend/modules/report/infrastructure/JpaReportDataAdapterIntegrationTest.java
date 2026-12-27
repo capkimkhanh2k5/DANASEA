@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
 
 import com.danasea.backend.modules.operation.infrastructure.persistence.entities.ReviewJpaEntity;
+import com.danasea.backend.modules.order.domain.models.DiscountScope;
+import com.danasea.backend.modules.order.domain.models.DiscountSponsorType;
+import com.danasea.backend.modules.order.domain.models.DiscountType;
 import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
 import com.danasea.backend.modules.order.domain.models.PaymentOrderStatus;
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
@@ -12,6 +15,7 @@ import com.danasea.backend.modules.order.domain.models.PaymentStatus;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.models.RefundStatus;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
+import com.danasea.backend.modules.order.infrastructure.persistence.entities.DiscountCodeJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.PaymentJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.RefundJpaEntity;
@@ -235,5 +239,55 @@ class JpaReportDataAdapterIntegrationTest extends AbstractExternalInfrastructure
         List<ReviewRecord> reviews = adapter.findReviews(timeRange, vendor.getId());
         assertThat(reviews).hasSize(1);
         assertThat(reviews.getFirst().rating()).isEqualTo((short) 5);
+    }
+
+    @Test
+    @DisplayName("Truy vấn an toàn findCompensationOrReplacementMasterOrderIds và findFlashSaleSubsidiesByBookingItemIds trên H2")
+    void shouldResolveCompensationMasterOrdersAndHandleAbsentFlashSaleTableOnH2() {
+        DiscountCodeJpaEntity compCode = new DiscountCodeJpaEntity();
+        compCode.setCode("VC-COMP-" + UUID.randomUUID().toString().substring(0, 6));
+        compCode.setScope(DiscountScope.PLATFORM);
+        compCode.setSponsorType(DiscountSponsorType.PLATFORM);
+        compCode.setDiscountType(DiscountType.FIXED);
+        compCode.setDiscountValue(BigDecimal.valueOf(50_000));
+        compCode.setCompensationDisruptionId(UUID.randomUUID());
+        entityManager.persist(compCode);
+
+        DiscountCodeJpaEntity promoCode = new DiscountCodeJpaEntity();
+        promoCode.setCode("PROMO-" + UUID.randomUUID().toString().substring(0, 6));
+        promoCode.setScope(DiscountScope.PLATFORM);
+        promoCode.setSponsorType(DiscountSponsorType.PLATFORM);
+        promoCode.setDiscountType(DiscountType.PERCENTAGE);
+        promoCode.setDiscountValue(BigDecimal.TEN);
+        entityManager.persist(promoCode);
+        entityManager.flush();
+
+        MasterOrderJpaEntity compOrder = new MasterOrderJpaEntity();
+        compOrder.setBookingId(UUID.randomUUID());
+        compOrder.setCustomerId(UUID.randomUUID());
+        compOrder.setStatus(MasterOrderStatus.PAID);
+        compOrder.setTotalAmount(BigDecimal.valueOf(450_000));
+        compOrder.setDiscountAmount(BigDecimal.valueOf(50_000));
+        compOrder.setDiscountCodeId(compCode.getId());
+        compOrder.setPaymentStatus(PaymentOrderStatus.PAID);
+        entityManager.persist(compOrder);
+
+        MasterOrderJpaEntity promoOrder = new MasterOrderJpaEntity();
+        promoOrder.setBookingId(UUID.randomUUID());
+        promoOrder.setCustomerId(UUID.randomUUID());
+        promoOrder.setStatus(MasterOrderStatus.PAID);
+        promoOrder.setTotalAmount(BigDecimal.valueOf(450_000));
+        promoOrder.setDiscountAmount(BigDecimal.valueOf(50_000));
+        promoOrder.setDiscountCodeId(promoCode.getId());
+        promoOrder.setPaymentStatus(PaymentOrderStatus.PAID);
+        entityManager.persist(promoOrder);
+        entityManager.flush();
+
+        var compMasters = adapter.findCompensationOrReplacementMasterOrderIds(
+                List.of(compOrder.getId(), promoOrder.getId()));
+        assertThat(compMasters).containsExactly(compOrder.getId());
+
+        // On H2 without Flyway, flash_sale_allocations does not exist -> must return empty map safely without exception
+        assertThat(adapter.findFlashSaleSubsidiesByBookingItemIds(List.of(UUID.randomUUID()))).isEmpty();
     }
 }

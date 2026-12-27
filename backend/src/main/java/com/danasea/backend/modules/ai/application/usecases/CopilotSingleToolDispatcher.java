@@ -408,6 +408,10 @@ final class CopilotSingleToolDispatcher {
                 trustedDeterministicGuard[0] = true;
                 yield CopilotReportAnswer.adminPlatformDashboard(data, english);
             }
+            case "admin_voucher_budget_summary" -> {
+                trustedDeterministicGuard[0] = true;
+                yield CopilotReportAnswer.adminVoucherBudget(data, english);
+            }
             case "admin_risk_and_support_queue_overview" -> {
                 trustedDeterministicGuard[0] = true;
                 yield CopilotReportAnswer.adminQueue(data, english);

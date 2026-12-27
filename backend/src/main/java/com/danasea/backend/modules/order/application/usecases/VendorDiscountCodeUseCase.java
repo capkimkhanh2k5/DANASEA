@@ -1,5 +1,6 @@
 package com.danasea.backend.modules.order.application.usecases;
 
+import java.math.BigDecimal;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -100,6 +101,8 @@ public class VendorDiscountCodeUseCase {
         entity.setMaxUses(request.maxUses());
         entity.setUsedCount(0);
         entity.setMaxUsesPerUser(request.maxUsesPerUser());
+        entity.setTotalBudget(request.totalBudget());
+        entity.setSpentBudget(BigDecimal.ZERO);
         entity.setValidFrom(request.validFrom());
         entity.setValidTo(request.validTo());
         entity.setIsActive(request.isActive() != null ? request.isActive() : true);

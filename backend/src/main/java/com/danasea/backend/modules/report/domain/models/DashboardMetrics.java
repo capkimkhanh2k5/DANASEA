@@ -34,6 +34,12 @@ public final class DashboardMetrics {
     private double paymentFailureRate;
     private long expiredHoldCount;
     private long pendingRiskCasesCount;
+    private BigDecimal grossPlatformCommission = BigDecimal.ZERO;
+    private BigDecimal flashSaleSubsidy = BigDecimal.ZERO;
+    private BigDecimal platformVoucherSubsidy = BigDecimal.ZERO;
+    private BigDecimal compensationVoucherAmount = BigDecimal.ZERO;
+    private BigDecimal platformSubsidy = BigDecimal.ZERO;
+    private BigDecimal netPlatformRevenue = BigDecimal.ZERO;
 
     public DashboardMetrics(
             BigDecimal totalRevenue,
@@ -121,6 +127,8 @@ public final class DashboardMetrics {
         this.activeVendors = Math.max(0L, activeVendors);
         this.activeServices = Math.max(0L, activeServices);
         this.pendingRefunds = Math.max(0L, pendingRefunds);
+        this.grossPlatformCommission = this.netRevenue;
+        this.netPlatformRevenue = this.netRevenue;
     }
 
     /** Tạo DashboardMetrics với tính toán tỷ lệ tự động và an toàn (tránh chia cho 0). */
@@ -291,6 +299,50 @@ public final class DashboardMetrics {
 
     public long getPendingRiskCasesCount() {
         return pendingRiskCasesCount;
+    }
+
+    public DashboardMetrics withPlatformRevenueBreakdown(
+            BigDecimal grossPlatformCommission,
+            BigDecimal flashSaleSubsidy,
+            BigDecimal platformVoucherSubsidy,
+            BigDecimal compensationVoucherAmount,
+            BigDecimal platformSubsidy,
+            BigDecimal netPlatformRevenue) {
+        this.grossPlatformCommission =
+                grossPlatformCommission != null ? grossPlatformCommission : BigDecimal.ZERO;
+        this.flashSaleSubsidy = flashSaleSubsidy != null ? flashSaleSubsidy : BigDecimal.ZERO;
+        this.platformVoucherSubsidy =
+                platformVoucherSubsidy != null ? platformVoucherSubsidy : BigDecimal.ZERO;
+        this.compensationVoucherAmount =
+                compensationVoucherAmount != null ? compensationVoucherAmount : BigDecimal.ZERO;
+        this.platformSubsidy = platformSubsidy != null ? platformSubsidy : BigDecimal.ZERO;
+        this.netPlatformRevenue =
+                netPlatformRevenue != null ? netPlatformRevenue : BigDecimal.ZERO;
+        return this;
+    }
+
+    public BigDecimal getGrossPlatformCommission() {
+        return grossPlatformCommission;
+    }
+
+    public BigDecimal getFlashSaleSubsidy() {
+        return flashSaleSubsidy;
+    }
+
+    public BigDecimal getPlatformVoucherSubsidy() {
+        return platformVoucherSubsidy;
+    }
+
+    public BigDecimal getCompensationVoucherAmount() {
+        return compensationVoucherAmount;
+    }
+
+    public BigDecimal getPlatformSubsidy() {
+        return platformSubsidy;
+    }
+
+    public BigDecimal getNetPlatformRevenue() {
+        return netPlatformRevenue;
     }
 
     public Map<String, Long> getVendorBadgeDistribution() {

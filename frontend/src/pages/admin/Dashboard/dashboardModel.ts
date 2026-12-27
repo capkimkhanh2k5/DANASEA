@@ -30,6 +30,12 @@ export interface RevenueMetric {
   gmv: number | string;
   platformCommission: number | string;
   refunds: number | string;
+  vendorDiscountAmount?: number | string;
+  flashSaleSubsidy?: number | string;
+  platformVoucherSubsidy?: number | string;
+  compensationVoucherAmount?: number | string;
+  platformSubsidy?: number | string;
+  netPlatformRevenue?: number | string;
 }
 export interface DailyMetric {
   date: string;
@@ -41,6 +47,12 @@ export interface DailyMetric {
   commission: number;
   gmv: number;
   refunds: number;
+  vendorDiscount: number;
+  flashSaleSubsidy: number;
+  platformVoucherSubsidy: number;
+  compensationVoucher: number;
+  platformSubsidy: number;
+  netPlatformRevenue: number;
 }
 export type OperationKind = 'vendors' | 'services' | 'refunds' | 'disputes' | 'settlements' | 'roleApplications';
 export type OperationCounts = Record<OperationKind, number | null>;
@@ -155,6 +167,12 @@ export interface PeriodRevenueTotals {
   commission: number;
   refunds: number;
   payout: number;
+  vendorDiscount: number;
+  flashSaleSubsidy: number;
+  platformVoucherSubsidy: number;
+  compensationVoucher: number;
+  platformSubsidy: number;
+  netPlatformRevenue: number;
 }
 
 export interface PeriodComparisonSummary {
@@ -169,14 +187,41 @@ export function summarizeRevenueList(items: RevenueMetric[]): PeriodRevenueTotal
       const revenue = numeric(item.collectedCash);
       const commission = numeric(item.platformCommission);
       const refunds = numeric(item.refunds);
+      const vendorDiscount = item.vendorDiscountAmount == null ? 0 : numeric(item.vendorDiscountAmount);
+      const flashSaleSubsidy = item.flashSaleSubsidy == null ? 0 : numeric(item.flashSaleSubsidy);
+      const platformVoucherSubsidy = item.platformVoucherSubsidy == null ? 0 : numeric(item.platformVoucherSubsidy);
+      const compensationVoucher = item.compensationVoucherAmount == null ? 0 : numeric(item.compensationVoucherAmount);
+      const platformSubsidy = item.platformSubsidy == null
+        ? flashSaleSubsidy + platformVoucherSubsidy
+        : numeric(item.platformSubsidy);
+      const netPlatformRevenue = item.netPlatformRevenue == null
+        ? commission - platformSubsidy
+        : numeric(item.netPlatformRevenue);
       return {
         gmv: sum.gmv + gmv,
         revenue: sum.revenue + revenue,
         commission: sum.commission + commission,
         refunds: sum.refunds + refunds,
+        vendorDiscount: sum.vendorDiscount + vendorDiscount,
+        flashSaleSubsidy: sum.flashSaleSubsidy + flashSaleSubsidy,
+        platformVoucherSubsidy: sum.platformVoucherSubsidy + platformVoucherSubsidy,
+        compensationVoucher: sum.compensationVoucher + compensationVoucher,
+        platformSubsidy: sum.platformSubsidy + platformSubsidy,
+        netPlatformRevenue: sum.netPlatformRevenue + netPlatformRevenue,
       };
     },
-    { gmv: 0, revenue: 0, commission: 0, refunds: 0 },
+    {
+      gmv: 0,
+      revenue: 0,
+      commission: 0,
+      refunds: 0,
+      vendorDiscount: 0,
+      flashSaleSubsidy: 0,
+      platformVoucherSubsidy: 0,
+      compensationVoucher: 0,
+      platformSubsidy: 0,
+      netPlatformRevenue: 0,
+    },
   );
   return {
     ...totals,
@@ -338,15 +383,32 @@ export function mergeDailyReports(bookings: BookingMetric[], revenue: RevenueMet
     const inProgress = booking?.inProgressOrders != null
       ? numeric(booking.inProgressOrders)
       : Math.max(0, total - completed - cancelled);
+    const commission = money ? numeric(money.platformCommission) : 0;
+    const vendorDiscount = money && money.vendorDiscountAmount != null ? numeric(money.vendorDiscountAmount) : 0;
+    const flashSaleSubsidy = money && money.flashSaleSubsidy != null ? numeric(money.flashSaleSubsidy) : 0;
+    const platformVoucherSubsidy = money && money.platformVoucherSubsidy != null ? numeric(money.platformVoucherSubsidy) : 0;
+    const compensationVoucher = money && money.compensationVoucherAmount != null ? numeric(money.compensationVoucherAmount) : 0;
+    const platformSubsidy = money && money.platformSubsidy != null
+      ? numeric(money.platformSubsidy)
+      : flashSaleSubsidy + platformVoucherSubsidy;
+    const netPlatformRevenue = money && money.netPlatformRevenue != null
+      ? numeric(money.netPlatformRevenue)
+      : commission - platformSubsidy;
     points.push({
       date, bookings: total,
       completed,
       cancelled,
       inProgress,
       revenue: money ? numeric(money.collectedCash) : 0,
-      commission: money ? numeric(money.platformCommission) : 0,
+      commission,
       gmv: money ? numeric(money.gmv) : 0,
       refunds: money ? numeric(money.refunds) : 0,
+      vendorDiscount,
+      flashSaleSubsidy,
+      platformVoucherSubsidy,
+      compensationVoucher,
+      platformSubsidy,
+      netPlatformRevenue,
     });
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
@@ -358,7 +420,17 @@ export function summarizeMetrics(points: DailyMetric[]) {
     bookings: sum.bookings + point.bookings, completed: sum.completed + point.completed,
     cancelled: sum.cancelled + point.cancelled, revenue: sum.revenue + point.revenue,
     commission: sum.commission + point.commission, gmv: sum.gmv + point.gmv, refunds: sum.refunds + point.refunds,
-  }), { bookings: 0, completed: 0, cancelled: 0, revenue: 0, commission: 0, gmv: 0, refunds: 0 });
+    vendorDiscount: sum.vendorDiscount + point.vendorDiscount,
+    flashSaleSubsidy: sum.flashSaleSubsidy + point.flashSaleSubsidy,
+    platformVoucherSubsidy: sum.platformVoucherSubsidy + point.platformVoucherSubsidy,
+    compensationVoucher: sum.compensationVoucher + point.compensationVoucher,
+    platformSubsidy: sum.platformSubsidy + point.platformSubsidy,
+    netPlatformRevenue: sum.netPlatformRevenue + point.netPlatformRevenue,
+  }), {
+    bookings: 0, completed: 0, cancelled: 0, revenue: 0, commission: 0, gmv: 0, refunds: 0,
+    vendorDiscount: 0, flashSaleSubsidy: 0, platformVoucherSubsidy: 0, compensationVoucher: 0,
+    platformSubsidy: 0, netPlatformRevenue: 0,
+  });
 }
 
 export function chartDomain(values: number[]) {

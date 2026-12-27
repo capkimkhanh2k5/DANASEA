@@ -19,9 +19,16 @@ export type DiscountCode = Omit<BaseCode, 'maxUses' | 'usedCount'> & {
   usedCount: number | null;
   serviceId?: string | null;
   sponsorType?: DiscountCodeResponse['sponsorType'];
+  totalBudget?: number | null;
+  spentBudget?: number | null;
+  remainingBudget?: number | null;
 };
 
 export function mapDtoToDiscountCode(d: DiscountCodeResponse): DiscountCode {
+  const totalBudget = d.totalBudget ?? null;
+  const spentBudget = d.spentBudget ?? 0;
+  const remainingBudget =
+    d.remainingBudget ?? (totalBudget != null ? Math.max(0, totalBudget - spentBudget) : null);
   return {
     id: d.id,
     code: d.code,
@@ -37,6 +44,9 @@ export function mapDtoToDiscountCode(d: DiscountCodeResponse): DiscountCode {
     maxUses: d.maxUses ?? null,
     usedCount: d.usedCount ?? null,
     maxUsesPerUser: d.maxUsesPerUser ?? null,
+    totalBudget,
+    spentBudget,
+    remainingBudget,
     validFrom: d.validFrom || '',
     validTo: d.validTo || '',
     isActive: d.isActive,
@@ -51,6 +61,11 @@ export function mapDtoToDiscountCode(d: DiscountCodeResponse): DiscountCode {
 export function usagePercent(promo: DiscountCode) {
   if (promo.usedCount == null || promo.maxUses == null || promo.maxUses <= 0) return null;
   return Math.min(100, Math.round(promo.usedCount / promo.maxUses * 100));
+}
+
+export function budgetPercent(promo: DiscountCode): number | null {
+  if (promo.totalBudget == null || promo.totalBudget <= 0 || promo.spentBudget == null) return null;
+  return Math.min(100, Math.round((promo.spentBudget / promo.totalBudget) * 100));
 }
 
 export function sponsorLabel(promo: DiscountCode) {
@@ -68,8 +83,23 @@ export function isPromotionExpired(promo: DiscountCode): boolean {
   return new Date(promo.validTo).getTime() < Date.now();
 }
 
+export function isPromotionBudgetDepleted(promo: DiscountCode): boolean {
+  if (promo.totalBudget == null || promo.totalBudget <= 0) return false;
+  const spent = promo.spentBudget ?? 0;
+  const remaining = promo.remainingBudget ?? Math.max(0, promo.totalBudget - spent);
+  if (promo.discountType === 'FIXED') {
+    return remaining < promo.discountValue;
+  }
+  return remaining <= 0;
+}
+
 export function isPromotionDepleted(promo: DiscountCode): boolean {
-  return promo.maxUses != null && promo.maxUses > 0 && promo.usedCount != null && promo.usedCount >= promo.maxUses;
+  const usesDepleted =
+    promo.maxUses != null &&
+    promo.maxUses > 0 &&
+    promo.usedCount != null &&
+    promo.usedCount >= promo.maxUses;
+  return usesDepleted || isPromotionBudgetDepleted(promo);
 }
 
 export function promotionStatus(promo: DiscountCode): Exclude<PromotionStatusFilter, 'all'> {
@@ -137,10 +167,116 @@ export type PromotionFormData = {
   maxDiscountAmount: string;
   maxUses: number | null;
   maxUsesPerUser?: string;
+  totalBudget?: string;
   validFrom: string;
   validTo: string;
   isActive: boolean;
 };
+
+export interface VoucherBudgetSummary {
+  totalCount: number;
+  activeCount: number;
+  activePlatformCount: number;
+  totalRedemptions: number;
+  platformSpentBudget: number;
+  cappedPlatformSpentBudget: number;
+  platformAllocatedBudget: number;
+  platformRemainingBudget: number;
+  platformBudgetUtilizationPercent: number;
+  cappedPlatformCount: number;
+  uncappedActivePlatformCount: number;
+}
+
+export function computeVoucherBudgetSummary(promotions: DiscountCode[]): VoucherBudgetSummary {
+  let activeCount = 0;
+  let activePlatformCount = 0;
+  let totalRedemptions = 0;
+  let platformSpentBudget = 0;
+  let cappedPlatformSpentBudget = 0;
+  let platformAllocatedBudget = 0;
+  let cappedPlatformCount = 0;
+  let uncappedActivePlatformCount = 0;
+
+  for (const promo of promotions) {
+    const status = promotionStatus(promo);
+    const isPlatformPromo =
+      promo.scope !== 'VENDOR' &&
+      promo.sponsorType !== 'VENDOR' &&
+      !isCompensationOrPersonalVoucher(promo);
+
+    if (status === 'active') {
+      activeCount++;
+      if (isPlatformPromo) activePlatformCount++;
+    }
+    totalRedemptions += promo.usedCount ?? 0;
+
+    if (isPlatformPromo) {
+      const spent = promo.spentBudget ?? 0;
+      platformSpentBudget += spent;
+      if (promo.totalBudget != null && promo.totalBudget > 0) {
+        platformAllocatedBudget += promo.totalBudget;
+        cappedPlatformSpentBudget += spent;
+        cappedPlatformCount++;
+      } else if (status === 'active' || status === 'upcoming') {
+        uncappedActivePlatformCount++;
+      }
+    }
+  }
+
+  const platformRemainingBudget = Math.max(0, platformAllocatedBudget - cappedPlatformSpentBudget);
+  const platformBudgetUtilizationPercent =
+    platformAllocatedBudget > 0
+      ? Math.min(100, Math.round((cappedPlatformSpentBudget / platformAllocatedBudget) * 100))
+      : 0;
+
+  return {
+    totalCount: promotions.length,
+    activeCount,
+    activePlatformCount,
+    totalRedemptions,
+    platformSpentBudget,
+    cappedPlatformSpentBudget,
+    platformAllocatedBudget,
+    platformRemainingBudget,
+    platformBudgetUtilizationPercent,
+    cappedPlatformCount,
+    uncappedActivePlatformCount,
+  };
+}
+
+export interface VoucherExposureEstimate {
+  hardBudgetCap: number | null;
+  estimatedMaxExposure: number | null;
+  isUnbounded: boolean;
+}
+
+export function estimateVoucherMaxExposure(data: PromotionFormData): VoucherExposureEstimate {
+  const budget = parseOptionalMoneyAmount(data.totalBudget ?? '');
+  const hardBudgetCap = budget !== null && Number.isInteger(budget) && budget >= 1000 ? budget : null;
+
+  let estimatedByUses: number | null = null;
+  if (data.maxUses != null && Number.isInteger(data.maxUses) && data.maxUses > 0) {
+    if (data.discountType === 'FIXED' && Number.isFinite(data.discountValue) && data.discountValue > 0) {
+      estimatedByUses = data.discountValue * data.maxUses;
+    } else if (data.discountType === 'PERCENTAGE') {
+      const cap = parseOptionalMoneyAmount(data.maxDiscountAmount);
+      if (cap !== null && Number.isFinite(cap) && cap > 0) {
+        estimatedByUses = cap * data.maxUses;
+      }
+    }
+  }
+
+  const estimatedMaxExposure =
+    hardBudgetCap != null && estimatedByUses != null
+      ? Math.min(hardBudgetCap, estimatedByUses)
+      : hardBudgetCap ?? estimatedByUses;
+
+  return {
+    hardBudgetCap,
+    estimatedMaxExposure,
+    isUnbounded: estimatedMaxExposure === null,
+  };
+}
 
 export function parseOptionalMoneyAmount(raw: string): number | null {
   const trimmed = raw.trim();
@@ -190,7 +326,8 @@ export function computeNextValidToOnStartChange(newValidFrom: string, currentVal
 
 export function validatePromotionForm(
   data: PromotionFormData,
-  todayVn: string = getVietnamTodayString()
+  todayVn: string = getVietnamTodayString(),
+  currentSpentBudget?: number | null
 ): { valid: boolean; error?: string } {
   if (!data.code.trim()) {
     return { valid: false, error: 'Mã ưu đãi không được để trống' };
@@ -239,6 +376,24 @@ export function validatePromotionForm(
   }
   if (perUser !== null && data.maxUses !== null && perUser > data.maxUses) {
     return { valid: false, error: 'Giới hạn lượt mỗi khách không được vượt quá tổng số lượt dùng' };
+  }
+  const budget = parseOptionalMoneyAmount(data.totalBudget ?? '');
+  if (budget !== null && (!Number.isInteger(budget) || budget < 1000)) {
+    return { valid: false, error: 'Ngân sách tối đa phải là số nguyên từ 1.000 VNĐ trở lên' };
+  }
+  if (budget !== null) {
+    if (data.discountType === 'FIXED' && budget < data.discountValue) {
+      return { valid: false, error: 'Ngân sách tối đa phải lớn hơn hoặc bằng mức giảm cố định' };
+    }
+    if (data.discountType === 'PERCENTAGE') {
+      const maxCap = parseOptionalMoneyAmount(data.maxDiscountAmount);
+      if (maxCap !== null && Number.isFinite(maxCap) && budget < maxCap) {
+        return { valid: false, error: 'Ngân sách tối đa phải lớn hơn hoặc bằng mức giảm tối đa mỗi đơn' };
+      }
+    }
+    if (currentSpentBudget != null && Number.isFinite(currentSpentBudget) && budget < currentSpentBudget) {
+      return { valid: false, error: 'Ngân sách tối đa không được nhỏ hơn số tiền đã chi của mã' };
+    }
   }
   if (data.validFrom && data.validTo && data.validTo < data.validFrom) {
     return { valid: false, error: 'Ngày kết thúc phải từ ngày bắt đầu trở đi' };

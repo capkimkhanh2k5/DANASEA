@@ -348,6 +348,8 @@ class GetRevenueReportUseCaseTest {
         assertThat(item.getDiscountAmount()).isEqualByComparingTo("16000");
         assertThat(item.getCollectedCash()).isEqualByComparingTo("6194000");
         assertThat(item.getPlatformCommission()).isEqualByComparingTo("310500");
+        assertThat(item.getPlatformSubsidy()).isEqualByComparingTo("16000");
+        assertThat(item.getNetPlatformRevenue()).isEqualByComparingTo("294500");
         assertThat(item.getNetVendorPayout()).isEqualByComparingTo("5899500");
     }
 }

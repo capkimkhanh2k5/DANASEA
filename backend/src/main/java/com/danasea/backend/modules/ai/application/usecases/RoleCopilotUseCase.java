@@ -230,6 +230,8 @@ public class RoleCopilotUseCase {
                 assessmentCaseStorePort, transactionRiskReadPort, analyzeTransactionRiskUseCase, assessTextUseCase);
         registerAdminTool("admin_revenue_timeseries", adminAiData, disputeSummaryUseCase,
                 assessmentCaseStorePort, transactionRiskReadPort, analyzeTransactionRiskUseCase, assessTextUseCase);
+        registerAdminTool("admin_voucher_budget_summary", adminAiData, disputeSummaryUseCase,
+                assessmentCaseStorePort, transactionRiskReadPort, analyzeTransactionRiskUseCase, assessTextUseCase);
         registerAdminTool("admin_booking_cancellation_breakdown", adminAiData, disputeSummaryUseCase,
                 assessmentCaseStorePort, transactionRiskReadPort, analyzeTransactionRiskUseCase, assessTextUseCase);
         registerAdminTool("admin_vendor_diagnostics", adminAiData, disputeSummaryUseCase,

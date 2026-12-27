@@ -123,7 +123,7 @@ class HybridFlashSaleStackingTest {
         });
         when(commissionPolicy.resolveCommissionRate(any(), any(), any())).thenReturn(new BigDecimal("0.10"));
         when(redemptionRepo.countByDiscountCodeIdAndCustomerId(any(), any())).thenReturn(0L);
-        when(discountRepo.incrementUsedCount(any())).thenReturn(1);
+        when(discountRepo.reserveUsageAndBudget(any(), any())).thenReturn(1);
     }
 
     @Test

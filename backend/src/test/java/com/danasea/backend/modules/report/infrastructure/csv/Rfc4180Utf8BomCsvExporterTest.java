@@ -61,17 +61,26 @@ class Rfc4180Utf8BomCsvExporterTest {
                         BigDecimal.valueOf(500_000),
                         BigDecimal.valueOf(900_000),
                         BigDecimal.valueOf(7_600_000),
-                        12);
+                        12,
+                        BigDecimal.valueOf(200_000),
+                        BigDecimal.valueOf(500_000),
+                        BigDecimal.valueOf(300_000),
+                        BigDecimal.ZERO,
+                        BigDecimal.valueOf(800_000),
+                        BigDecimal.valueOf(100_000));
 
         byte[] bytes = exporter.exportRevenueReport(List.of(item1), timeRange);
         String csvString = new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8);
 
         assertThat(csvString)
                 .contains(
-                        "Kỳ báo cáo,Tổng giá trị đặt (GMV),Giảm giá,Thực thu từ khách,Tiền hoàn"
-                                + " lại,Hoa hồng sàn,Thực nhận Vendor,Số đơn hàng");
+                        "Kỳ báo cáo,Tổng giá trị đặt (GMV),Giảm giá,Giảm giá Vendor,Trợ giá Flash"
+                                + " Sale,Voucher sàn,Voucher bồi hoàn (truy thu),Thực thu từ"
+                                + " khách,Tiền hoàn lại,Hoa hồng sàn (gộp),Doanh thu ròng sàn,Thực"
+                                + " nhận Vendor,Số đơn hàng");
         assertThat(csvString)
-                .contains("2026-10-01,10000000,1000000,9000000,500000,900000,7600000,12");
+                .contains(
+                        "2026-10-01,10000000,1000000,200000,500000,300000,0,9000000,500000,900000,100000,7600000,12");
         assertThat(csvString).contains("\r\n");
     }
 

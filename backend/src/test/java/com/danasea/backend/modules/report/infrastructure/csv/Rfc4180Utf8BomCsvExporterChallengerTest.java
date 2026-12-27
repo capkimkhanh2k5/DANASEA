@@ -205,10 +205,10 @@ class Rfc4180Utf8BomCsvExporterChallengerTest {
         // gmv: fields[1] = "999999999999999"
         // discountAmount: fields[2] = "0"
         assertThat(fields[2]).isEqualTo("0");
-        // refunds: fields[4] = "0"
-        assertThat(fields[4]).isEqualTo("0");
-        // orderCount: fields[7] = "10000000"
-        assertThat(fields[7]).isEqualTo("10000000");
+        // refunds: fields[8] = "0"
+        assertThat(fields[8]).isEqualTo("0");
+        // orderCount: fields[12] = "10000000"
+        assertThat(fields[12]).isEqualTo("10000000");
     }
 
     @Test
@@ -219,7 +219,7 @@ class Rfc4180Utf8BomCsvExporterChallengerTest {
                 new String(revenueBytes, 3, revenueBytes.length - 3, StandardCharsets.UTF_8);
         assertThat(revenueCsv.split("\r\n")).hasSize(1);
         String[] revenueCols = revenueCsv.replace("\r\n", "").split(",");
-        assertThat(revenueCols).hasSize(8);
+        assertThat(revenueCols).hasSize(13);
 
         byte[] bookingBytes = exporter.exportBookingReport(Collections.emptyList(), timeRange);
         String bookingCsv =

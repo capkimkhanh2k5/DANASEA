@@ -27,6 +27,10 @@ interface ExecutiveDigestBannerProps {
     refunds: number;
     completed: number;
     bookings: number;
+    platformSubsidy?: number;
+    flashSaleSubsidy?: number;
+    platformVoucherSubsidy?: number;
+    netPlatformRevenue?: number;
   };
   payout: number;
   previousSummary?: PeriodRevenueTotals | null;
@@ -76,6 +80,13 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
 }) => {
   const gmv = metrics.gmv;
   const commission = metrics.commission;
+  const flashSaleSubsidy = metrics.flashSaleSubsidy ?? 0;
+  const platformVoucherSubsidy = metrics.platformVoucherSubsidy ?? 0;
+  const platformSubsidy = metrics.platformSubsidy ?? (flashSaleSubsidy + platformVoucherSubsidy);
+  const netPlatformRevenue = metrics.netPlatformRevenue ?? (commission - platformSubsidy);
+  const previousNetPlatformRevenue = previousSummary
+    ? (previousSummary.netPlatformRevenue ?? previousSummary.commission)
+    : undefined;
   const refunds = metrics.refunds;
   const completionRate = metrics.bookings > 0 ? ((metrics.completed / metrics.bookings) * 100).toFixed(1) : '0.0';
 
@@ -112,22 +123,32 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
         </div>
       </div>
 
-      {/* Box 2: Commission + Take Rate */}
+      {/* Box 2: Net Platform Revenue (Gross Commission - Platform Subsidy) */}
       <div className="admin-digest-card">
         <div className="admin-digest-card-head">
           <div className="admin-digest-card-title">
-            <BadgePercent size={15} style={{ color: '#0284C7' }} aria-hidden="true" />
-            <span>Hoa hồng sàn</span>
+            <BadgePercent size={15} style={{ color: netPlatformRevenue < 0 ? '#DC2626' : '#0284C7' }} aria-hidden="true" />
+            <span>Doanh thu ròng</span>
           </div>
         </div>
-        <div className="admin-digest-card-value" style={{ color: '#0284C7' }}>
-          <AnimatedKpiCounter value={commission} formatter={formatVnd} unavailable={isFinancialUnavailable} />
+        <div className="admin-digest-card-value" style={{ color: netPlatformRevenue < 0 ? '#DC2626' : '#0284C7' }}>
+          <AnimatedKpiCounter value={netPlatformRevenue} formatter={formatVnd} unavailable={isFinancialUnavailable} />
         </div>
-        <div className="admin-digest-card-foot">
+        <div className="admin-digest-card-foot" style={{ flexWrap: 'wrap' }}>
           {isFinancialUnavailable ? (
             <span className="admin-digest-card-sub">Chờ dữ liệu báo cáo</span>
           ) : (
-            <DeltaPill current={commission} previous={previousSummary?.commission} />
+            <>
+              <DeltaPill current={netPlatformRevenue} previous={previousNetPlatformRevenue} />
+              <span className="admin-digest-card-sub">
+                Gộp: {formatVnd(commission)}
+                {flashSaleSubsidy > 0 ? ` · Flash Sale: −${formatVnd(flashSaleSubsidy)}` : ''}
+                {platformVoucherSubsidy > 0 ? ` · Voucher sàn: −${formatVnd(platformVoucherSubsidy)}` : ''}
+                {platformSubsidy > 0 && flashSaleSubsidy === 0 && platformVoucherSubsidy === 0
+                  ? ` · Trợ giá: −${formatVnd(platformSubsidy)}`
+                  : ''}
+              </span>
+            </>
           )}
         </div>
       </div>

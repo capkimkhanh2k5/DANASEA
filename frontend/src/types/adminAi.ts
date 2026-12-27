@@ -56,11 +56,46 @@ export interface PlatformDashboardMetrics {
   totalGmv: number;
   netPayout: number;
   platformCommission: number;
+  platformSubsidy?: number;
+  netPlatformRevenue?: number;
+  flashSaleSubsidy?: number;
+  platformVoucherSubsidy?: number;
+  compensationVoucherAmount?: number;
   totalBookings: number;
   activeServices: number;
   activeVendors: number;
   criticalVendorsCount: number;
   operationalAlerts: string[];
+}
+
+export interface VoucherBudgetItem {
+  id: string;
+  code: string;
+  scope: string;
+  sponsorType: string;
+  discountType: string;
+  discountValue: number;
+  maxUses?: number | null;
+  usedCount: number;
+  totalBudget?: number | null;
+  spentBudget: number;
+  remainingBudget?: number | null;
+  active: boolean;
+  budgetExhausted: boolean;
+  validFrom?: string | null;
+  validTo?: string | null;
+}
+
+export interface VoucherBudgetSummary {
+  totalPlatformVouchers: number;
+  activePlatformVouchers: number;
+  cappedPlatformVouchers: number;
+  exhaustedPlatformVouchers: number;
+  totalPlatformSpentBudget: number;
+  totalPlatformAllocatedBudget: number;
+  cappedPlatformSpentBudget: number;
+  remainingAllocatedBudget: number;
+  vouchers: VoucherBudgetItem[];
 }
 
 // ==================== ADMIN COPILOT ====================
@@ -74,6 +109,11 @@ export interface RevenueTimeSeriesItem {
   refunds: number;
   commission: number;
   netVendorPayout: number;
+  platformSubsidy?: number;
+  netPlatformRevenue?: number;
+  flashSaleSubsidy?: number;
+  platformVoucherSubsidy?: number;
+  compensationVoucherAmount?: number;
 }
 
 export interface BookingCancellationBreakdown {

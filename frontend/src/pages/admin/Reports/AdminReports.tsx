@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useCallback, useEffect, useMemo, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   BadgePercent,
@@ -120,7 +120,7 @@ function sum<T>(rows: T[], read: (row: T) => number) {
   }, 0);
 }
 
-function ReportHint({ label, children }: { label: string; children: string }) {
+function ReportHint({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
@@ -275,6 +275,18 @@ export function AdminReports() {
     const gmv = sum(revenueItems, r => r.gmv);
     const collected = sum(revenueItems, r => r.collectedCash);
     const commission = sum(revenueItems, r => r.platformCommission);
+    const vendorDiscount = sum(revenueItems, r => r.vendorDiscountAmount ?? 0);
+    const flashSaleSubsidy = sum(revenueItems, r => r.flashSaleSubsidy ?? 0);
+    const platformVoucherSubsidy = sum(revenueItems, r => r.platformVoucherSubsidy ?? 0);
+    const compensationVoucher = sum(revenueItems, r => r.compensationVoucherAmount ?? 0);
+    const platformSubsidy = sum(
+      revenueItems,
+      r => r.platformSubsidy ?? ((r.flashSaleSubsidy ?? 0) + (r.platformVoucherSubsidy ?? 0)),
+    );
+    const netPlatformRevenue = sum(
+      revenueItems,
+      r => r.netPlatformRevenue ?? (r.platformCommission - (r.platformSubsidy ?? 0)),
+    );
     const refunds = sum(revenueItems, r => r.refunds);
     const payout = sum(revenueItems, r => r.netVendorPayout);
 
@@ -283,12 +295,19 @@ export function AdminReports() {
     const cancelledOrders = sum(bookingItems, b => b.cancelledOrders);
     const cancelRate = !Number.isFinite(totalOrders) || !Number.isFinite(cancelledOrders) ? NaN : totalOrders > 0 ? Math.round((cancelledOrders / totalOrders) * 1000) / 10 : 0;
     const completionRate = !Number.isFinite(totalOrders) || !Number.isFinite(completedOrders) ? NaN : totalOrders > 0 ? Math.round((completedOrders / totalOrders) * 1000) / 10 : 0;
-    const takeRate = !Number.isFinite(collected) || !Number.isFinite(commission) ? NaN : collected > 0 ? Math.round((commission / collected) * 1000) / 10 : 0;
+    const grossTakeRate = !Number.isFinite(gmv) || !Number.isFinite(commission) ? NaN : gmv > 0 ? Math.round((commission / gmv) * 1000) / 10 : 0;
+    const netTakeRate = !Number.isFinite(gmv) || !Number.isFinite(netPlatformRevenue) ? NaN : gmv > 0 ? Math.round((netPlatformRevenue / gmv) * 1000) / 10 : 0;
 
     return {
       gmv,
       collected,
       commission,
+      vendorDiscount,
+      flashSaleSubsidy,
+      platformVoucherSubsidy,
+      compensationVoucher,
+      platformSubsidy,
+      netPlatformRevenue,
       refunds,
       payout,
       totalOrders,
@@ -296,7 +315,8 @@ export function AdminReports() {
       cancelledOrders,
       cancelRate,
       completionRate,
-      takeRate,
+      grossTakeRate,
+      netTakeRate,
     };
   }, [revenueItems, bookingItems]);
 
@@ -320,11 +340,21 @@ export function AdminReports() {
           const first = list[0] as { dataIndex?: number } | undefined;
           const item = first?.dataIndex != null ? revenueItems[first.dataIndex] : undefined;
           if (!item) return '';
+          const flashSale = item.flashSaleSubsidy ?? 0;
+          const platformVoucher = item.platformVoucherSubsidy ?? 0;
+          const compVoucher = item.compensationVoucherAmount ?? 0;
+          const platformSub = item.platformSubsidy ?? (flashSale + platformVoucher);
+          const netRev = item.netPlatformRevenue ?? (item.platformCommission - platformSub);
+          const netColor = netRev < 0 ? '#FDA4AF' : '#34D399';
           return [
             `<div style="font-weight:700;margin-bottom:4px;">Kỳ ${item.periodKey}</div>`,
             `<div>GMV: <strong>${formatVND(item.gmv)}</strong></div>`,
             `<div>Thực thu: <strong>${formatVND(item.collectedCash)}</strong></div>`,
-            `<div>Hoa hồng sàn: <strong style="color:#34D399;">${formatVND(item.platformCommission)}</strong></div>`,
+            `<div>Hoa hồng gộp: <strong>${formatVND(item.platformCommission)}</strong></div>`,
+            ...(flashSale !== 0 ? [`<div>Trợ giá Flash Sale: <strong style="color:#FBBF24">−${formatVND(flashSale)}</strong></div>`] : []),
+            ...(platformVoucher !== 0 ? [`<div>Voucher sàn: <strong style="color:#FBBF24">−${formatVND(platformVoucher)}</strong></div>`] : []),
+            ...(compVoucher !== 0 ? [`<div>Voucher bồi hoàn (truy thu): <strong>${formatVND(compVoucher)}</strong></div>`] : []),
+            `<div>Doanh thu ròng: <strong style="color:${netColor};">${formatVND(netRev)}</strong></div>`,
             `<div>Chi trả đối tác: <strong>${formatVND(item.netVendorPayout)}</strong></div>`,
             `<div>Hoàn tiền: <strong style="color:#FDA4AF;">${formatVND(item.refunds)}</strong></div>`,
           ].join('');
@@ -372,14 +402,17 @@ export function AdminReports() {
           data: revenueItems.map(i => point(i.refunds)),
         },
         {
-          name: 'Hoa hồng sàn',
+          name: 'Doanh thu ròng',
           type: 'line',
           yAxisIndex: 1,
           smooth: true,
           symbolSize: 6,
           lineStyle: { width: 2.5, color: DANASEA_CHART_COLORS.emerald },
           itemStyle: { color: DANASEA_CHART_COLORS.emerald },
-          data: revenueItems.map(i => point(i.platformCommission)),
+          data: revenueItems.map(i => {
+            const sub = i.platformSubsidy ?? ((i.flashSaleSubsidy ?? 0) + (i.platformVoucherSubsidy ?? 0));
+            return point(i.netPlatformRevenue ?? (i.platformCommission - sub));
+          }),
         },
       ],
     };
@@ -706,19 +739,45 @@ export function AdminReports() {
             <article className="admin-digest-card">
               <div className="admin-digest-card-head">
                 <span className="admin-digest-card-title">
-                  <BadgePercent size={15} color="#0284C7" aria-hidden="true" /><span>Hoa hồng sàn</span>
-                  <ReportHint label="hoa hồng sàn">Hoa hồng sàn ghi nhận trong kỳ, đã tính các khoản điều chỉnh khi hoàn tiền.</ReportHint>
+                  <BadgePercent size={15} color={summary.netPlatformRevenue < 0 ? '#DC2626' : '#0284C7'} aria-hidden="true" /><span>Doanh thu ròng</span>
+                  <ReportHint label="doanh thu ròng">
+                    <span style={{ display: 'block' }}>
+                      Doanh thu ròng = Hoa hồng gộp − Trợ giá sàn (không trừ Voucher bồi hoàn lỗi đối tác).
+                    </span>
+                    <span style={{ display: 'block', marginTop: 6 }}>
+                      Hoa hồng gộp: {formatVND(summary.commission)} (Gross {percent(summary.grossTakeRate)})
+                    </span>
+                    {summary.flashSaleSubsidy > 0 && (
+                      <span style={{ display: 'block' }}>
+                        Trợ giá Flash Sale: −{formatVND(summary.flashSaleSubsidy)}
+                      </span>
+                    )}
+                    {summary.platformVoucherSubsidy > 0 && (
+                      <span style={{ display: 'block' }}>
+                        Voucher sàn: −{formatVND(summary.platformVoucherSubsidy)}
+                      </span>
+                    )}
+                    {summary.compensationVoucher > 0 && (
+                      <span style={{ display: 'block' }}>
+                        Voucher bồi hoàn (truy thu): {formatVND(summary.compensationVoucher)}
+                      </span>
+                    )}
+                    <span style={{ display: 'block' }}>
+                      Chi trả đối tác: {formatVND(summary.payout)}
+                    </span>
+                  </ReportHint>
                 </span>
                 <span className="admin-digest-period-pill">
-                  <span>Tỷ lệ {percent(summary.takeRate)}</span>
-                  <ReportHint label="tỷ lệ hoa hồng">Hoa hồng sàn chia cho số tiền thực thu từ khách trong kỳ, tính theo phần trăm.</ReportHint>
+                  <span>Net {percent(summary.netTakeRate)}</span>
+                  <ReportHint label="Net Take Rate">{`Net Take Rate = Doanh thu ròng / GMV (${percent(summary.netTakeRate)}). Gross Take Rate = Hoa hồng gộp / GMV (${percent(summary.grossTakeRate)}).`}</ReportHint>
                 </span>
               </div>
-              <div className="admin-digest-card-value" style={{ color: '#0284C7' }}>
-                <AnimatedKpiCounter value={summary.commission} formatter={formatVND} />
+              <div className="admin-digest-card-value" style={{ color: summary.netPlatformRevenue < 0 ? '#DC2626' : '#0284C7' }}>
+                <AnimatedKpiCounter value={summary.netPlatformRevenue} formatter={formatVND} />
               </div>
               <div className="admin-digest-card-sub">
-                Chi trả ròng đối tác: {formatVND(summary.payout)}
+                Gộp: {formatVND(summary.commission)}
+                {summary.platformSubsidy > 0 ? ` · Trợ giá: −${formatVND(summary.platformSubsidy)}` : ''}
               </div>
             </article>
 

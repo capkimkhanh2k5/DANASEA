@@ -491,6 +491,11 @@ def wrapped(meta,rows,db,apply,hashes,replace_existing=False):
                     FROM fixture_checkin_tokens;""")
             else:
                 inserts.append(f'INSERT INTO public.{table} ({cols}) SELECT {cols} FROM fixture_{table};')
+    inserts.append(
+        "UPDATE public.discount_codes d SET spent_budget = COALESCE(("
+        "SELECT SUM(r.amount_deducted) FROM public.discount_redemptions r "
+        "WHERE r.discount_code_id = d.id), 0);"
+    )
     password_rows=[dict(id=key,password_hash=value) for key,value in hashes.items()]
     password_filter = 'WHERE u.id=r.id' if replace_existing else 'WHERE u.id=r.id AND u.password_hash IS NULL'
     password_sql = (f'UPDATE public.users u SET password_hash=r.password_hash '
@@ -756,6 +761,7 @@ DO $history$ BEGIN
  OR EXISTS(SELECT 1 FROM service_slots WHERE booked_count>capacity OR booked_count<0)
  OR EXISTS(SELECT 1 FROM service_slot_units WHERE booked_count>capacity OR booked_count<0)
  OR EXISTS(SELECT 1 FROM discount_codes c WHERE c.used_count<>(select count(*) from discount_redemptions d where d.discount_code_id=c.id))
+ OR EXISTS(SELECT 1 FROM discount_codes c WHERE c.spent_budget<>coalesce((select sum(d.amount_deducted) from discount_redemptions d where d.discount_code_id=c.id),0))
  OR EXISTS(SELECT 1 FROM payout_requests p LEFT JOIN settlements s ON s.id=p.settlement_id WHERE p.vendor_id IS DISTINCT FROM s.vendor_id)
  OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.flash_sale_allocations'::regclass AND tgname='flash_sale_allocation_guard' AND tgenabled='O')
  THEN RAISE EXCEPTION 'Merged data failed integrity checks'; END IF;

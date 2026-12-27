@@ -1,9 +1,15 @@
 package com.danasea.backend.modules.order.application.usecases;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import jakarta.persistence.criteria.Predicate;
 
@@ -14,6 +20,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.danasea.backend.modules.audit.application.api.AuditLogInternalApi;
 import com.danasea.backend.modules.order.application.DiscountCodeRules;
 import com.danasea.backend.modules.order.application.DiscountConfigurationSupport;
 import com.danasea.backend.modules.order.domain.exceptions.InvalidDiscountException;
@@ -29,15 +36,19 @@ import com.danasea.backend.modules.order.presentation.dtos.UpdateDiscountCodeReq
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaCategoryRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceOptionRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
+import com.danasea.backend.security.infrastructure.SecurityUtils;
 
 @Service
 public class AdminDiscountCodeUseCase {
+
+    private static final ObjectMapper AUDIT_JSON_MAPPER = JsonMapper.builder().build();
 
     private final JpaDiscountCodeRepository discountCodeRepository;
     private final JpaServiceRepository serviceRepository;
     private final JpaCategoryRepository categoryRepository;
     private CommissionPolicyPort commissionPolicyPort;
     private JpaServiceOptionRepository serviceOptionRepository;
+    private AuditLogInternalApi auditLogInternalApi;
 
     @Autowired
     public AdminDiscountCodeUseCase(
@@ -57,6 +68,11 @@ public class AdminDiscountCodeUseCase {
     @Autowired(required = false)
     public void setServiceOptionRepository(JpaServiceOptionRepository serviceOptionRepository) {
         this.serviceOptionRepository = serviceOptionRepository;
+    }
+
+    @Autowired(required = false)
+    public void setAuditLogInternalApi(AuditLogInternalApi auditLogInternalApi) {
+        this.auditLogInternalApi = auditLogInternalApi;
     }
 
     public AdminDiscountCodeUseCase(JpaDiscountCodeRepository discountCodeRepository, JpaServiceRepository serviceRepository) {
@@ -149,12 +165,15 @@ public class AdminDiscountCodeUseCase {
         entity.setMaxUses(request.maxUses());
         entity.setUsedCount(0);
         entity.setMaxUsesPerUser(request.maxUsesPerUser());
+        entity.setTotalBudget(request.totalBudget());
+        entity.setSpentBudget(BigDecimal.ZERO);
         entity.setValidFrom(request.validFrom());
         entity.setValidTo(request.validTo());
         entity.setIsActive(request.isActive() != null ? request.isActive() : true);
 
         validateConfiguration(entity, true);
         DiscountCodeJpaEntity saved = discountCodeRepository.save(entity);
+        recordAudit("DISCOUNT_CODE_CREATED", saved);
         return DiscountCodeResponse.fromEntity(saved);
     }
 
@@ -182,6 +201,7 @@ public class AdminDiscountCodeUseCase {
 
         validateConfiguration(entity, false);
         DiscountCodeJpaEntity saved = discountCodeRepository.save(entity);
+        recordAudit("DISCOUNT_CODE_UPDATED", saved);
         return DiscountCodeResponse.fromEntity(saved);
     }
 
@@ -193,9 +213,32 @@ public class AdminDiscountCodeUseCase {
                 || request.maxUsesPerUser() != null
                 || request.validFrom() != null
                 || request.validTo() != null
+                || request.totalBudget() != null
                 || Boolean.TRUE.equals(request.clearMinOrderAmount())
                 || Boolean.TRUE.equals(request.clearMaxDiscountAmount())
-                || Boolean.TRUE.equals(request.clearMaxUsesPerUser());
+                || Boolean.TRUE.equals(request.clearMaxUsesPerUser())
+                || Boolean.TRUE.equals(request.clearTotalBudget());
+    }
+
+    private void recordAudit(String action, DiscountCodeJpaEntity entity) {
+        if (auditLogInternalApi == null || entity.getId() == null) {
+            return;
+        }
+        SecurityUtils.getCurrentUserId().ifPresent(actorId ->
+                auditLogInternalApi.recordAuditLog(actorId, action, "DISCOUNT_CODE", entity.getId(), buildAuditMetadata(entity)));
+    }
+
+    private static String buildAuditMetadata(DiscountCodeJpaEntity entity) {
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("code", entity.getCode());
+        meta.put("scope", entity.getScope());
+        meta.put("sponsorType", entity.getSponsorType());
+        meta.put("discountType", entity.getDiscountType());
+        meta.put("discountValue", entity.getDiscountValue());
+        meta.put("totalBudget", entity.getTotalBudget() != null ? entity.getTotalBudget() : "UNLIMITED");
+        meta.put("spentBudget", entity.getSpentBudget() != null ? entity.getSpentBudget() : BigDecimal.ZERO);
+        meta.put("isActive", entity.getIsActive());
+        return AUDIT_JSON_MAPPER.writeValueAsString(meta);
     }
 
     private void validateConfiguration(DiscountCodeJpaEntity entity, boolean isCreate) {

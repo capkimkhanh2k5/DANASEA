@@ -3,10 +3,12 @@ package com.danasea.backend.modules.report.application.ports;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.report.domain.models.TimeRange;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -109,5 +111,17 @@ public interface ReportDataPort {
     /** Đếm số sub-order được điều phối đi sớm sang ca khác (actualSlotId != slotId). */
     default long countEarlyDispatchedSubOrders(UUID vendorId, TimeRange timeRange) {
         return 0L;
+    }
+
+    /** Tra cứu trợ giá Flash Sale bất biến theo tập booking_item_id. */
+    default Map<UUID, BigDecimal> findFlashSaleSubsidiesByBookingItemIds(
+            Collection<UUID> bookingItemIds) {
+        return Map.of();
+    }
+
+    /** Tra cứu tập master_order_id áp dụng voucher bồi hoàn lỗi Vendor hoặc voucher thay thế. */
+    default Set<UUID> findCompensationOrReplacementMasterOrderIds(
+            Collection<UUID> masterOrderIds) {
+        return Set.of();
     }
 }

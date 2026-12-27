@@ -379,6 +379,78 @@ class DiscountConcurrencyIntegrationTest extends BaseSecurityIntegrationTest {
         assertThat(refund.getStatus()).isEqualTo(RefundStatus.PENDING);
     }
 
+    @Test
+    void simultaneousCustomersRespectTotalBudgetCap() throws Exception {
+        UUID firstCustomer = newUser("CUSTOMER");
+        UUID secondCustomer = newUser("CUSTOMER");
+        UUID first = newBooking(firstCustomer);
+        UUID second = newBooking(secondCustomer);
+        var code = newCode(10, null, new BigDecimal("20000"));
+        when(commissions.getCommissionRate(any())).thenReturn(new BigDecimal("0.10"));
+        List<String> outcomes =
+                raceWhileVoucherLocked(
+                        code.getId(),
+                        () -> createOutcome(firstCustomer, first, code),
+                        () -> createOutcome(secondCustomer, second, code));
+        assertThat(outcomes).containsExactlyInAnyOrder("SUCCESS", "DISCOUNT_BUDGET_EXHAUSTED");
+        var refreshed = codes.findById(code.getId()).orElseThrow();
+        assertThat(refreshed.getUsedCount()).isEqualTo(1);
+        assertThat(refreshed.getSpentBudget()).isEqualByComparingTo("20000");
+    }
+
+    @Test
+    void cancellationAndExpiryReleaseSpentBudgetExactlyOnceAndAllowReuse() {
+        UUID firstCustomer = newUser("CUSTOMER");
+        UUID secondCustomer = newUser("CUSTOMER");
+        UUID booking1 = newBooking(firstCustomer);
+        UUID booking2 = newBooking(secondCustomer);
+        var code = newCode(10, 1, new BigDecimal("20000"));
+
+        var order1 = create(firstCustomer, booking1, code);
+        assertThat(codes.findById(code.getId()).orElseThrow().getSpentBudget())
+                .isEqualByComparingTo("20000");
+
+        assertThatThrownBy(() -> create(secondCustomer, booking2, code))
+                .isInstanceOf(InvalidDiscountException.class)
+                .extracting(ex -> ((InvalidDiscountException) ex).getErrorCode())
+                .isEqualTo("DISCOUNT_BUDGET_EXHAUSTED");
+
+        cancellation.cancelUnpaidOrder(booking1);
+        cancellation.cancelUnpaidOrder(booking1);
+        reservations.release(order1.id(), code.getId());
+
+        var released = codes.findById(code.getId()).orElseThrow();
+        assertThat(released.getUsedCount()).isZero();
+        assertThat(released.getSpentBudget()).isEqualByComparingTo("0");
+
+        var order2 = create(secondCustomer, booking2, code);
+        assertThat(order2.totalAmount()).isEqualByComparingTo("80000");
+        assertThat(codes.findById(code.getId()).orElseThrow().getSpentBudget())
+                .isEqualByComparingTo("20000");
+
+        // Expiry release after unpaid timeout also restores budget cleanly
+        expiry.handleBookingHoldExpired(new BookingHoldExpiredEvent(booking2, OffsetDateTime.now()));
+        var afterExpiry = codes.findById(code.getId()).orElseThrow();
+        assertThat(afterExpiry.getUsedCount()).isZero();
+        assertThat(afterExpiry.getSpentBudget()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void paidOrderExpiryDoesNotReleaseSpentBudget() {
+        UUID customer = newUser("CUSTOMER");
+        UUID booking = newBooking(customer);
+        var code = newCode(10, 1, new BigDecimal("20000"));
+        var order = create(customer, booking, code);
+        var paid = orders.findById(order.id()).orElseThrow();
+        paid.setStatus(MasterOrderStatus.PAID);
+        orders.saveAndFlush(paid);
+
+        expiry.handleBookingHoldExpired(new BookingHoldExpiredEvent(booking, OffsetDateTime.now()));
+        var refreshed = codes.findById(code.getId()).orElseThrow();
+        assertThat(refreshed.getUsedCount()).isEqualTo(1);
+        assertThat(refreshed.getSpentBudget()).isEqualByComparingTo("20000");
+    }
+
     private MasterOrderDetailResult create(
             UUID customer, UUID booking, DiscountCodeJpaEntity code) {
         return creator.execute(
@@ -500,6 +572,11 @@ class DiscountConcurrencyIntegrationTest extends BaseSecurityIntegrationTest {
     }
 
     private DiscountCodeJpaEntity newCode(Integer maximum, Integer perCustomer) {
+        return newCode(maximum, perCustomer, null);
+    }
+
+    private DiscountCodeJpaEntity newCode(
+            Integer maximum, Integer perCustomer, BigDecimal totalBudget) {
         var code = new DiscountCodeJpaEntity();
         code.setCode("TEST" + UUID.randomUUID().toString().replace("-", ""));
         code.setScope(DiscountScope.PLATFORM);
@@ -509,6 +586,8 @@ class DiscountConcurrencyIntegrationTest extends BaseSecurityIntegrationTest {
         code.setMinOrderAmount(new BigDecimal("50000"));
         code.setMaxUses(maximum);
         code.setMaxUsesPerUser(perCustomer);
+        code.setTotalBudget(totalBudget);
+        code.setSpentBudget(BigDecimal.ZERO);
         return codes.saveAndFlush(code);
     }
 }
