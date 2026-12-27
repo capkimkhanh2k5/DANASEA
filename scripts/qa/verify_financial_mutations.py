@@ -58,7 +58,13 @@ def resolve_classpath(backend_dir: Path) -> str:
     cp_file = target_dir / "test-cp.txt"
     if not cp_file.is_file():
         mvnw = backend_dir / ("mvnw.cmd" if sys.platform == "win32" else "mvnw")
-        cmd = [str(mvnw), "-B", "-q", "dependency:build-classpath", f"-Dmdep.outputFile={cp_file}"]
+        cmd = [
+            str(mvnw),
+            "-B",
+            "-q",
+            "org.apache.maven.plugins:maven-dependency-plugin:build-classpath",
+            f"-Dmdep.outputFile={cp_file}",
+        ]
         subprocess.run(cmd, cwd=str(backend_dir), check=True)
 
     dependency_cp = cp_file.read_text(encoding="utf-8").strip()

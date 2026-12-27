@@ -119,6 +119,28 @@ class MutationClassificationRegressionTest(unittest.TestCase):
             outcome = self.module.execute_mutation_proof(self.module.MUTATIONS[0], Path(__file__).resolve().parents[2] / 'backend', 'unused')
         self.assertIn('Baseline', outcome.get('error', ''))
 
+    def test_resolve_classpath_uses_fully_qualified_dependency_plugin(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            backend_dir = Path(tmp)
+            (backend_dir / "target").mkdir()
+            cp_file = backend_dir / "target" / "test-cp.txt"
+            captured = {}
+
+            def fake_run(cmd, cwd, check):
+                captured["cmd"] = cmd
+                captured["cwd"] = cwd
+                captured["check"] = check
+                cp_file.write_text("/fake/lib/a.jar", encoding="utf-8")
+
+            with patch.object(self.module.subprocess, "run", side_effect=fake_run):
+                cp = self.module.resolve_classpath(backend_dir)
+
+            self.assertIn("org.apache.maven.plugins:maven-dependency-plugin:build-classpath", captured["cmd"])
+            self.assertNotIn("dependency:build-classpath", captured["cmd"])
+            self.assertTrue(captured["check"])
+            self.assertIn("/fake/lib/a.jar", cp)
+
 
 if __name__ == '__main__':
     unittest.main()
