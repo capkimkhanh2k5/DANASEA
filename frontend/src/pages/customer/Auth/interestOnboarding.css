@@ -43,8 +43,7 @@
 }
 
 .interest-onboarding__brand img {
-  background: white;
-  border-radius: 0.55rem;
+  object-fit: contain;
 }
 
 .interest-onboarding__place {
