@@ -47,8 +47,6 @@ public class GetWeatherInfoUseCase {
     public WeatherInfoDto execute(double latitude, double longitude) {
         validateCoordinates(latitude, longitude);
         String locationKey = String.format(Locale.ROOT, "COORD:%.4f:%.4f", latitude, longitude);
-        OffsetDateTime now = OffsetDateTime.now();
-
         Optional<WeatherCache> cachedOpt = weatherCacheRepositoryPort.getLatestByLocation(locationKey);
         if (cachedOpt.isEmpty() && isDefaultLocation(latitude, longitude)) {
             cachedOpt = weatherCacheRepositoryPort.getLatestByLocation(LOCATION_KEY);
@@ -57,10 +55,11 @@ public class GetWeatherInfoUseCase {
         if (cachedOpt.isPresent()) {
             WeatherCache cached = cachedOpt.get();
             OffsetDateTime fetchedAt = cached.getFetchedAt() != null ? cached.getFetchedAt() : cached.getCreatedAt();
-            if (fetchedAt != null) {
-                Duration age = Duration.between(fetchedAt, now);
+            OffsetDateTime checkedAt = OffsetDateTime.now();
+            if (fetchedAt != null && !fetchedAt.isAfter(checkedAt)) {
+                Duration age = Duration.between(fetchedAt, checkedAt);
                 // 1. Fresh cache: <= 30 minutes
-                if (!age.isNegative() && age.compareTo(FRESH_THRESHOLD) <= 0) {
+                if (age.compareTo(FRESH_THRESHOLD) <= 0) {
                     WeatherInfoDto dto = deserialize(cached);
                     enrichMetadata(dto, fetchedAt.toInstant(), false, "OPEN_METEO");
                     return dto;
@@ -69,7 +68,7 @@ public class GetWeatherInfoUseCase {
                 // 2. Stale cache: > 30 mins to <= 2 hours -> Try to refresh first
                 if (age.compareTo(MAX_STALE_THRESHOLD) <= 0) {
                     try {
-                        return fetchAndSave(latitude, longitude, locationKey, now);
+                        return fetchAndSave(latitude, longitude, locationKey);
                     } catch (Exception ex) {
                         log.warn("Weather provider failed for ({}, {}), falling back to stale cache (age: {}m): {}",
                                 latitude, longitude, age.toMinutes(), ex.getMessage());
@@ -83,7 +82,7 @@ public class GetWeatherInfoUseCase {
 
         // 3. No cache or cache older than 2 hours: must fetch from provider
         try {
-            return fetchAndSave(latitude, longitude, locationKey, now);
+            return fetchAndSave(latitude, longitude, locationKey);
         } catch (Exception ex) {
             log.error("Weather provider failed and no valid cache <= 2h available for ({}, {}): {}",
                     latitude, longitude, ex.getMessage());
@@ -91,7 +90,7 @@ public class GetWeatherInfoUseCase {
         }
     }
 
-    private WeatherInfoDto fetchAndSave(double latitude, double longitude, String locationKey, OffsetDateTime now) {
+    private WeatherInfoDto fetchAndSave(double latitude, double longitude, String locationKey) {
         WeatherInfoDto.WeatherData weather = weatherProviderPort.getWeatherByCoordinates(latitude, longitude);
         WeatherInfoDto.MarineData marine = weatherProviderPort.getMarineByCoordinates(latitude, longitude);
 
@@ -104,12 +103,15 @@ public class GetWeatherInfoUseCase {
         if (weather == null || (weather.getWindSpeed() == null && weather.getTemperature() == null && weather.getWeatherCode() == null)) {
             throw new IllegalStateException("Weather provider returned insufficient meteorological data.");
         }
-        Instant sourceTime = weather.getSourceFetchedAt() == null ? now.toInstant() : weather.getSourceFetchedAt();
-        if (marine != null && marine.getSourceFetchedAt() != null && marine.getSourceFetchedAt().isBefore(sourceTime)) {
-            sourceTime = marine.getSourceFetchedAt();
+        Instant checkedAt = Instant.now();
+        Instant weatherTime = weather.getSourceFetchedAt() == null ? checkedAt : weather.getSourceFetchedAt();
+        Instant marineTime = marine == null ? null : marine.getSourceFetchedAt();
+        if (weatherTime.isAfter(checkedAt) || (marineTime != null && marineTime.isAfter(checkedAt))) {
+            throw new IllegalStateException("Weather source timestamp is in the future.");
         }
-        Duration sourceAge = Duration.between(sourceTime, now.toInstant());
-        if (sourceAge.isNegative() || sourceAge.compareTo(MAX_STALE_THRESHOLD) > 0) {
+        Instant sourceTime = marineTime != null && marineTime.isBefore(weatherTime) ? marineTime : weatherTime;
+        Duration sourceAge = Duration.between(sourceTime, checkedAt);
+        if (sourceAge.compareTo(MAX_STALE_THRESHOLD) > 0) {
             throw new IllegalStateException("Weather source data has expired.");
         }
         enrichMetadata(response, sourceTime, sourceAge.compareTo(FRESH_THRESHOLD) > 0, "OPEN_METEO");
