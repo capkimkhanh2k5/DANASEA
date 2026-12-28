@@ -249,6 +249,12 @@ export interface CompareServicesResult {
   limitations: string[];
 }
 
+export interface CustomerInterestTopic {
+  id: string;
+  nameVi: string;
+  nameEn: string;
+}
+
 export interface CustomerPreferenceProfile {
   onboardingPending?: boolean;
   ownerId: string;
@@ -539,6 +545,11 @@ export const aiService = {
    */
   async getPreferences(): Promise<CustomerPreferenceProfile> {
     const res = await apiClient.get<CustomerPreferenceProfile>('/ai/preferences');
+    return res.data;
+  },
+
+  async getInterestTopics(): Promise<CustomerInterestTopic[]> {
+    const res = await apiClient.get<CustomerInterestTopic[]>('/ai/preferences/topics');
     return res.data;
   },
 

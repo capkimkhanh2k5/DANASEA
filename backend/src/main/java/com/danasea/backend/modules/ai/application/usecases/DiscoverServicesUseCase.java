@@ -32,6 +32,7 @@ import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.ai.domain.models.TravelCriteria;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
 import com.danasea.backend.modules.service.application.api.CategoryInterest;
+import com.danasea.backend.modules.service.application.api.TravelInterestTopic;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Option;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.PublishedService;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Query;
@@ -147,11 +148,7 @@ public class DiscoverServicesUseCase {
             if (signals != null && signals.personalizationEnabled()) {
                 String text = TravelQueryParser.normalize(service.name() + " " + service.description() + " " + service.categoryName());
                 for (String interest : signals.interests()) {
-                    UUID categoryId = CategoryInterest.categoryId(interest);
-                    boolean matches = categoryId == null
-                            ? text.contains(TravelQueryParser.normalize(interest))
-                            : categoryId.equals(service.categoryId());
-                    if (matches) baseline += 0.5;
+                    if (matchesInterest(interest, service, text)) baseline += 0.5;
                 }
                 if (signals.wishedServiceIds().contains(service.id())) baseline += 0.35;
                 if (signals.recentlyViewedServiceIds().contains(service.id())) baseline += 0.1;
@@ -271,6 +268,15 @@ public class DiscoverServicesUseCase {
                 budget, context.dayStart(), context.dayEnd(), included, exclusions.stream().distinct().toList(),
                 mode, context.criteria().offset(), rankingInterests.stream().distinct().limit(20).toList(),
                 requestedOptionType, requestedLocation);
+    }
+
+    private boolean matchesInterest(String interest, PublishedService service, String normalizedText) {
+        TravelInterestTopic topic = TravelInterestTopic.forPreference(interest);
+        if (topic != null) return topic.matches(service.categorySlug());
+        UUID categoryId = CategoryInterest.categoryId(interest);
+        return categoryId == null
+                ? normalizedText.contains(TravelQueryParser.normalize(interest))
+                : categoryId.equals(service.categoryId());
     }
 
     private double baseline(TravelContext context, PublishedService service, Double distance) {

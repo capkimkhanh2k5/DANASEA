@@ -112,7 +112,23 @@ class AiSavedItineraryModel {
   });
 }
 
-const categoryInterestPrefix = 'category:';
+class AiInterestTopic {
+  final String id;
+  final String nameVi;
+  final String nameEn;
+
+  const AiInterestTopic({
+    required this.id,
+    required this.nameVi,
+    required this.nameEn,
+  });
+
+  factory AiInterestTopic.fromJson(Map<String, dynamic> json) => AiInterestTopic(
+    id: json['id'] as String,
+    nameVi: json['nameVi'] as String,
+    nameEn: json['nameEn'] as String,
+  );
+}
 
 class AiPreferenceProfileModel {
   final bool onboardingPending;
@@ -722,6 +738,14 @@ class AssistantRepository {
       throw AuthFailure('Không thể tải sở thích cá nhân AI.');
     }
     return _mapPreferences(Map<String, dynamic>.from(body));
+  }
+
+  Future<List<AiInterestTopic>> getInterestTopics() async {
+    final body = await _session.requestJson('/api/ai/preferences/topics');
+    if (body is! List) {
+      throw AuthFailure('Chưa tải được chủ đề sở thích.');
+    }
+    return body.cast<Map<String, dynamic>>().map(AiInterestTopic.fromJson).toList();
   }
 
   /// PUT /api/ai/preferences

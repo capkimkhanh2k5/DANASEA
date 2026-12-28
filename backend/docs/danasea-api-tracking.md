@@ -2,7 +2,7 @@
 
 **Cập nhật:** 09/11/2026 — chuẩn hóa checklist 279 HTTP method/path từ 95 controller.
 
-**Phạm vi kiểm kê:** Đối chiếu 279 tổ hợp HTTP method/path từ 95 controller
+**Phạm vi kiểm kê:** Đối chiếu các phương thức và đường dẫn HTTP khai báo trong controller.
 
 **Quy ước:** Với mục API, `[x]` nghĩa là endpoint đã có trong controller; không đồng nghĩa đã kiểm chứng toàn bộ nghiệp vụ hoặc tích hợp cổng thanh toán thật. Với mục Test, chỉ đánh dấu `[x]` khi có bằng chứng kiểm thử; ghi rõ phạm vi mock, test bị bỏ qua và snapshot kiểm chứng. `[ ]` là việc còn thiếu/chưa xác nhận hoặc chính sách đang chờ thống nhất. Các hạng mục chi trả/hoa hồng và vận hành vendor được người dùng hoãn sang đợt sau, không thuộc phạm vi bổ sung API hiện tại.
 
@@ -549,6 +549,7 @@ Admin gửi `providerRefundId`, `providerAmount` và `providerCurrency` sau khi 
 - [x] GET /api/ai/itineraries/{id}/revisions
 - [x] GET /api/ai/orders/{orderId}/marine-briefing (cẩm nang biển, checklist chuẩn bị đồ và an toàn trước chuyến đi)
 - [x] GET /api/ai/preferences
+- [x] GET /api/ai/preferences/topics (chủ đề sở thích du lịch song ngữ dành cho bước đăng ký)
 - [x] GET /api/ai/review-summaries/{serviceId}
 - [x] GET /api/ai/support/requests
 - [x] GET /api/ai/support/requests/{id}

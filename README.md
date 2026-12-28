@@ -61,7 +61,7 @@ DANASEA combines a conversational LLM accessed through CLIProxyAPI with a local 
 
 ### Customer AI Concierge
 
-- **Discovery and recommendations** — Finds currently bookable activities using date, group size, location, and budget constraints. New customers receive one optional activity selection step after email verification or account creation through Google. They can skip it and continue with standard recommendations. Confirmed choices become ranking signals for the Explore page and the concierge’s recommendation tool.
+- **Discovery and recommendations** — Finds currently bookable activities using date, group size, location, and budget constraints. New customers receive one optional travel-interest step after email verification or account creation through Google. They can skip it and continue with standard recommendations. Confirmed themes, such as nature, relaxation, and adventure, can boost matching experiences across several catalog categories on the Explore page and in concierge recommendations.
 - **Compare and plan** — Compares travel options using current group prices and builds itineraries with slot availability, travel times, and marine weather checks. Saved plans can receive replanning proposals when conditions change.
 - **Book and get support** — Presents booking confirmation cards backed by live price and availability checks. The concierge also explains policies, summarizes verified reviews, and helps customers check orders and prepare for upcoming activities.
 

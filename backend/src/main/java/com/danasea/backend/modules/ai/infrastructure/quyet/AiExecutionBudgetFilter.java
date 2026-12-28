@@ -90,6 +90,7 @@ public class AiExecutionBudgetFilter extends OncePerRequestFilter {
                     || path.startsWith("/api/admin/ai/copilot/conversations")
                     || path.startsWith("/api/ai/itineraries")
                     || "/api/ai/preferences".equals(path)
+                    || "/api/ai/preferences/topics".equals(path)
                     || "/api/admin/ai/assessment-cases".equals(path)
                     || "/api/vendor/ai/review-coaching/history".equals(path)
                     || "/api/vendor/ai/copilot/refunds".equals(path)

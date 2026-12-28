@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import java.text.Normalizer;
 import java.util.Locale;
 import com.danasea.backend.modules.service.application.api.CategoryInterest;
+import com.danasea.backend.modules.service.application.api.TravelInterestTopic;
 import com.danasea.backend.modules.service.application.api.AiCatalogCandidateReadApi;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Query;
 
@@ -155,9 +156,14 @@ public class AiCatalogCandidateReader implements AiCatalogCandidateReadApi {
             List<String> contributions = new ArrayList<>();
             for (int index = 0; index < criteria.rankingInterests().size(); index++) {
                 String interest = criteria.rankingInterests().get(index);
+                TravelInterestTopic topic = TravelInterestTopic.forPreference(interest);
                 UUID categoryId = CategoryInterest.categoryId(interest);
                 String normInterest = normalize(interest);
-                if (categoryId != null) {
+                if (topic != null) {
+                    String key = "interestTopic" + index;
+                    params.put(key, topic.categorySlugs());
+                    contributions.add("case when c.slug in (:" + key + ") then 1 else 0 end");
+                } else if (categoryId != null) {
                     String key = "interestCategory" + index;
                     params.put(key, categoryId);
                     contributions.add("case when s.category_id = :" + key + " then 1 else 0 end");

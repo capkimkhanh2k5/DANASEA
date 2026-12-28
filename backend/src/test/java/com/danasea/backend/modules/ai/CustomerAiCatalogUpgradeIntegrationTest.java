@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -208,6 +209,47 @@ class CustomerAiCatalogUpgradeIntegrationTest extends BaseSecurityIntegrationTes
         assertThat(raw.get(0).path("service").path("id").asText()).isEqualTo(higherRated.toString());
         assertThat(personalized.get(0).path("service").path("id").asText()).isEqualTo(preferred.toString());
         assertThat(personalized.toString()).doesNotContain(unavailable.toString());
+    }
+
+    @Test void oneTravelTopicBoostsBookableServicesAcrossCatalogCategories() throws Exception {
+        var customer = user(owner.toString()).roles("CUSTOMER");
+        mvc.perform(get("/api/ai/preferences/topics").with(customer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(6))
+                .andExpect(jsonPath("$[3].id").value("nature"));
+
+        jdbc.update("""
+                insert into categories(id,name,slug,is_active,requires_safety_cert,created_at,updated_at)
+                values (?,'Reef tours','lan-ngam-san-ho',true,false,now(),now()),
+                       (?,'Paddling','cheo-sup-kayak',true,false,now(),now())
+                on conflict (slug) do nothing
+                """, UUID.randomUUID(), UUID.randomUUID());
+        UUID reef = service("Marine route", 10, 16.123456, 108.234567, 3, false);
+        UUID paddle = service("Morning route", 10, 16.123456, 108.234567, 3, false);
+        UUID full = service("Fully booked route", 0, 16.123456, 108.234567, 5, false);
+        UUID unrelated = service("Top rated route", 10, 16.123456, 108.234567, 4, false);
+        jdbc.update("update services set category_id=(select id from categories where slug='lan-ngam-san-ho') where id in (?,?)", reef, full);
+        jdbc.update("update services set category_id=(select id from categories where slug='cheo-sup-kayak') where id=?", paddle);
+
+        mvc.perform(put("/api/ai/preferences").with(customer).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"expectedVersion":0,"enabled":true,"interests":["topic:does-not-exist"],"exclusions":[]}
+                        """)).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/ai/preferences").with(customer).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"expectedVersion":0,"enabled":true,"interests":["topic:nature"],"exclusions":[]}
+                        """)).andExpect(status().isOk());
+
+        String criteria = """
+                {"partySize":1,"from":"%s","latitude":16.123456,"longitude":108.234567,"radiusKm":0.01,"useSavedPreferences":%s}
+                """;
+        var standard = discover("/api/ai/recommendations", criteria.formatted(date, false)).path("candidates");
+        var personalized = discover("/api/ai/recommendations", criteria.formatted(date, true)).path("candidates");
+        assertThat(standard.get(0).path("service").path("id").asText()).isEqualTo(unrelated.toString());
+        assertThat(List.of(personalized.get(0).path("service").path("id").asText(),
+                personalized.get(1).path("service").path("id").asText()))
+                .containsExactlyInAnyOrder(reef.toString(), paddle.toString());
+        assertThat(personalized.toString()).doesNotContain(full.toString());
     }
 
     @Test void storedExclusionsAffectRecommendationsOnlyWhenCustomerConsentIsEnabled() throws Exception {

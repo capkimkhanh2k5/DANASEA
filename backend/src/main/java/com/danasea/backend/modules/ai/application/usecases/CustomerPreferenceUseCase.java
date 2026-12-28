@@ -20,6 +20,7 @@ import com.danasea.backend.modules.ai.application.ports.CustomerPreferenceStoreP
 import com.danasea.backend.modules.ai.domain.exceptions.AiResourceNotFoundException;
 import com.danasea.backend.modules.ai.domain.exceptions.AiStateConflictException;
 import com.danasea.backend.modules.service.application.api.CustomerServiceActivityReadApi;
+import com.danasea.backend.modules.service.application.api.TravelInterestTopic;
 
 import lombok.RequiredArgsConstructor;
 
@@ -34,7 +35,12 @@ public class CustomerPreferenceUseCase implements CustomerPreferenceReadApi {
     public Profile replace(UUID ownerId, Long expectedVersion, Boolean enabled, List<String> interests, List<String> exclusions) {
         requireOwner(ownerId);
         if (expectedVersion == null || expectedVersion < 0 || enabled == null) throw new IllegalArgumentException("expectedVersion and explicit personalization consent are required");
-        return store.replace(ownerId, expectedVersion, enabled, terms(interests), terms(exclusions));
+        List<String> normalizedInterests = terms(interests);
+        if (normalizedInterests.stream().anyMatch(term -> term.startsWith("topic:")
+                && TravelInterestTopic.forPreference(term) == null)) {
+            throw new IllegalArgumentException("Unknown travel interest topic");
+        }
+        return store.replace(ownerId, expectedVersion, enabled, normalizedInterests, terms(exclusions));
     }
     @Override public Signals load(UUID ownerId) {
         if (ownerId == null) return Signals.disabled();

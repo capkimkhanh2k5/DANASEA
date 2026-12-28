@@ -1916,19 +1916,17 @@ const englishTranslations = <String, String>{
   "Không thể lưu trữ lịch trình.": "Unable to archive itinerary.",
   "Không thể chấp nhận đề xuất điều chỉnh lịch trình.":
       "Unable to accept itinerary proposal.",
-  "Bạn muốn thử trải nghiệm nào?": "What would you like to try?",
-  "Chọn những hoạt động bạn thích. Khi xác nhận, DANASEA sẽ dùng lựa chọn của bạn để cá nhân hóa gợi ý AI.":
-      "Choose the activities you enjoy. Confirming lets DANASEA use your choices to personalize AI recommendations.",
-  "Chưa tải được lựa chọn sở thích.":
-      "Your interest choices could not be loaded.",
-  "Chưa lưu được lựa chọn. Vui lòng thử lại.":
-      "Your choice could not be saved. Please try again.",
-  "Hiện chưa có hoạt động để chọn.": "No activities are available to select.",
-  "Xác nhận sở thích": "Confirm interests",
-  "Tạm thời tiếp tục": "Continue for now",
+  "Bạn thích đi biển theo cách nào?": "What’s your kind of beach day?",
+  "Chọn chủ đề bạn thích để nhận gợi ý hợp gu hơn.":
+      "Choose the topics you enjoy and we’ll suggest experiences that fit.",
+  "Chưa tải được chủ đề sở thích.": "Interest topics could not be loaded.",
+  "Đang tải chủ đề sở thích…": "Loading interest topics…",
+  "Chưa lưu được sở thích. Bạn có thể thử lại.": "Your choices could not be saved. Please try again.",
+  "Có thể chọn nhiều chủ đề": "Choose any that fit",
+  "Đã chọn {0} chủ đề": "{0} selected",
   "Bỏ qua": "Skip",
   "Đang lưu…": "Saving…",
-  "Đã chọn tối đa 20 danh mục.": "You can select up to 20 categories.",
+  "Xác nhận sở thích": "Confirm interests",
   "Không thể tải sở thích cá nhân AI.": "Unable to load AI preferences.",
   "Không thể lưu sở thích cá nhân AI.": "Unable to save AI preferences.",
   "Không thể gửi yêu cầu hỗ trợ AI.": "Unable to submit AI support request.",

@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Compass, Loader2 } from 'lucide-react';
-import { aiService, type CustomerPreferenceProfile } from '../../../services/aiService';
-import { categoryService } from '../../../services/categoryService';
-import type { CategoryDto } from '../../../types/category';
+import { Check } from 'lucide-react';
+import { aiService, type CustomerInterestTopic, type CustomerPreferenceProfile } from '../../../services/aiService';
+import './interestOnboarding.css';
 
-const MAX_INTERESTS = 20;
-
-function selectableCategories(categories: CategoryDto[]): CategoryDto[] {
-  return categories.filter((category) => category.isActive !== false).flatMap((category) => {
-    const children = selectableCategories(category.children ?? []);
-    return children.length ? children : [category];
-  });
-}
+const TOPIC_COVERS: Record<string, string> = {
+  relax: '/images/hero/02-cheo-sup-binh-minh-my-khe.webp',
+  active: '/images/hero/05-lop-hoc-luot-song-my-khe.webp',
+  thrill: '/images/interests/coastal-thrill.webp',
+  nature: '/images/hero/01-lan-ngam-san-ho-sontra.webp',
+  together: '/images/scenes/brandon-mcdonald-_oU62drqdho-unsplash.webp',
+  scenic: '/images/scenes/danny-rienecker-19Dam2dFVC8-unsplash.webp',
+};
 
 interface Props {
   userId: string;
@@ -21,7 +20,7 @@ interface Props {
 
 export function InterestOnboarding({ userId, isEn, onContinue }: Props) {
   const [profile, setProfile] = useState<CustomerPreferenceProfile>();
-  const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [topics, setTopics] = useState<CustomerInterestTopic[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -46,8 +45,8 @@ export function InterestOnboarding({ userId, isEn, onContinue }: Props) {
           return;
         }
         setProfile(current);
-        const choices = await categoryService.getCategories();
-        if (active) setCategories(selectableCategories(choices));
+        const choices = await aiService.getInterestTopics();
+        if (active) setTopics(choices);
       } catch {
         if (active) setError('load');
       } finally {
@@ -84,7 +83,7 @@ export function InterestOnboarding({ userId, isEn, onContinue }: Props) {
       await aiService.updatePreferences({
         expectedVersion: profile.version,
         enabled: true,
-        interests: selected.map((id) => `category:${id}`),
+        interests: selected.map((id) => `topic:${id}`),
         exclusions: profile.exclusions,
       });
       onContinue();
@@ -103,103 +102,103 @@ export function InterestOnboarding({ userId, isEn, onContinue }: Props) {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-5 py-10 sm:py-16 grid place-items-center">
-      {loading ? (
-        <div className="grid justify-items-center gap-4">
-          <p role="status" className="flex items-center gap-3 text-slate-700">
-            <Loader2 aria-hidden="true" className="size-5 animate-spin" />
-            {isEn ? 'Loading your account…' : 'Đang tải thông tin tài khoản…'}
-          </p>
-          <button type="button" onClick={skip} className="min-h-11 rounded-xl px-4 text-sm font-medium text-slate-700 hover:bg-slate-100">
-            {isEn ? 'Skip' : 'Bỏ qua'}
-          </button>
-        </div>
-      ) : (
-        <section className="w-full max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 sm:p-10 shadow-sm" aria-labelledby="interest-title">
-          <Compass aria-hidden="true" className="size-10 text-[#00646f]" />
-          <h1 id="interest-title" ref={title} tabIndex={-1} className="mt-4 text-3xl font-semibold tracking-tight text-slate-900">
-            {isEn ? 'What would you like to try?' : 'Bạn muốn thử trải nghiệm nào?'}
-          </h1>
-          <p className="mt-3 text-slate-600">
-            {isEn
-              ? 'Choose the activities you enjoy. Confirming lets DANASEA use your choices to personalize AI recommendations.'
-              : 'Chọn những hoạt động bạn thích. Khi xác nhận, DANASEA sẽ dùng lựa chọn của bạn để cá nhân hóa gợi ý AI.'}
-          </p>
-          {categories.length > 0 && (
-            <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {categories.map(({ id, name, nameEn }) => {
+    <main className="interest-onboarding">
+      <div className="interest-onboarding__layout">
+        <aside className="interest-onboarding__coast" aria-label={isEn ? 'Da Nang coast' : 'Bờ biển Đà Nẵng'}>
+          <div className="interest-onboarding__brand">
+            <img width="32" height="32" src="/images/danasea-logo-sm.webp" alt="" />
+            <span>DANASEA</span>
+          </div>
+          <span className="interest-onboarding__place">{isEn ? 'Da Nang, Vietnam' : 'Đà Nẵng, Việt Nam'}</span>
+        </aside>
+
+        <section className="interest-onboarding__form" aria-labelledby="interest-title">
+          <header className="interest-onboarding__header">
+            <h1 id="interest-title" ref={title} tabIndex={-1}>
+              {isEn ? 'What’s your kind of beach day?' : 'Bạn thích đi biển theo cách nào?'}
+            </h1>
+            <p id="interest-hint">
+              {isEn
+                ? 'Choose the topics you enjoy and we’ll suggest experiences that fit.'
+                : 'Chọn chủ đề bạn thích để nhận gợi ý hợp gu hơn.'}
+            </p>
+          </header>
+
+          {loading ? (
+            <div className="interest-onboarding__topics" role="status">
+              <span className="sr-only">{isEn ? 'Loading interest topics…' : 'Đang tải chủ đề sở thích…'}</span>
+              {Array.from({ length: 6 }, (_, index) => (
+                <div key={index} aria-hidden="true" className="interest-topic interest-topic--placeholder" />
+              ))}
+            </div>
+          ) : topics.length > 0 && (
+            <div className="interest-onboarding__topics" role="group" aria-labelledby="interest-title" aria-describedby="interest-hint">
+              {topics.map(({ id, nameVi, nameEn }) => {
                 const pressed = selected.includes(id);
                 return (
                   <button
                     key={id}
                     type="button"
                     aria-pressed={pressed}
-                    disabled={saving || (!pressed && selected.length >= MAX_INTERESTS)}
-                    onClick={() => setSelected((values) => pressed ? values.filter((value) => value !== id) : [...values, id])}
-                    className={`flex min-h-12 items-center justify-between gap-2 rounded-xl border px-4 py-3 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00646f] ${pressed ? 'border-[#00646f] bg-teal-50 text-[#00555f]' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}
+                    disabled={saving}
+                    onClick={() => setSelected((values) => values.includes(id) ? values.filter((value) => value !== id) : [...values, id])}
+                    className="interest-topic"
                   >
-                    {isEn ? nameEn || name : name}
-                    {pressed && <Check aria-hidden="true" className="size-4 shrink-0" />}
+                    {TOPIC_COVERS[id] && <img src={TOPIC_COVERS[id]} alt="" />}
+                    <span className="interest-topic__check" aria-hidden="true">
+                      {pressed && <Check size={14} strokeWidth={3} />}
+                    </span>
+                    <span className="interest-topic__label">{isEn ? nameEn : nameVi}</span>
                   </button>
                 );
               })}
             </div>
           )}
-          {selected.length >= MAX_INTERESTS && (
-            <p role="status" className="mt-2 text-sm text-slate-600">
-              {isEn ? 'You can select up to 20 categories.' : 'Đã chọn tối đa 20 danh mục.'}
+
+          {(error || (!loading && topics.length === 0)) && (
+            <p className="interest-onboarding__notice" role="alert">
+              {error === 'save'
+                ? (isEn ? 'Your choices could not be saved. Please try again.' : 'Chưa lưu được sở thích. Bạn có thể thử lại.')
+                : (isEn ? 'Interest topics could not be loaded. You can skip this step.' : 'Chưa tải được chủ đề. Bạn vẫn có thể bỏ qua bước này.')}
             </p>
           )}
-          {error && (
-            <p role="alert" className="mt-5 text-sm text-rose-700">
-              {error === 'load'
-                ? (isEn ? 'Your interest choices could not be loaded.' : 'Chưa tải được lựa chọn sở thích.')
-                : (isEn ? 'Your choice could not be saved. Please try again.' : 'Chưa lưu được lựa chọn. Vui lòng thử lại.')}
+
+          <footer className="interest-onboarding__footer">
+            <p className="interest-onboarding__status" aria-live="polite">
+              {selected.length
+                ? (isEn ? `${selected.length} selected` : `Đã chọn ${selected.length} chủ đề`)
+                : (isEn ? 'Choose any that fit' : 'Có thể chọn nhiều chủ đề')}
             </p>
-          )}
-          {!error && !categories.length && (
-            <p className="mt-5 text-sm text-slate-600">{isEn ? 'No activities are available to select.' : 'Hiện chưa có hoạt động để chọn.'}</p>
-          )}
-          {error === 'save' && (
-            <button type="button" onClick={onContinue} className="mt-2 text-sm font-medium text-teal-800 underline">
-              {isEn ? 'Continue' : 'Tiếp tục'}
-            </button>
-          )}
-          <div className="mt-7 flex flex-wrap justify-end gap-3">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={skip}
-              className="min-h-11 rounded-xl px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-            >
-              {profile ? (isEn ? 'Skip' : 'Bỏ qua') : (isEn ? 'Continue for now' : 'Tạm thời tiếp tục')}
-            </button>
-            {error === 'load' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setLoading(true);
-                  setError(undefined);
-                  setAttempt((value) => value + 1);
-                }}
-                className="min-h-11 rounded-xl border border-teal-700 px-4 font-medium text-teal-800"
-              >
-                {isEn ? 'Retry' : 'Thử lại'}
+            <div className="interest-onboarding__actions">
+              <button type="button" disabled={saving} onClick={skip} className="interest-onboarding__skip">
+                {isEn ? 'Skip' : 'Bỏ qua'}
               </button>
-            )}
-            {categories.length > 0 && (
-              <button
-                type="button"
-                disabled={!selected.length || saving}
-                onClick={() => void confirm()}
-                className="min-h-11 rounded-xl bg-[#00646f] px-5 font-medium text-white hover:bg-[#00555f] disabled:opacity-50"
-              >
-                {saving ? (isEn ? 'Saving…' : 'Đang lưu…') : (isEn ? 'Confirm interests' : 'Xác nhận sở thích')}
-              </button>
-            )}
-          </div>
+              {!loading && (error === 'load' || topics.length === 0) ? (
+                <button
+                  type="button"
+                  className="interest-onboarding__submit"
+                  onClick={() => {
+                    setLoading(true);
+                    setError(undefined);
+                    setAttempt((value) => value + 1);
+                  }}
+                >
+                  {isEn ? 'Retry' : 'Thử lại'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!selected.length || saving || loading}
+                  onClick={() => void confirm()}
+                  className="interest-onboarding__submit"
+                >
+                  {saving ? (isEn ? 'Saving…' : 'Đang lưu…') : (isEn ? 'Confirm interests' : 'Xác nhận sở thích')}
+                </button>
+              )}
+            </div>
+          </footer>
         </section>
-      )}
+      </div>
     </main>
   );
 }

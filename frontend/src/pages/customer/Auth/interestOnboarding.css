@@ -1,0 +1,269 @@
+.interest-onboarding {
+  --interest-ink: #12343b;
+  --interest-muted: #49636b;
+  --interest-teal: #00646f;
+  --interest-accent: #ffdda1;
+  min-height: 100dvh;
+  display: grid;
+  align-items: center;
+  padding: clamp(1rem, 3.5vw, 3rem);
+  background: #eaf2f1;
+  color: var(--interest-ink);
+}
+
+.interest-onboarding__layout {
+  display: grid;
+  grid-template-columns: minmax(14rem, 0.78fr) minmax(0, 1.6fr);
+  width: min(100%, 70rem);
+  margin-inline: auto;
+  background: #fcfdfb;
+  border-radius: 1.75rem;
+  box-shadow: 0 1.25rem 4.5rem #133c401c;
+}
+
+.interest-onboarding__coast {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 2rem;
+  border-radius: 1.75rem 0 0 1.75rem;
+  color: white;
+  background:
+    linear-gradient(180deg, #092a3bd6, transparent 33%, transparent 53%, #0b2739d9),
+    #1d6676 url('/images/scenes/mykhe-danang-1.webp') center / cover;
+}
+
+.interest-onboarding__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+
+.interest-onboarding__brand img {
+  background: white;
+  border-radius: 0.55rem;
+}
+
+.interest-onboarding__place {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.interest-onboarding__form {
+  min-width: 0;
+  padding: clamp(1.5rem, 4vw, 3rem);
+}
+
+.interest-onboarding__header {
+  margin-bottom: 1.4rem;
+}
+
+.interest-onboarding__header h1 {
+  margin: 0;
+  font-size: clamp(1.7rem, 3.3vw, 2.7rem);
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.interest-onboarding__header h1:focus {
+  outline: none;
+}
+
+.interest-onboarding__header p {
+  max-width: 48ch;
+  margin: 0.75rem 0 0;
+  color: var(--interest-muted);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.interest-onboarding__topics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.interest-topic {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: end;
+  min-width: 0;
+  min-height: clamp(6rem, 12vw, 8.1rem);
+  padding: 0.8rem 0.9rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0.85rem;
+  background: #154e59;
+  color: #fff;
+  text-align: start;
+  cursor: pointer;
+}
+
+.interest-topic::before,
+.interest-topic img {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.interest-topic img {
+  z-index: -2;
+  object-fit: cover;
+  transition: transform 220ms ease;
+}
+
+.interest-topic::before {
+  z-index: -1;
+  background: linear-gradient(180deg, #092a3c25 0%, #092a3c42 34%, #071f2ff5 100%);
+}
+
+.interest-topic[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--interest-teal), inset 0 0 0 2px var(--interest-accent);
+}
+
+.interest-topic[aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--interest-accent);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.interest-topic:focus-visible,
+.interest-onboarding__actions button:focus-visible {
+  outline: 3px solid var(--interest-teal);
+  outline-offset: 3px;
+}
+
+.interest-topic:disabled {
+  cursor: wait;
+}
+
+.interest-topic__label {
+  max-width: 100%;
+  font-size: clamp(0.85rem, 1.5vw, 1.04rem);
+  font-weight: 700;
+  line-height: 1.22;
+  text-wrap: balance;
+}
+
+.interest-topic__check {
+  position: absolute;
+  top: 0.52rem;
+  right: 0.52rem;
+  display: grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: #132f42cc;
+}
+
+.interest-topic[aria-pressed="true"] .interest-topic__check {
+  background: var(--interest-accent);
+  border-color: var(--interest-accent);
+  color: var(--interest-ink);
+}
+
+.interest-topic--placeholder {
+  background: #dce9e7;
+  cursor: default;
+}
+
+.interest-topic--placeholder::before { content: none; }
+
+.interest-onboarding__notice {
+  margin-top: 1rem;
+  color: #8e342d;
+  font-size: 0.875rem;
+}
+
+.interest-onboarding__footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  margin-top: 1.35rem;
+  padding-top: 1rem;
+  border-top: 1px solid #dbe7e4;
+}
+
+.interest-onboarding__status {
+  margin: 0;
+  color: var(--interest-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.interest-onboarding__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-inline-start: auto;
+}
+
+.interest-onboarding__actions button {
+  min-height: 2.75rem;
+  padding: 0.55rem 0.9rem;
+  border-radius: 0.65rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.interest-onboarding__skip { color: var(--interest-teal); }
+
+.interest-onboarding__submit {
+  background: var(--interest-teal);
+  color: #fff;
+}
+
+.interest-onboarding__submit:disabled {
+  background: #e2ebe8;
+  color: #4b646b;
+}
+
+@media (hover: hover) {
+  .interest-topic:not(:disabled):hover img { transform: scale(1.055); }
+  .interest-onboarding__skip:not(:disabled):hover { background: #eaf2ef; }
+  .interest-onboarding__submit:not(:disabled):hover { background: #054e56; }
+}
+
+@media (max-width: 767px) {
+  .interest-onboarding { align-items: start; padding: 0.75rem; }
+  .interest-onboarding__layout { grid-template-columns: minmax(0, 1fr); border-radius: 1.1rem; }
+  .interest-onboarding__coast {
+    min-height: 5.1rem;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.9rem 1rem;
+    border-radius: 1.1rem 1.1rem 0 0;
+    background-position: center, center 54%;
+    background-image: linear-gradient(90deg, #092a3bcf, #092a3b72), url('/images/scenes/mykhe-danang-1.webp');
+  }
+  .interest-onboarding__form { padding: 1.2rem 1rem; }
+  .interest-onboarding__topics { gap: 0.62rem; }
+  .interest-topic { padding: 0.65rem; }
+}
+
+@media (max-width: 360px) {
+  .interest-onboarding__place { display: none; }
+  .interest-onboarding__actions { margin-inline-start: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interest-topic img { transition: none; }
+  .interest-topic:not(:disabled):hover img { transform: none; }
+}
