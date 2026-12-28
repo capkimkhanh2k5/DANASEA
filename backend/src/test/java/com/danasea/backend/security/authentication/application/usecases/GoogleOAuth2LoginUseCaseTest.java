@@ -80,6 +80,7 @@ class GoogleOAuth2LoginUseCaseTest {
         assertEquals("refresh-token-456", result.refreshToken());
         assertEquals("user@example.com", result.email());
         assertEquals("CUSTOMER", result.role());
+        assertFalse(result.newAccount());
 
         verify(accountInternalApi).saveRefreshToken(any(RefreshToken.class));
         verify(accountInternalApi, never()).saveUser(any(User.class));
@@ -116,6 +117,7 @@ class GoogleOAuth2LoginUseCaseTest {
         assertEquals("new-refresh-token", result.refreshToken());
         assertEquals("newuser@example.com", result.email());
         assertEquals("CUSTOMER", result.role());
+        assertTrue(result.newAccount());
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
         verify(accountInternalApi).saveUser(userCaptor.capture());

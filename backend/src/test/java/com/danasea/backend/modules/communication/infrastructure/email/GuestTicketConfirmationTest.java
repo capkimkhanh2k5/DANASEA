@@ -27,7 +27,7 @@ import com.danasea.backend.modules.vendor.infrastructure.persistence.repositorie
 class GuestTicketConfirmationTest {
     private final JpaMasterOrderRepository orders = mock(JpaMasterOrderRepository.class);
     private final JpaSubOrderRepository items = mock(JpaSubOrderRepository.class);
-    private final UUID id = UUID.randomUUID();
+    private final UUID id = UUID.fromString("00000000-0000-0000-0000-000000000011");
     private final String email = System.getProperty("test.guest.address", "guest@example.test");
     private final MasterOrderJpaEntity order = new MasterOrderJpaEntity();
     private final SubOrderJpaEntity item = new SubOrderJpaEntity();
@@ -105,7 +105,7 @@ class GuestTicketConfirmationTest {
         var renderer = new BookingEmailRenderer(orders, items, mock(JpaRefundRepository.class),
                 mock(JpaServiceRepository.class), mock(JpaServiceSlotRepository.class), config);
         order.setTotalAmount(java.math.BigDecimal.valueOf(765432));
-        item.setId(UUID.randomUUID());
+        item.setId(UUID.fromString("00000000-0000-0000-0000-000000000022"));
         item.setSubtotalAmount(order.getTotalAmount());
         var qr = mock(GenerateCheckinQrUseCase.class);
         org.springframework.test.util.ReflectionTestUtils.setField(renderer, "generateCheckinQrUseCase", qr);
@@ -122,10 +122,11 @@ class GuestTicketConfirmationTest {
         worker.processIndividualEmail(ticket.getId(), EmailDeliveryMode.CAPTURE);
         assertThat(captured).hasSize(1);
         assertThat(captured.get(0).to()).isEqualTo(email);
+        // Check the amount, not a short prefix that can appear in a random order code.
         assertThat(captured.get(0).htmlBody()).contains("cid:danasea-qr", "cid:danasea-logo")
-                .doesNotContain("api.qrserver.com", "qa-ticket", "765", "profile/orders");
+                .doesNotContain("api.qrserver.com", "qa-ticket", "765.432", "765,432", "765432", "profile/orders");
         assertThat(captured.get(0).inlineAssets()).containsKey("danasea-qr");
-        assertThat(captured.get(0).textBody()).doesNotContain("765", "profile/orders");
+        assertThat(captured.get(0).textBody()).doesNotContain("765.432", "765,432", "765432", "profile/orders");
         verify(qr).execute(item.getId(), order.getCustomerId());
         verifyNoInteractions(smtp);
     }

@@ -7,5 +7,10 @@ public record LoginResult (
     String refreshToken,
     UUID userId,
     String email,
-    String role
-){}
+    String role,
+    boolean newAccount
+) {
+    public LoginResult(String accessToken, String refreshToken, UUID userId, String email, String role) {
+        this(accessToken, refreshToken, userId, email, role, false);
+    }
+}

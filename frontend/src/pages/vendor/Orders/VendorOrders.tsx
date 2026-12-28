@@ -1,3 +1,5 @@
+import { formatVnd } from "../../../utils/formatVnd";
+import { MoneyAmount } from "../../../components/common/MoneyAmount";
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { createPortal } from "react-dom";
@@ -6,6 +8,7 @@ import { vendorService } from "../../../services/vendorService";
 import { formatVietnamIsoDate } from "../../../utils/analyticsDateRange";
 import { 
   AtlasPageHeader, 
+  AtlasFinancialGrid,
   AtlasMetricCard, 
   AtlasSegmentedTabs, 
   AtlasBadge, 
@@ -944,10 +947,10 @@ export function VendorOrders() {
         )}
 
         {/* 4-Card Summary Strip (Atlas Orders Standard) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <AtlasFinancialGrid columns={4}>
           <AtlasMetricCard
             label="Tổng doanh thu"
-            value={`${totalGrossRevenue.toLocaleString("vi-VN")} đ`}
+            value={<MoneyAmount amount={totalGrossRevenue} fit />}
           />
           <AtlasMetricCard
             label="Tổng số đơn"
@@ -955,14 +958,14 @@ export function VendorOrders() {
           />
           <AtlasMetricCard
             label="Giá trị trung bình"
-            value={`${avgOrderValue.toLocaleString("vi-VN")} đ`}
+            value={<MoneyAmount amount={avgOrderValue} fit />}
           />
           <AtlasMetricCard
             label="Chờ thanh toán"
             value={countPending}
             accent={countPending > 0 ? "amber" : undefined}
           />
-        </div>
+        </AtlasFinancialGrid>
 
         {/* Unified Card Container (Atlas Orders Card Architecture) */}
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col">
@@ -1174,13 +1177,13 @@ export function VendorOrders() {
 
                         {/* 6. TOTAL (Tổng tiền - Single line tabular-nums) */}
                         <td className="py-3.5 px-4 text-right whitespace-nowrap tabular-nums font-bold text-sm text-slate-900">
-                          {order.totalAmount.toLocaleString("vi-VN")} đ
+                          {formatVnd(order.totalAmount)}
                         </td>
 
                         {/* Net Amount if toggled */}
                         {showFinancials && (
                           <td className="py-3.5 px-4 text-right whitespace-nowrap font-mono font-bold text-sm text-slate-900">
-                            {order.isSubOrder ? order.payoutAmount.toLocaleString("vi-VN") + " đ" : "—"}
+                            {order.isSubOrder ? formatVnd(order.payoutAmount) : "—"}
                           </td>
                         )}
 
@@ -1413,7 +1416,7 @@ export function VendorOrders() {
                 <div className="flex justify-between text-slate-600">
                   <span>Số lượng vé xuất bến:</span>
                   <strong className="text-slate-900 font-mono font-medium">
-                    {drawerOrder.guestCount} vé × {drawerOrder.unitPrice.toLocaleString("vi-VN")} đ
+                    {drawerOrder.guestCount} vé × {formatVnd(drawerOrder.unitPrice)}
                   </strong>
                 </div>
                 {(drawerOrder.platformDiscountAmount > 0 ||
@@ -1422,7 +1425,7 @@ export function VendorOrders() {
                   <div className="flex justify-between text-slate-600">
                     <span>Giá trị đơn gốc (Subtotal):</span>
                     <span className="font-mono font-medium tabular-nums text-slate-900">
-                      {drawerOrder.subtotalAmount.toLocaleString("vi-VN")} đ
+                      {formatVnd(drawerOrder.subtotalAmount)}
                     </span>
                   </div>
                 )}
@@ -1430,7 +1433,7 @@ export function VendorOrders() {
                   <div className="flex justify-between text-slate-600">
                     <span>Mã giảm giá đối tác:</span>
                     <span className="text-rose-600 font-medium font-mono tabular-nums">
-                      -{drawerOrder.vendorDiscountAmount.toLocaleString("vi-VN")} đ
+                      -{formatVnd(drawerOrder.vendorDiscountAmount)}
                     </span>
                   </div>
                 )}
@@ -1438,14 +1441,14 @@ export function VendorOrders() {
                   <div className="flex justify-between text-slate-600">
                     <span>Trợ giá từ sàn (Flash Sale / Voucher sàn):</span>
                     <span className="text-slate-700 font-medium font-mono tabular-nums">
-                      -{drawerOrder.platformDiscountAmount.toLocaleString("vi-VN")} đ
+                      -{formatVnd(drawerOrder.platformDiscountAmount)}
                     </span>
                   </div>
                 )}
                 <div className="flex justify-between text-slate-600">
                   <span>Khách hàng thanh toán:</span>
                   <strong className="font-mono text-sm text-slate-900 tabular-nums">
-                    {drawerOrder.totalAmount.toLocaleString("vi-VN")} đ
+                    {formatVnd(drawerOrder.totalAmount)}
                   </strong>
                 </div>
                 <div className="flex justify-between text-slate-600">
@@ -1454,21 +1457,21 @@ export function VendorOrders() {
                     {drawerOrder.commissionRate > 0 ? ` (${drawerOrder.commissionRate}%)` : ""}:
                   </span>
                   <span className="text-rose-600 font-medium font-mono tabular-nums">
-                    -{drawerOrder.commissionAmount.toLocaleString("vi-VN")} đ
+                    -{formatVnd(drawerOrder.commissionAmount)}
                   </span>
                 </div>
                 {drawerOrder.platformDiscountAmount > 0 && (
                   <div className="flex justify-between text-slate-600">
                     <span>Sàn hoàn bù trợ giá:</span>
                     <span className="text-emerald-700 font-medium font-mono tabular-nums">
-                      +{drawerOrder.platformDiscountAmount.toLocaleString("vi-VN")} đ
+                      +{formatVnd(drawerOrder.platformDiscountAmount)}
                     </span>
                   </div>
                 )}
                 <div className="pt-2 border-t border-slate-100 flex justify-between items-baseline">
                   <span className="font-semibold text-slate-800 text-xs">Thực nhận về đối tác (Net):</span>
                   <strong className="font-mono text-base font-bold text-slate-900 tabular-nums">
-                    {drawerOrder.payoutAmount.toLocaleString("vi-VN")} đ
+                    {formatVnd(drawerOrder.payoutAmount)}
                   </strong>
                 </div>
               </div>

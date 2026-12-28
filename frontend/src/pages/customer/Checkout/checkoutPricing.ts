@@ -5,10 +5,6 @@ import type {
   PublicDiscountCodeResponse,
 } from '../../../types/order';
 
-export function formatVndInt(amount?: number | null): string {
-  return Math.round(amount ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 0 });
-}
-
 export function unwrapPublicPlatformVouchers(
   payload: PublicDiscountCodePageResponse | PublicDiscountCodeResponse[] | null | undefined
 ): PublicDiscountCodeResponse[] {

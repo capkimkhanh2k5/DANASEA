@@ -112,13 +112,17 @@ class AiSavedItineraryModel {
   });
 }
 
+const categoryInterestPrefix = 'category:';
+
 class AiPreferenceProfileModel {
+  final bool onboardingPending;
   final int version;
   final bool enabled;
   final List<String> interests;
   final List<String> exclusions;
 
   const AiPreferenceProfileModel({
+    this.onboardingPending = false,
     required this.version,
     required this.enabled,
     required this.interests,
@@ -436,6 +440,7 @@ class AssistantRepository {
       method: 'POST',
       data: <String, dynamic>{
         'query': query.trim(),
+        if (mode == 'RECOMMENDATION') 'useSavedPreferences': true,
         if (partySize != null) 'partySize': partySize,
         if (totalBudget != null) 'totalBudget': totalBudget,
         'weatherSafeOnly': weatherSafeOnly,
@@ -735,7 +740,6 @@ class AssistantRepository {
         'interests': interests,
         'exclusions': exclusions,
       },
-      retry: false,
       authenticated: true,
     );
     if (body is! Map) {
@@ -970,7 +974,8 @@ class AssistantRepository {
     }
     return AiPreferenceProfileModel(
       version: _asInt(map['version']) ?? 0,
-      enabled: map['enabled'] != false,
+      enabled: map['enabled'] == true,
+      onboardingPending: map['onboardingPending'] == true,
       interests: interests,
       exclusions: exclusions,
     );

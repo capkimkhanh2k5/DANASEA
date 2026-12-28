@@ -29,7 +29,12 @@ void main() {
           req.response.write(jsonEncode({'message': 'Invalid Google token'}));
         } else {
           req.response.cookies.add(Cookie('refresh_token', 'google-refresh'));
-          req.response.write(jsonEncode({'accessToken': 'google-access'}));
+          req.response.write(
+            jsonEncode({
+              'accessToken': 'google-access',
+              'newAccount': body['idToken'] == 'google-id-token',
+            }),
+          );
         }
       } else if (req.uri.path == '/api/users/me') {
         expect(req.method, 'GET');
@@ -53,7 +58,7 @@ void main() {
     () async {
       auth.pendingName = 'Stale registration name';
       auth.pendingVerification = true;
-      await auth.loginWithGoogle('google-id-token');
+      expect(await auth.loginWithGoogle('google-id-token'), isTrue);
       expect(auth.pendingVerification, isFalse);
       expect(auth.pendingName, isNull);
       expect(auth.profile?['fullName'], 'Google Name');
@@ -68,7 +73,7 @@ void main() {
     },
   );
   test('Rejected Google token leaves no authenticated session', () async {
-    await auth.loginWithGoogle('valid');
+    expect(await auth.loginWithGoogle('valid'), isFalse);
     await expectLater(
       auth.loginWithGoogle('rejected'),
       throwsA(isA<AuthFailure>()),

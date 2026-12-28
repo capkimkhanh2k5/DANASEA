@@ -78,7 +78,8 @@ class UserLockTokenRevocationIntegrationTest {
                 refreshTokenRepository,
                 userMapper,
                 refreshTokenMapper,
-                mock(CacheManager.class));
+                mock(CacheManager.class),
+                mock(org.springframework.context.ApplicationEventPublisher.class));
 
         auditLogAdapter = new AuditLogAdapter(auditLogRepository, auditLogMapper);
         AuditLogInternalService auditLogInternalService = new AuditLogInternalService(

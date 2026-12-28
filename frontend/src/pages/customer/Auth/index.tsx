@@ -9,6 +9,7 @@ import { authService } from "../../../services/authService";
 import { syncProfile } from "../../../services/sessionService";
 import { clearAuthTransitionState, resolveSafeReturnTo } from "../../../services/sessionEvents";
 import { GoogleLoginButton } from "../../../components/customer/GoogleLoginButton";
+import { InterestOnboarding } from "./InterestOnboarding";
 import type { User, Role } from "../../../types";
 import {
   LogIn,
@@ -126,6 +127,7 @@ export function Auth() {
   const accessToken = useAuthStore(state => state.accessToken);
   const hydrated = useAuthHydrated();
   const [isAuthFlowActive, setIsAuthFlowActive] = useState(false);
+  const [onboardingDestination, setOnboardingDestination] = useState<string | null>(null);
   const setAuth = useAuthStore(state => state.setAuth);
   const setPendingToken = useAuthStore(state => state.setPendingToken);
 
@@ -410,9 +412,11 @@ export function Auth() {
       setToastMessage(isEn ? "Google sign-in successful" : "Đăng nhập Google thành công");
       setShowSuccessToast(true);
 
-      setTimeout(() => {
-        navigate(destination, { replace: true });
-      }, 1200);
+      if (userModel.role === 'CUSTOMER' && authRes.newAccount) {
+        setOnboardingDestination(destination);
+      } else {
+        setTimeout(() => navigate(destination, { replace: true }), 1200);
+      }
     } catch (caught: unknown) {
       setIsAuthFlowActive(false);
       const err = caught as HttpRequestError;
@@ -625,6 +629,7 @@ export function Auth() {
 
     try {
       await authService.verifyOtp({ code: cleanOtp });
+      setOtpSessionExpiresAt(null);
 
       if (pendingUser) {
         setIsAuthFlowActive(true);
@@ -652,9 +657,11 @@ export function Auth() {
       setToastMessage(isEn ? 'Registered & Activated successfully!' : 'Đăng ký & Kích hoạt thành công!');
       setShowSuccessToast(true);
 
-      setTimeout(() => {
-        navigate(destination, { replace: true });
-      }, 1200);
+      if (syncedUser?.role === 'CUSTOMER') {
+        setOnboardingDestination(destination);
+      } else {
+        setTimeout(() => navigate(destination, { replace: true }), 1200);
+      }
     } catch (caught: unknown) {
       setIsAuthFlowActive(false);
       const err = caught as HttpRequestError;
@@ -862,9 +869,20 @@ export function Auth() {
     }
   };
 
-  if (hydrated && isAuthenticated && user?.role && accessToken && !isAuthFlowActive) {
-    const destination = getLoginDestination(user.role, paymentReturnTo, returnTo, returnToUserId, user.id);
-    return <Navigate to={destination} replace />;
+  if (hydrated && isAuthenticated && user?.role && accessToken) {
+    if (user.role === 'CUSTOMER' && onboardingDestination) {
+      return (
+        <InterestOnboarding
+          key={user.id}
+          userId={user.id}
+          isEn={isEn}
+          onContinue={() => navigate(onboardingDestination, { replace: true })}
+        />
+      );
+    }
+    if (!isAuthFlowActive) {
+      return <Navigate to={getLoginDestination(user.role, paymentReturnTo, returnTo, returnToUserId, user.id)} replace />;
+    }
   }
 
   return (

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 
 import java.text.Normalizer;
 import java.util.Locale;
+import com.danasea.backend.modules.service.application.api.CategoryInterest;
 import com.danasea.backend.modules.service.application.api.AiCatalogCandidateReadApi;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Query;
 
@@ -153,8 +154,14 @@ public class AiCatalogCandidateReader implements AiCatalogCandidateReadApi {
         if (criteria.rankingInterests() != null && !criteria.rankingInterests().isEmpty() && !"NEARBY".equals(criteria.mode())) {
             List<String> contributions = new ArrayList<>();
             for (int index = 0; index < criteria.rankingInterests().size(); index++) {
-                String normInterest = normalize(criteria.rankingInterests().get(index));
-                if ("sup".equals(normInterest)) {
+                String interest = criteria.rankingInterests().get(index);
+                UUID categoryId = CategoryInterest.categoryId(interest);
+                String normInterest = normalize(interest);
+                if (categoryId != null) {
+                    String key = "interestCategory" + index;
+                    params.put(key, categoryId);
+                    contributions.add("case when s.category_id = :" + key + " then 1 else 0 end");
+                } else if ("sup".equals(normInterest)) {
                     String key = "interestSup" + index;
                     params.put(key, "(^|[^a-z0-9])sup([^a-z0-9]|$)");
                     contributions.add("case when " + regexPredicate(serviceText, key) + " then 1 else 0 end");

@@ -1,7 +1,8 @@
+import { MoneyAmount } from "../../../components/common/MoneyAmount";
+import { formatVnd } from "../../../utils/formatVnd";
 import { BookingStepper } from "../../../components/customer/BookingStepper";
 import {
   computeCheckoutPricing,
-  formatVndInt,
   isPlatformVoucherDisabled,
 } from "./checkoutPricing";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -1417,7 +1418,7 @@ function CheckoutSession() {
                           <div className="flex items-center justify-between gap-1">
                             <span className="text-[11px] text-slate-500 truncate">{location}</span>
                             <span className="font-bold text-xs sm:text-sm text-slate-900 tabular-nums">
-                              {formatVndInt(item.unitPrice * item.quantity)}₫
+                              {formatVnd(Math.round(item.unitPrice * item.quantity))}
                             </span>
                           </div>
                           <h4 className="font-semibold text-xs sm:text-sm text-slate-900 leading-tight mt-0.5 truncate">
@@ -1428,8 +1429,8 @@ function CheckoutSession() {
                           </p>
                           <p className="text-xs text-slate-500 mt-0.5">
                             {isPackage
-                              ? `${item.quantity} ${isEn ? (item.quantity > 1 ? 'packages' : 'package') : 'gói'} (${paxCount} ${isEn ? (paxCount > 1 ? 'guests' : 'guest') : 'khách'}) × ${formatVndInt(item.unitPrice)}₫`
-                              : `${item.quantity} ${isEn ? (item.quantity > 1 ? 'guests' : 'guest') : 'khách'} × ${formatVndInt(item.unitPrice)}₫`}
+                              ? `${item.quantity} ${isEn ? (item.quantity > 1 ? 'packages' : 'package') : 'gói'} (${paxCount} ${isEn ? (paxCount > 1 ? 'guests' : 'guest') : 'khách'}) × ${formatVnd(Math.round(item.unitPrice))}`
+                              : `${item.quantity} ${isEn ? (item.quantity > 1 ? 'guests' : 'guest') : 'khách'} × ${formatVnd(Math.round(item.unitPrice))}`}
                           </p>
                         </div>
                       </div>
@@ -1455,7 +1456,7 @@ function CheckoutSession() {
                       <div className="flex items-center gap-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                         <span className="font-bold text-emerald-900">{appliedPromoCode}</span>
-                        <span className="text-emerald-700">(-{formatVndInt(discountAmount)}₫)</span>
+                        <span className="text-emerald-700">(-{formatVnd(Math.round(discountAmount))})</span>
                       </div>
                       <button
                         onClick={handleRemovePromo}
@@ -1494,32 +1495,32 @@ function CheckoutSession() {
                 <div className="flex flex-col gap-2 pt-3 border-t border-slate-100 text-xs text-slate-600">
                   {flashSaleDiscountAmount > 0 ? (
                     <>
-                      <div className="flex justify-between items-center text-sm">
+                      <div className="flex flex-wrap justify-between items-baseline gap-x-3 gap-y-1 text-sm">
                         <span>{isEn ? "Original Price" : "Giá gốc"}</span>
                         <span className="text-slate-900 font-semibold tabular-nums">
-                          {formatVndInt(preFlashSaleTotal)}₫
+                          {formatVnd(Math.round(preFlashSaleTotal))}
                         </span>
                       </div>
-                      <div className="flex justify-between items-center text-sm text-rose-600 font-bold">
+                      <div className="flex flex-wrap justify-between items-baseline gap-x-3 gap-y-1 text-sm text-rose-600 font-bold">
                         <span>{isEn ? "Flash Sale Discount" : "Ưu đãi Flash Sale"}</span>
-                        <span className="tabular-nums">-{formatVndInt(flashSaleDiscountAmount)}₫</span>
+                        <span className="tabular-nums">-{formatVnd(Math.round(flashSaleDiscountAmount))}</span>
                       </div>
                     </>
                   ) : (
-                    <div className="flex justify-between items-center text-sm">
+                    <div className="flex flex-wrap justify-between items-baseline gap-x-3 gap-y-1 text-sm">
                       <span>{isEn ? "Subtotal" : "Tạm tính"}</span>
                       <span className="text-slate-900 font-semibold tabular-nums">
-                        {formatVndInt(rawTotal)}₫
+                        {formatVnd(Math.round(rawTotal))}
                       </span>
                     </div>
                   )}
                   {appliedPromoCode && (
-                    <div className="flex justify-between items-center text-sm text-emerald-700 font-bold">
+                    <div className="flex flex-wrap justify-between items-baseline gap-x-3 gap-y-1 text-sm text-emerald-700 font-bold">
                       <span>{isEn ? `Promo Discount (${appliedPromoCode})` : `Mã giảm giá (${appliedPromoCode})`}</span>
-                      <span className="tabular-nums">-{formatVndInt(discountAmount)}₫</span>
+                      <span className="tabular-nums">-{formatVnd(Math.round(discountAmount))}</span>
                     </div>
                   )}
-                  <div className="flex justify-between items-center text-xs text-slate-500">
+                  <div className="flex flex-wrap justify-between items-baseline gap-x-3 gap-y-1 text-xs text-slate-500">
                     <span>{isEn ? "Service Fee" : "Phí dịch vụ"}</span>
                     <span className="text-emerald-700 font-medium">{isEn ? "Free" : "Miễn phí"}</span>
                   </div>
@@ -1527,14 +1528,12 @@ function CheckoutSession() {
 
                 {/* Total Payment & Action Button */}
                 <div className="pt-3 border-t border-slate-100 flex flex-col gap-4">
-                  <div className="flex justify-between items-baseline">
+                  <div className="flex flex-wrap justify-between items-baseline gap-x-3 gap-y-1">
                     <div>
                       <span className="text-xs text-slate-700 font-semibold">{isEn ? "Total Payment:" : "Tổng thanh toán:"}</span>
                       <p className="text-xs text-slate-500">{isEn ? "Includes taxes & marine insurance" : "Đã gồm thuế & bảo hiểm"}</p>
                     </div>
-                    <span className="text-2xl sm:text-3xl leading-tight text-[#991b1b] font-extrabold tracking-tight tabular-nums">
-                      {formatVndInt(finalTotal)}₫
-                    </span>
+                    <MoneyAmount amount={Math.round(finalTotal)} fit className="min-w-0 basis-44 grow text-right leading-tight text-[#991b1b] font-extrabold tracking-tight" />
                   </div>
 
                   {!isHoldExpired && (
@@ -1814,15 +1813,15 @@ function CheckoutSession() {
                                 <span className="text-xs font-bold text-[#991b1b]">
                                   {voucher.discountType === 'PERCENTAGE'
                                     ? (isEn ? `${voucher.discountValue}% OFF` : `Giảm ${voucher.discountValue}%`)
-                                    : (isEn ? `${formatVndInt(Number(voucher.discountValue))}₫ OFF` : `Giảm ${formatVndInt(Number(voucher.discountValue))}₫`)}
+                                    : (isEn ? `${formatVnd(Math.round(Number(voucher.discountValue)))} OFF` : `Giảm ${formatVnd(Math.round(Number(voucher.discountValue)))}`)}
                                 </span>
                               </div>
                               <p className="text-[11px] text-slate-600 line-clamp-1 mt-0.5">
                                 {voucher.minOrderAmount
-                                  ? (isEn ? `Min order ${formatVndInt(Number(voucher.minOrderAmount))}₫` : `Đơn tối thiểu ${formatVndInt(Number(voucher.minOrderAmount))}₫`)
+                                  ? (isEn ? `Min order ${formatVnd(Math.round(Number(voucher.minOrderAmount)))}` : `Đơn tối thiểu ${formatVnd(Math.round(Number(voucher.minOrderAmount)))}`)
                                   : (isEn ? 'Valid for platform bookings' : 'Áp dụng cho đơn đặt từ sàn DANASEA')}
                                 {voucher.maxDiscountAmount
-                                  ? (isEn ? ` • Max ${formatVndInt(Number(voucher.maxDiscountAmount))}₫` : ` • Tối đa ${formatVndInt(Number(voucher.maxDiscountAmount))}₫`)
+                                  ? (isEn ? ` • Max ${formatVnd(Math.round(Number(voucher.maxDiscountAmount)))}` : ` • Tối đa ${formatVnd(Math.round(Number(voucher.maxDiscountAmount)))}`)
                                   : ''}
                               </p>
                               {(allCartItemsAreFlashSale || voucher.remainingUserUses != null) && (
@@ -1875,15 +1874,15 @@ function CheckoutSession() {
                               <span className="text-xs font-bold text-[#991b1b]">
                                 {voucher.discountType === 'PERCENTAGE'
                                   ? (isEn ? `${voucher.discountValue}% OFF` : `Giảm ${voucher.discountValue}%`)
-                                  : (isEn ? `${formatVndInt(Number(voucher.discountValue))}₫ OFF` : `Giảm ${formatVndInt(Number(voucher.discountValue))}₫`)}
+                                  : (isEn ? `${formatVnd(Math.round(Number(voucher.discountValue)))} OFF` : `Giảm ${formatVnd(Math.round(Number(voucher.discountValue)))}`)}
                               </span>
                             </div>
                             <p className="text-[11px] text-slate-600 line-clamp-1 mt-0.5">
                               {voucher.minOrderAmount
-                                ? (isEn ? `Min order ${formatVndInt(Number(voucher.minOrderAmount))}₫` : `Đơn tối thiểu ${formatVndInt(Number(voucher.minOrderAmount))}₫`)
+                                ? (isEn ? `Min order ${formatVnd(Math.round(Number(voucher.minOrderAmount)))}` : `Đơn tối thiểu ${formatVnd(Math.round(Number(voucher.minOrderAmount)))}`)
                                 : (isEn ? 'Applies to eligible services from this partner' : 'Áp dụng cho dịch vụ của đối tác này')}
                               {voucher.maxDiscountAmount
-                                ? (isEn ? ` • Max ${formatVndInt(Number(voucher.maxDiscountAmount))}₫` : ` • Tối đa ${formatVndInt(Number(voucher.maxDiscountAmount))}₫`)
+                                ? (isEn ? ` • Max ${formatVnd(Math.round(Number(voucher.maxDiscountAmount)))}` : ` • Tối đa ${formatVnd(Math.round(Number(voucher.maxDiscountAmount)))}`)
                                 : ''}
                             </p>
                           </div>
@@ -1921,12 +1920,12 @@ function CheckoutSession() {
                               <span className="text-xs font-bold text-[#991b1b]">
                                 {voucher.discountType === 'PERCENTAGE'
                                   ? (isEn ? `${voucher.discountValue}% OFF` : `Giảm ${voucher.discountValue}%`)
-                                  : (isEn ? `${formatVndInt(voucher.discountValue)}₫ OFF` : `Giảm ${formatVndInt(voucher.discountValue)}₫`)}
+                                  : (isEn ? `${formatVnd(Math.round(voucher.discountValue))} OFF` : `Giảm ${formatVnd(Math.round(voucher.discountValue))}`)}
                               </span>
                             </div>
                             <p className="text-[11px] text-slate-600 line-clamp-1 mt-0.5">
                               {voucher.minOrderAmount
-                                ? (isEn ? `Min order ${formatVndInt(voucher.minOrderAmount)}₫` : `Đơn tối thiểu ${formatVndInt(voucher.minOrderAmount)}₫`)
+                                ? (isEn ? `Min order ${formatVnd(Math.round(voucher.minOrderAmount))}` : `Đơn tối thiểu ${formatVnd(Math.round(voucher.minOrderAmount))}`)
                                 : (isEn ? 'Valid for all marine activities' : 'Áp dụng cho đơn dịch vụ biển')}
                             </p>
                           </div>

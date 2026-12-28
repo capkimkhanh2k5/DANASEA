@@ -1,3 +1,4 @@
+import { formatVnd } from '../../../utils/formatVnd';
 import type {
   CopilotArtifact,
   RevenueTimeSeriesItem,
@@ -15,14 +16,8 @@ import type {
  * Preserves exact numerical precision without inventing values.
  */
 export function formatVND(value: number | string | null | undefined): string {
-  if (value === null || value === undefined) return '0 ₫';
-  const num = typeof value === 'number' ? value : Number(value);
-  if (!Number.isFinite(num)) return '0 ₫';
-  return new Intl.NumberFormat('vi-VN', {
-    style: 'currency',
-    currency: 'VND',
-    maximumFractionDigits: 0,
-  }).format(num);
+  const amount = Number(value ?? 0);
+  return formatVnd(Number.isFinite(amount) ? amount : 0, true);
 }
 
 /**

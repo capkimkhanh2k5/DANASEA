@@ -636,6 +636,12 @@
             "timestamp with time zone",
             true,
             ""
+          ],
+          [
+            "onboarding_pending",
+            "boolean",
+            true,
+            ""
           ]
         ]
       },

@@ -250,6 +250,7 @@ export interface CompareServicesResult {
 }
 
 export interface CustomerPreferenceProfile {
+  onboardingPending?: boolean;
   ownerId: string;
   version: number;
   enabled: boolean;

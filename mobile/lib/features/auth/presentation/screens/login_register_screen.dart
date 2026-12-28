@@ -6,6 +6,7 @@ import 'package:mobile/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
+import 'customer_interest_gate.dart';
 import '../../../home/presentation/screens/home_screen.dart';
 import 'forgot_password_screen.dart';
 import '../../../chat/presentation/screens/ai_assistant_screen.dart';
@@ -66,10 +67,14 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
     try {
       final token = await GoogleLogin.idToken();
       if (token == null) return;
-      await AuthSession.instance.loginWithGoogle(token);
+      final newAccount = await AuthSession.instance.loginWithGoogle(token);
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
+        MaterialPageRoute(
+          builder: (_) => newAccount
+              ? const CustomerInterestGate()
+              : const HomeScreen(),
+        ),
         (_) => false,
       );
     } catch (e) {
@@ -97,6 +102,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
     setState(() => _busy = true);
     try {
       final auth = AuthSession.instance;
+      var activatedAccount = false;
       if (auth.pendingVerification &&
           auth.pendingEmail?.toLowerCase() == email.toLowerCase()) {
         final verified = await Navigator.push<bool>(
@@ -104,6 +110,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
           MaterialPageRoute(builder: (_) => const VerifyEmailScreen()),
         );
         if (verified != true) return;
+        activatedAccount = true;
       } else if (_isLogin) {
         try {
           await auth.login(email, _passwordController.text);
@@ -122,6 +129,7 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
               MaterialPageRoute(builder: (_) => const VerifyEmailScreen()),
             );
             if (verified != true) return;
+            activatedAccount = true;
           } else {
             rethrow;
           }
@@ -138,10 +146,15 @@ class _LoginRegisterScreenState extends State<LoginRegisterScreen>
           MaterialPageRoute(builder: (_) => const VerifyEmailScreen()),
         );
         if (verified != true) return;
+        activatedAccount = true;
       }
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const HomeScreen()),
+        MaterialPageRoute(
+          builder: (_) => activatedAccount
+              ? const CustomerInterestGate()
+              : const HomeScreen(),
+        ),
         (_) => false,
       );
     } catch (e) {

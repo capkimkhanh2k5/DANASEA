@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/auth/auth_session.dart';
 import '../../../../core/l10n/app_localizations.dart';
 import 'verify_email_screen.dart';
+import 'customer_interest_gate.dart';
 import '../../../home/presentation/screens/home_screen.dart';
 
 class SessionGate extends StatefulWidget {
@@ -61,7 +62,7 @@ class _SessionGateState extends State<SessionGate> {
                     );
                     if (verified == true && context.mounted)
                       Navigator.of(context).pushAndRemoveUntil(
-                        MaterialPageRoute(builder: (_) => const HomeScreen()),
+                        MaterialPageRoute(builder: (_) => const CustomerInterestGate()),
                         (_) => false,
                       );
                   },

@@ -1916,6 +1916,19 @@ const englishTranslations = <String, String>{
   "Không thể lưu trữ lịch trình.": "Unable to archive itinerary.",
   "Không thể chấp nhận đề xuất điều chỉnh lịch trình.":
       "Unable to accept itinerary proposal.",
+  "Bạn muốn thử trải nghiệm nào?": "What would you like to try?",
+  "Chọn những hoạt động bạn thích. Khi xác nhận, DANASEA sẽ dùng lựa chọn của bạn để cá nhân hóa gợi ý AI.":
+      "Choose the activities you enjoy. Confirming lets DANASEA use your choices to personalize AI recommendations.",
+  "Chưa tải được lựa chọn sở thích.":
+      "Your interest choices could not be loaded.",
+  "Chưa lưu được lựa chọn. Vui lòng thử lại.":
+      "Your choice could not be saved. Please try again.",
+  "Hiện chưa có hoạt động để chọn.": "No activities are available to select.",
+  "Xác nhận sở thích": "Confirm interests",
+  "Tạm thời tiếp tục": "Continue for now",
+  "Bỏ qua": "Skip",
+  "Đang lưu…": "Saving…",
+  "Đã chọn tối đa 20 danh mục.": "You can select up to 20 categories.",
   "Không thể tải sở thích cá nhân AI.": "Unable to load AI preferences.",
   "Không thể lưu sở thích cá nhân AI.": "Unable to save AI preferences.",
   "Không thể gửi yêu cầu hỗ trợ AI.": "Unable to submit AI support request.",

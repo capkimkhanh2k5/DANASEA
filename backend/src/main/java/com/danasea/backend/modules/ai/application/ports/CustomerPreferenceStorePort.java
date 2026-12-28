@@ -6,7 +6,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface CustomerPreferenceStorePort {
-    record Profile(UUID ownerId, long version, boolean enabled, List<String> interests, List<String> exclusions, OffsetDateTime updatedAt) {}
+    record Profile(UUID ownerId, long version, boolean enabled, List<String> interests, List<String> exclusions, OffsetDateTime updatedAt, boolean onboardingPending) {
+        public Profile(UUID ownerId, long version, boolean enabled, List<String> interests, List<String> exclusions,
+                       OffsetDateTime updatedAt) {
+            this(ownerId, version, enabled, interests, exclusions, updatedAt, false);
+        }
+    }
     record Recommendation(UUID id, UUID ownerId, List<UUID> serviceIds, String criteriaFingerprint, OffsetDateTime expiresAt) {}
     record Feedback(UUID id, UUID recommendationId, UUID ownerId, UUID serviceId, String signal, String idempotencyKey, String requestHash, OffsetDateTime createdAt) {}
     Profile read(UUID ownerId);

@@ -1,3 +1,4 @@
+import '../widgets/checkout_amount_row.dart';
 import 'package:mobile/core/widgets/app_dialog.dart';
 import '../../data/checkout_holds.dart';
 import '../widgets/booking_review.dart';
@@ -1713,83 +1714,60 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     ),
                     child: Column(
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            LocalizedText(
-                              'Tạm tính:',
-                              style: AppTypography.bodySm(
-                                color: AppColors.onSurfaceVariant,
-                              ),
+                        CheckoutAmountRow(
+                          label: LocalizedText(
+                            'Tạm tính:',
+                            style: AppTypography.bodySm(
+                              color: AppColors.onSurfaceVariant,
                             ),
-                            LocalizedText(
-                              _formatPrice(_subtotal),
-                              style: AppTypography.labelMd(
-                                color: AppColors.onSurface,
-                              ),
-                            ),
-                          ],
+                          ),
+                          amount: _subtotal,
+                          amountStyle: AppTypography.labelMd(
+                            color: AppColors.onSurface,
+                          ),
                         ),
                         if (_flashSaleSavings > 0) ...[
                           const SizedBox(height: 6),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              LocalizedText(
-                                'Sàn trợ giá Flash Sale:',
-                                style: AppTypography.bodySm(
-                                  color: const Color(0xFFB91C1C),
-                                ),
+                          CheckoutAmountRow(
+                            label: LocalizedText(
+                              'Sàn trợ giá Flash Sale:',
+                              style: AppTypography.bodySm(
+                                color: const Color(0xFFB91C1C),
                               ),
-                              LocalizedText(
-                                '- ${_formatPrice(_flashSaleSavings)} (đã trừ)',
-                                style: AppTypography.labelMd(
-                                  color: const Color(0xFFB91C1C),
-                                ),
-                              ),
-                            ],
+                            ),
+                            amount: -_flashSaleSavings,
+                            amountStyle: AppTypography.labelMd(
+                              color: const Color(0xFFB91C1C),
+                            ),
                           ),
                         ],
                         if (_discountAmount > 0) ...[
                           const SizedBox(height: 6),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              LocalizedText(
-                                'Giảm thêm (${_discountPreview?.valid == true ? _discountPreview!.code : (order?.discountCode ?? 'DISCOUNT')}):',
-                                style: AppTypography.bodySm(
-                                  color: AppColors.secondary,
-                                ),
+                          CheckoutAmountRow(
+                            label: LocalizedText(
+                              'Giảm thêm (${_discountPreview?.valid == true ? _discountPreview!.code : (order?.discountCode ?? 'DISCOUNT')}):',
+                              style: AppTypography.bodySm(
+                                color: AppColors.secondary,
                               ),
-                              LocalizedText(
-                                '- ${_formatPrice(_discountAmount)}',
-                                style: AppTypography.labelMd(
-                                  color: AppColors.secondary,
-                                ),
-                              ),
-                            ],
+                            ),
+                            amount: -_discountAmount,
+                            amountStyle: AppTypography.labelMd(
+                              color: AppColors.secondary,
+                            ),
                           ),
                         ],
                         const Divider(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: LocalizedText(
-                                'Tổng thanh toán:',
-                                style: AppTypography.labelLg(
-                                  color: AppColors.onSurface,
-                                ),
-                              ),
+                        CheckoutAmountRow(
+                          label: LocalizedText(
+                            'Tổng thanh toán:',
+                            style: AppTypography.labelLg(
+                              color: AppColors.onSurface,
                             ),
-                            const SizedBox(width: 8),
-                            LocalizedText(
-                              _formatPrice(_finalTotal),
-                              style: AppTypography.headlineSm(
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ],
+                          ),
+                          amount: _finalTotal,
+                          amountStyle: AppTypography.headlineSm(
+                            color: AppColors.primary,
+                          ),
                         ),
                         const SizedBox(height: 14),
                         AppPillButton(

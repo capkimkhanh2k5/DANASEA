@@ -375,12 +375,12 @@ class AuthSession {
     }
   }
 
-  Future<void> loginWithGoogle(String idToken) async {
+  Future<bool> loginWithGoogle(String idToken) async {
     if (idToken.trim().isEmpty)
       throw AuthFailure('Thiếu thông tin xác thực Google.');
     await clear();
     try {
-      await request(
+      final response = await request(
         '/api/auth/oauth2/google',
         method: 'POST',
         data: {'idToken': idToken},
@@ -389,6 +389,7 @@ class AuthSession {
       );
       await loadProfile();
       await _save();
+      return response['newAccount'] == true;
     } catch (_) {
       await clear();
       rethrow;

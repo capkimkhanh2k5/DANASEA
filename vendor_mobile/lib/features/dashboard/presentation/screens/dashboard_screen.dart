@@ -1,3 +1,4 @@
+import '../../../../core/widgets/financial_amount.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../core/l10n/app_localizations.dart';
@@ -95,20 +96,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return raw.contains('(') ? raw.split('(').first.trim() : raw;
   }
 
-  String _formatVnd(double amount) {
-    final intVal = amount.toInt();
-    final str = intVal.toString();
-    final buffer = StringBuffer();
-    int count = 0;
-    for (int i = str.length - 1; i >= 0; i--) {
-      buffer.write(str[i]);
-      count++;
-      if (count % 3 == 0 && i != 0) {
-        buffer.write('.');
-      }
-    }
-    return '${buffer.toString().split('').reversed.join()} đ';
-  }
+  String _formatVnd(double amount) => formatVnd(amount.toInt());
 
   String _formatCompactVnd(double amount) {
     if (amount <= 0) return '0 đ';
@@ -425,7 +413,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       const SizedBox(height: 10),
 
                       // Main Balance
-                      Text(
+                      FinancialAmount(
                         _isBalanceVisible ? _formatVnd(paid) : '••••••••',
                         style: const TextStyle(
                           fontSize: 28,

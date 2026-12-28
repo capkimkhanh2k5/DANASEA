@@ -1,3 +1,4 @@
+import { MoneyAmount } from '../../../components/common/MoneyAmount';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Copy } from 'lucide-react';
 import { AdminBadge } from '../../../components/admin/AdminUI';
@@ -8,7 +9,6 @@ import type { RefundDetailResponse, SpringPage } from '../../../types/adminOrder
 
 const providerLabels: Record<string, string> = { VNPAY: 'VNPay', PAYPAL: 'PayPal', PAYOS: 'payOS', ZALOPAY: 'ZaloPay' };
 const manualReview = 'MANUAL_REFUND_REVIEW_REQUIRED';
-const formatVnd = (amount: number) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
 
 function RefundConfirmation({ refund, onComplete }: {
   refund: RefundDetailResponse;
@@ -125,7 +125,7 @@ export function ManualRefundPanel({ orderId }: { orderId?: string }) {
             <article key={refund.id} className="rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div className="flex flex-wrap items-baseline gap-2">
-                  <strong className="text-base font-bold text-[#0B5D6F] tabular-nums">{formatVnd(refund.amount)}</strong>
+                  <strong className="text-base font-bold text-[#0B5D6F] tabular-nums"><MoneyAmount amount={refund.amount} whole /></strong>
                   <span className="text-xs font-medium text-slate-600">
                     · {providerLabels[refund.provider ?? ''] || refund.provider || 'Chưa xác định cổng'}
                   </span>

@@ -1,3 +1,4 @@
+import { MoneyAmount } from "../../../components/common/MoneyAmount";
 import { BookingStepper } from "../../../components/customer/BookingStepper";
 import { QrCodeImage } from "../../../components/common/QrCodeImage";
 import { useEffect, useState } from "react";
@@ -578,7 +579,7 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
                 {summaryItems.map((item) => (
                   <li
                     key={item.id}
-                    className="flex items-start justify-between gap-3 px-4 py-3 text-sm"
+                    className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-4 py-3 text-sm"
                   >
                     <div className="min-w-0">
                       <p className="font-medium text-slate-900">{item.name}</p>
@@ -588,7 +589,7 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
                       </p>
                     </div>
                     <span className="shrink-0 font-semibold tabular-nums text-slate-900">
-                      {item.amount.toLocaleString("vi-VN")} đ
+                      <MoneyAmount amount={item.amount} />
                     </span>
                   </li>
                 ))}
@@ -598,7 +599,7 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
 
           {/* Receipt metadata */}
           {payment && (
-            <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-slate-100 pt-4 text-sm">
+            <dl className="mt-5 grid grid-cols-1 min-[400px]:grid-cols-2 gap-x-4 gap-y-3 border-t border-slate-100 pt-4 text-sm">
               <div>
                 <dt className="text-xs text-slate-600">{isEn ? "Payment gateway" : "Cổng thanh toán"}</dt>
                 <dd className="mt-0.5 font-semibold text-slate-900">
@@ -622,7 +623,7 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
               <div>
                 <dt className="text-xs text-slate-600">{isEn ? "Total paid" : "Tổng thanh toán"}</dt>
                 <dd className="mt-0.5 text-base font-bold tabular-nums text-slate-900">
-                  {payment.amount.toLocaleString("vi-VN")} đ
+                  <MoneyAmount amount={payment.amount} fit className="[--money-max-font:1rem] [--money-min-font:.875rem]" />
                 </dd>
               </div>
             </dl>
@@ -677,7 +678,7 @@ export function PaymentResult({ cancelled = false }: { cancelled?: boolean }) {
                     {isEn ? "Transaction amount" : "Số tiền giao dịch"}
                   </dt>
                   <dd className="mt-1 font-semibold tabular-nums text-slate-900">
-                    {payment.amount.toLocaleString("vi-VN")} đ
+                    <MoneyAmount amount={payment.amount} />
                   </dd>
                 </div>
               </dl>

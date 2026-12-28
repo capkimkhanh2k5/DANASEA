@@ -1,3 +1,4 @@
+import '../../../../core/widgets/financial_amount.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'dart:io';
@@ -371,20 +372,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
     }
   }
 
-  String _formatVnd(double amount) {
-    final intVal = amount.round();
-    final str = intVal.toString();
-    final buffer = StringBuffer();
-    int count = 0;
-    for (int i = str.length - 1; i >= 0; i--) {
-      buffer.write(str[i]);
-      count++;
-      if (count % 3 == 0 && i != 0) {
-        buffer.write('.');
-      }
-    }
-    return '${buffer.toString().split('').reversed.join()} đ';
-  }
+  String _formatVnd(double amount) => formatVnd(amount.round());
 
   @override
   Widget build(BuildContext context) {
@@ -862,16 +850,12 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
             ),
           ),
           const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: valueColor,
-              ),
+          FinancialAmount(
+            value,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: valueColor,
             ),
           ),
         ],

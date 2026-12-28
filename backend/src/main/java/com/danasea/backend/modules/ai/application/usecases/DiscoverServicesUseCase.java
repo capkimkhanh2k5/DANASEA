@@ -31,6 +31,7 @@ import com.danasea.backend.modules.ai.domain.models.DecisionTask;
 import com.danasea.backend.modules.ai.domain.models.TravelContext;
 import com.danasea.backend.modules.ai.domain.models.TravelCriteria;
 import com.danasea.backend.modules.ai.domain.services.TravelQueryParser;
+import com.danasea.backend.modules.service.application.api.CategoryInterest;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Option;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.PublishedService;
 import com.danasea.backend.modules.service.application.api.AiCatalogReadApi.Query;
@@ -145,7 +146,13 @@ public class DiscoverServicesUseCase {
             DecisionResult relevance = DecisionResult.unavailable(DecisionTask.RELEVANCE, "NOT_REQUESTED");
             if (signals != null && signals.personalizationEnabled()) {
                 String text = TravelQueryParser.normalize(service.name() + " " + service.description() + " " + service.categoryName());
-                for (String interest : signals.interests()) if (text.contains(TravelQueryParser.normalize(interest))) baseline += 0.5;
+                for (String interest : signals.interests()) {
+                    UUID categoryId = CategoryInterest.categoryId(interest);
+                    boolean matches = categoryId == null
+                            ? text.contains(TravelQueryParser.normalize(interest))
+                            : categoryId.equals(service.categoryId());
+                    if (matches) baseline += 0.5;
+                }
                 if (signals.wishedServiceIds().contains(service.id())) baseline += 0.35;
                 if (signals.recentlyViewedServiceIds().contains(service.id())) baseline += 0.1;
                 if (signals.positiveServiceIds().contains(service.id())) baseline += 0.25;

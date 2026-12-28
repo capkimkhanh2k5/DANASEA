@@ -74,7 +74,8 @@ public class AuthenticationController {
                 result.accessToken(),
                 result.userId(),
                 result.email(),
-                result.role());
+                result.role(),
+                result.newAccount());
     }
 
     @PostMapping("/login")

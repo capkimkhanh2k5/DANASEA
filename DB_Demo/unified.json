@@ -19482,6 +19482,10 @@
       "V82__add_voucher_budget_cap.sql",
       -649825664
     ],
+    "83": [
+      "V83__customer_interest_onboarding.sql",
+      676174961
+    ],
     "9": [
       "V9__order_payment_refund_hardening.sql",
       -1641688590

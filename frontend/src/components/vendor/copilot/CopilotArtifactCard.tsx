@@ -1,3 +1,4 @@
+import { MoneyAmount } from '../../common/MoneyAmount';
 import { CopilotKnowledgeSources } from '../../common/CopilotKnowledgeSources';
 import { 
   TrendingUp, 
@@ -105,18 +106,14 @@ export function CopilotArtifactCard({ artifact }: CopilotArtifactCardProps) {
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.75rem),1fr))] gap-2">
           <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
             <span className="text-[10px] text-slate-500 font-medium block">Tổng GMV</span>
-            <span className="text-sm font-bold text-slate-900 font-mono tabular-nums">
-              {gmv.toLocaleString('vi-VN')} đ
-            </span>
+            <MoneyAmount amount={gmv} fit className="font-bold text-slate-900 font-mono [--money-max-font:.875rem] [--money-min-font:.8125rem]" />
           </div>
           <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
             <span className="text-[10px] text-slate-500 font-medium block">Thực thu dự kiến</span>
-            <span className="text-sm font-bold text-emerald-700 font-mono tabular-nums">
-              {netPayout.toLocaleString('vi-VN')} đ
-            </span>
+            <MoneyAmount amount={netPayout} fit className="font-bold text-emerald-700 font-mono [--money-max-font:.875rem] [--money-min-font:.8125rem]" />
           </div>
           <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
             <span className="text-[10px] text-slate-500 font-medium block">Đơn đặt chỗ</span>
@@ -401,13 +398,11 @@ export function CopilotArtifactCard({ artifact }: CopilotArtifactCardProps) {
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9.75rem),1fr))] gap-2">
           {basePrice !== null && Number.isFinite(basePrice) && (
             <div className="p-2 rounded-lg bg-slate-50 border border-slate-100">
               <span className="text-[10px] text-slate-500 font-medium block">Giá niêm yết</span>
-              <span className="text-sm font-bold text-sky-700 font-mono tabular-nums">
-                {basePrice.toLocaleString('vi-VN')} ₫
-              </span>
+              <MoneyAmount amount={basePrice} fit className="font-bold text-sky-700 font-mono [--money-max-font:.875rem] [--money-min-font:.8125rem]" />
             </div>
           )}
           {(durationMinutes || capacityPerSlot || categoryName) && (
@@ -432,11 +427,11 @@ export function CopilotArtifactCard({ artifact }: CopilotArtifactCardProps) {
               return (
                 <div
                   key={opt.id || idx}
-                  className="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200/80 rounded-lg px-2.5 py-1.5 text-[11px]"
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 bg-slate-50 border border-slate-200/80 rounded-lg px-2.5 py-1.5 text-[11px]"
                 >
                   <span className="font-medium text-slate-800 truncate">{opt.name || `Gói #${idx + 1}`}</span>
-                  <span className="font-mono font-bold text-sky-700 shrink-0 whitespace-nowrap">
-                    {Number(opt.price || 0).toLocaleString('vi-VN')} ₫{' '}
+                  <span className="font-mono font-bold text-sky-700">
+                    <MoneyAmount amount={Number(opt.price || 0)} />{' '}
                     <span className="text-[10px] font-sans font-normal text-slate-500">/ {unitLabel}</span>
                   </span>
                 </div>

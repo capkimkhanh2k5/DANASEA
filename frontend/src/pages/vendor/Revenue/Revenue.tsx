@@ -1,3 +1,5 @@
+import { formatVnd } from "../../../utils/formatVnd";
+import { MoneyAmount } from "../../../components/common/MoneyAmount";
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { vendorSettlementService, type SettlementDetailResponse } from '../../../services/vendorSettlementService';
 import { vendorPayoutService } from '../../../services/vendorPayoutService';
@@ -24,6 +26,7 @@ import {
 import { SettlementStatementDocument } from './SettlementStatementDocument';
 import {
   AtlasPageHeader,
+  AtlasFinancialGrid,
   AtlasMetricCard,
   AtlasSegmentedTabs,
   AtlasBadge,
@@ -438,25 +441,25 @@ export function Revenue() {
         />
 
         {/* 4-Card Cashflow & Revenue Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <AtlasFinancialGrid columns={4}>
           <AtlasMetricCard
             label="Doanh thu thực nhận (Net)"
             labelAction={<MetricInfoTooltip metricKey="NET_PAYOUT" align="left" />}
-            value={`${metrics.net.toLocaleString('vi-VN')} đ`}
+            value={<MoneyAmount amount={metrics.net} fit />}
             accent="emerald"
             icon={<Wallet className="w-5 h-5 text-emerald-600" />}
           />
 
           <AtlasMetricCard
             label="Số dư khả dụng rút"
-            value={`${metrics.available.toLocaleString('vi-VN')} đ`}
+            value={<MoneyAmount amount={metrics.available} fit />}
             accent="sky"
             icon={<CheckCircle2 className="w-5 h-5 text-sky-600" />}
           />
 
           <AtlasMetricCard
             label="Đang ký quỹ / Giữ chỗ"
-            value={`${metrics.inEscrow.toLocaleString('vi-VN')} đ`}
+            value={<MoneyAmount amount={metrics.inEscrow} fit />}
             accent="amber"
             icon={<Clock className="w-5 h-5 text-amber-600" />}
           />
@@ -464,11 +467,11 @@ export function Revenue() {
           <AtlasMetricCard
             label="Khấu trừ hoa hồng sàn"
             labelAction={<MetricInfoTooltip metricKey="COMMISSION" align="right" />}
-            value={metrics.commission > 0 ? `-${metrics.commission.toLocaleString('vi-VN')} đ` : '0 đ'}
+            value={<MoneyAmount amount={metrics.commission > 0 ? -metrics.commission : 0} fit />}
             accent="rose"
             icon={<ArrowUpRight className="w-5 h-5 text-rose-600" />}
           />
-        </div>
+        </AtlasFinancialGrid>
 
         {/* 2-Tier 100% Cashflow Allocation Bar */}
         <CashflowAllocationCard
@@ -611,14 +614,14 @@ export function Revenue() {
                           </td>
                           <td className="py-4 px-4 text-right font-medium text-slate-900 tabular-nums">
                             {tx.status === 'REFUNDED' ? '-' : '+'}
-                            {Math.abs(tx.grossAmount).toLocaleString('vi-VN')} đ
+                            {formatVnd(Math.abs(tx.grossAmount))}
                           </td>
                           <td className="py-4 px-4 text-right text-rose-600 tabular-nums text-xs">
-                            {tx.commissionAmount > 0 ? `-${tx.commissionAmount.toLocaleString('vi-VN')} đ` : '0 đ'}
+                            {tx.commissionAmount > 0 ? `-${formatVnd(tx.commissionAmount)}` : formatVnd(0)}
                           </td>
                           <td className={`py-4 px-4 text-right font-bold tabular-nums ${tx.status === 'REFUNDED' || tx.netAmount < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
                             {tx.status === 'REFUNDED' && tx.netAmount > 0 ? '-' : tx.netAmount > 0 ? '+' : ''}
-                            {tx.netAmount.toLocaleString('vi-VN')} đ
+                            {formatVnd(tx.netAmount)}
                           </td>
                           <td className="py-4 px-4 text-center">
                             {tx.status === 'AVAILABLE' && (
@@ -678,13 +681,13 @@ export function Revenue() {
                           {period.dateRange}
                         </td>
                         <td className="py-4 px-4 text-right font-mono font-medium text-slate-900 tabular-nums">
-                          {period.grossAmount.toLocaleString('vi-VN')} đ
+                          {formatVnd(period.grossAmount)}
                         </td>
                         <td className="py-4 px-4 text-right font-mono text-rose-600 tabular-nums text-xs">
-                          -{period.commissionAmount.toLocaleString('vi-VN')} đ
+                          -{formatVnd(period.commissionAmount)}
                         </td>
                         <td className="py-4 px-4 text-right font-mono font-bold text-slate-900 tabular-nums">
-                          {period.netAmount.toLocaleString('vi-VN')} đ
+                          {formatVnd(period.netAmount)}
                         </td>
                         <td className="py-4 px-4 text-center">
                           <AtlasBadge
