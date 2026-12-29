@@ -1,3 +1,4 @@
+import '../../../../core/widgets/financial_amount.dart';
 import 'package:vendor_mobile/core/widgets/app_dialog.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
@@ -76,20 +77,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
     setState(() {});
   }
 
-  String _formatVnd(double amount) {
-    final intVal = amount.toInt();
-    final str = intVal.toString();
-    final buffer = StringBuffer();
-    int count = 0;
-    for (int i = str.length - 1; i >= 0; i--) {
-      buffer.write(str[i]);
-      count++;
-      if (count % 3 == 0 && i != 0) {
-        buffer.write('.');
-      }
-    }
-    return '${buffer.toString().split('').reversed.join()} đ';
-  }
+  String _formatVnd(double amount) => formatVnd(amount.toInt());
 
   String _formatShortCode(String raw, {String prefix = DisplayCodePrefix.payout}) {
     return formatDisplayCodeWithHash(raw, prefix: prefix);
@@ -186,7 +174,7 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(
+                        FinancialAmount(
                           _formatVnd(settlement.netPayableAmount),
                           style: const TextStyle(
                             fontSize: 26,
@@ -672,13 +660,12 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                               style: AppTypography.labelSm.copyWith(color: AppColors.tertiary),
                             ),
                             const SizedBox(height: 2),
-                            LocalizedText(
+                            FinancialAmount(
                               _formatVnd(currentSettlement.netPayableAmount),
                               style: AppTypography.headlineLgMobile.copyWith(
                                 color: AppColors.primary,
                                 fontWeight: FontWeight.bold,
                               ),
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
@@ -713,14 +700,12 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               const SizedBox(height: 2),
-                              LocalizedText(
+                              FinancialAmount(
                                 _formatVnd(currentSettlement.grossAmount),
                                 style: AppTypography.labelLg.copyWith(
                                   color: AppColors.onSurface,
                                   fontWeight: FontWeight.bold,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),
@@ -744,14 +729,12 @@ class _PayoutDetailScreenState extends State<PayoutDetailScreen> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               const SizedBox(height: 2),
-                              LocalizedText(
+                              FinancialAmount(
                                 '-${_formatVnd(currentSettlement.commissionAmount)}',
                                 style: AppTypography.labelLg.copyWith(
                                   color: AppColors.primary,
                                   fontWeight: FontWeight.bold,
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ],
                           ),

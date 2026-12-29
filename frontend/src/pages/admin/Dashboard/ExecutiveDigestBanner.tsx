@@ -1,3 +1,5 @@
+import { MoneyAmount } from '../../../components/common/MoneyAmount';
+import { formatVnd } from '../../../utils/formatVnd';
 import React from 'react';
 import {
   ArrowDownRight,
@@ -12,11 +14,6 @@ import { formatPeriodDelta } from '../../../utils/analyticsDateRange';
 import { AnimatedKpiCounter } from './AnimatedKpiCounter';
 import type { AdminOverviewTotals, DateRange, PeriodRevenueTotals } from './dashboardModel';
 import './Dashboard.css';
-
-function formatVnd(amount: number | null | undefined): string {
-  if (amount === null || amount === undefined || Number.isNaN(amount)) return '—';
-  return `${Math.round(amount).toLocaleString('vi-VN')} đ`;
-}
 
 interface ExecutiveDigestBannerProps {
   range: DateRange;
@@ -97,7 +94,7 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
   return (
     <section
       aria-label={`Tóm lược 5 chỉ số kinh doanh kỳ ${range.from} đến ${range.to}`}
-      className="admin-digest-cards-grid admin-digest-cards-grid--five"
+      className="admin-digest-cards-grid"
     >
       {/* Box 1: GMV */}
       <div className="admin-digest-card">
@@ -110,7 +107,7 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
         <div className="admin-digest-card-value">
           <AnimatedKpiCounter
             value={gmv}
-            formatter={formatVnd}
+            formatter={(amount) => <MoneyAmount amount={amount} fit whole />}
             unavailable={isFinancialUnavailable}
           />
         </div>
@@ -132,7 +129,7 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
           </div>
         </div>
         <div className="admin-digest-card-value" style={{ color: netPlatformRevenue < 0 ? '#DC2626' : '#0284C7' }}>
-          <AnimatedKpiCounter value={netPlatformRevenue} formatter={formatVnd} unavailable={isFinancialUnavailable} />
+          <AnimatedKpiCounter value={netPlatformRevenue} formatter={(amount) => <MoneyAmount amount={amount} fit whole />} unavailable={isFinancialUnavailable} />
         </div>
         <div className="admin-digest-card-foot" style={{ flexWrap: 'wrap' }}>
           {isFinancialUnavailable ? (
@@ -141,11 +138,11 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
             <>
               <DeltaPill current={netPlatformRevenue} previous={previousNetPlatformRevenue} />
               <span className="admin-digest-card-sub">
-                Gộp: {formatVnd(commission)}
-                {flashSaleSubsidy > 0 ? ` · Flash Sale: −${formatVnd(flashSaleSubsidy)}` : ''}
-                {platformVoucherSubsidy > 0 ? ` · Voucher sàn: −${formatVnd(platformVoucherSubsidy)}` : ''}
+                Gộp: {formatVnd(commission, true)}
+                {flashSaleSubsidy > 0 ? ` · Flash Sale: −${formatVnd(flashSaleSubsidy, true)}` : ''}
+                {platformVoucherSubsidy > 0 ? ` · Voucher sàn: −${formatVnd(platformVoucherSubsidy, true)}` : ''}
                 {platformSubsidy > 0 && flashSaleSubsidy === 0 && platformVoucherSubsidy === 0
-                  ? ` · Trợ giá: −${formatVnd(platformSubsidy)}`
+                  ? ` · Trợ giá: −${formatVnd(platformSubsidy, true)}`
                   : ''}
               </span>
             </>
@@ -164,7 +161,7 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
         <div className="admin-digest-card-value" style={{ color: payout < 0 ? '#DC2626' : '#0f172a' }}>
           <AnimatedKpiCounter
             value={payout}
-            formatter={formatVnd}
+            formatter={(amount) => <MoneyAmount amount={amount} fit whole />}
             unavailable={payoutUnavailable}
           />
         </div>
@@ -193,7 +190,7 @@ export const ExecutiveDigestBanner: React.FC<ExecutiveDigestBannerProps> = ({
         <div className="admin-digest-card-value" style={{ color: refunds > 0 ? '#DC2626' : '#0f172a' }}>
           <AnimatedKpiCounter
             value={refunds}
-            formatter={formatVnd}
+            formatter={(amount) => <MoneyAmount amount={amount} fit whole />}
             unavailable={isFinancialUnavailable}
           />
         </div>

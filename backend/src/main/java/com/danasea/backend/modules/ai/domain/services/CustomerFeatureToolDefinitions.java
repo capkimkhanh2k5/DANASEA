@@ -20,6 +20,7 @@ public final class CustomerFeatureToolDefinitions {
                 Map.entry("longitude", Map.of("type", "number")),
                 Map.entry("radiusKm", Map.of("type", "number")),
                 Map.entry("interests", Map.of("type", "array", "items", Map.of("type", "string"), "maxItems", 10)),
+                Map.entry("useSavedPreferences", Map.of("type", "boolean", "description", "For recommendations, set false if the customer asks to ignore saved preferences.")),
                 Map.entry("limit", Map.of("type", "integer", "maximum", 20)),
                 Map.entry("maxActivities", Map.of("type", "integer", "minimum", 1, "maximum", 5)),
                 Map.entry("weatherSafeOnly", Map.of("type", "boolean"))));

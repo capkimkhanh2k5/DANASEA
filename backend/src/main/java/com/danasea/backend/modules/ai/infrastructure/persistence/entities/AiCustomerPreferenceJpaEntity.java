@@ -18,6 +18,7 @@ import lombok.Setter;
 public class AiCustomerPreferenceJpaEntity extends BaseJpaEntity {
     @Column(nullable = false, unique = true) private UUID ownerId;
     @Column(nullable = false) private boolean enabled;
+    @Column(nullable = false) private boolean onboardingPending;
     @Column(nullable = false, columnDefinition = "TEXT") private String interestsJson;
     @Column(nullable = false, columnDefinition = "TEXT") private String exclusionsJson;
     @Version private Long version;

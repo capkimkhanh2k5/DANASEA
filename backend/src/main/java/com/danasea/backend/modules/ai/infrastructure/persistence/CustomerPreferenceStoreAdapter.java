@@ -5,11 +5,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
+import com.danasea.backend.modules.account.application.api.CustomerAccountCreated;
 import com.danasea.backend.modules.ai.application.ports.CustomerPreferenceStorePort;
 import com.danasea.backend.modules.ai.domain.exceptions.AiStateConflictException;
 import com.danasea.backend.modules.ai.infrastructure.persistence.entities.AiCustomerPreferenceJpaEntity;
@@ -31,6 +33,17 @@ public class CustomerPreferenceStoreAdapter implements CustomerPreferenceStorePo
     private final JpaAiRecommendationFeedbackRepository feedback;
     private final ObjectMapper mapper;
 
+    @EventListener
+    public void initializeOnboarding(CustomerAccountCreated event) {
+        var profile = new AiCustomerPreferenceJpaEntity();
+        profile.setOwnerId(event.userId());
+        profile.setOnboardingPending(true);
+        profile.setInterestsJson("[]");
+        profile.setExclusionsJson("[]");
+        profile.setVersion(1L);
+        profiles.save(profile);
+    }
+
     @Override public Profile read(UUID ownerId) {
         return profiles.findByOwnerId(ownerId).map(this::profile).orElse(new Profile(ownerId, 0, false, List.of(), List.of(), null));
     }
@@ -40,6 +53,7 @@ public class CustomerPreferenceStoreAdapter implements CustomerPreferenceStorePo
         });
         long version = entity.getVersion() == null ? 0 : entity.getVersion();
         if (version != expectedVersion) throw new AiStateConflictException("Preference version has changed");
+        entity.setOnboardingPending(false);
         entity.setEnabled(enabled); entity.setInterestsJson(json(interests)); entity.setExclusionsJson(json(exclusions));
         // The absent profile is version zero; a created profile starts at one.
         if (entity.getVersion() == null) entity.setVersion(1L);
@@ -71,7 +85,7 @@ public class CustomerPreferenceStoreAdapter implements CustomerPreferenceStorePo
         return feedback.findByOwnerIdAndSignalInOrderByCreatedAtDescIdDesc(ownerId, List.of("POSITIVE", "NEGATIVE"), PageRequest.of(0, Math.min(100, Math.max(1, limit)))).stream().map(this::feedback).toList();
     }
     private Profile profile(AiCustomerPreferenceJpaEntity entity) {
-        return new Profile(entity.getOwnerId(), entity.getVersion(), entity.isEnabled(), readStrings(entity.getInterestsJson()), readStrings(entity.getExclusionsJson()), entity.getUpdatedAt());
+        return new Profile(entity.getOwnerId(), entity.getVersion(), entity.isEnabled(), readStrings(entity.getInterestsJson()), readStrings(entity.getExclusionsJson()), entity.getUpdatedAt(), entity.isOnboardingPending());
     }
     private Recommendation recommendation(AiRecommendationJpaEntity entity) {
         try { return new Recommendation(entity.getId(), entity.getOwnerId(), mapper.readValue(entity.getServiceIdsJson(), new TypeReference<List<UUID>>() {}), entity.getCriteriaFingerprint(), entity.getExpiresAt()); }

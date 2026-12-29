@@ -1,3 +1,4 @@
+import { formatVnd } from "../../../utils/formatVnd";
 import React from 'react';
 import { Printer, X, ShieldCheck } from 'lucide-react';
 import type { SettlementItem } from './Revenue';
@@ -241,15 +242,15 @@ export const SettlementStatementDocument: React.FC<SettlementStatementDocumentPr
                         )}
                         {!item.isExcluded && (item.refundAmount ?? 0) > 0 && (
                           <span className="block text-[10px] text-amber-700 font-normal mt-0.5">
-                            Hoàn tiền: -{Number(item.refundAmount).toLocaleString('vi-VN')} đ
+                            Hoàn tiền: -{formatVnd(Number(item.refundAmount))}
                           </span>
                         )}
                       </td>
                       <td className="py-2 px-2.5 text-slate-600 border-r border-slate-200">{item.slotTime}</td>
                       <td className="py-2 px-2 text-center font-bold border-r border-slate-200">{item.quantity}</td>
-                      <td className="py-2 px-2.5 text-right font-mono border-r border-slate-200">{item.gross.toLocaleString('vi-VN')} đ</td>
-                      <td className="py-2 px-2.5 text-right font-mono text-amber-700 border-r border-slate-200">-{item.commission.toLocaleString('vi-VN')} đ</td>
-                      <td className="py-2 px-2.5 text-right font-mono font-bold text-sky-800">{item.net.toLocaleString('vi-VN')} đ</td>
+                      <td className="py-2 px-2.5 text-right font-mono border-r border-slate-200">{formatVnd(item.gross)}</td>
+                      <td className="py-2 px-2.5 text-right font-mono text-amber-700 border-r border-slate-200">-{formatVnd(item.commission)}</td>
+                      <td className="py-2 px-2.5 text-right font-mono font-bold text-sky-800">{formatVnd(item.net)}</td>
                     </tr>
                   ))
                 )}
@@ -260,13 +261,13 @@ export const SettlementStatementDocument: React.FC<SettlementStatementDocumentPr
                     TỔNG CỘNG HẠCH TOÁN ({items.length} đơn):
                   </td>
                   <td className="py-2.5 px-2.5 text-right font-mono border-r border-slate-300">
-                    {cycle.grossAmount.toLocaleString('vi-VN')} đ
+                    {formatVnd(cycle.grossAmount)}
                   </td>
                   <td className="py-2.5 px-2.5 text-right font-mono text-amber-700 border-r border-slate-300">
-                    -{cycle.commissionAmount.toLocaleString('vi-VN')} đ
+                    -{formatVnd(cycle.commissionAmount)}
                   </td>
                   <td className="py-2.5 px-2.5 text-right font-mono text-sky-900 font-extrabold">
-                    {cycle.netAmount.toLocaleString('vi-VN')} đ
+                    {formatVnd(cycle.netAmount)}
                   </td>
                 </tr>
               </tfoot>

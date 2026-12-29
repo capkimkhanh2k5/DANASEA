@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import com.danasea.backend.modules.ai.application.tools.CustomerFeatureTool;
 import com.danasea.backend.modules.ai.application.tools.ToolExecutionContext;
 import com.danasea.backend.modules.ai.application.usecases.CustomerSupportUseCase;
+import com.danasea.backend.modules.ai.application.usecases.DiscoverServicesUseCase;
 import com.danasea.backend.modules.ai.application.usecases.PlanItineraryUseCase;
 import com.danasea.backend.modules.ai.application.usecases.PlanItineraryUseCase.PlanningDiagnostics;
 import com.danasea.backend.modules.ai.application.usecases.PlanItineraryUseCase.Replanned;
@@ -44,6 +45,25 @@ class CustomerFeatureToolIdentityTest {
         tool.execute(args, new ToolExecutionContext(SupportedLanguage.VI, UUID.randomUUID(), real));
         verify(support).execute(real, order, "Refund?", false);
         verify(support, never()).execute(eq(spoofed), any(), any(), anyBoolean());
+    }
+
+    @Test void recommendationsUseSavedPreferencesByDefaultAndRespectAnExplicitOptOut() {
+        var discovery = mock(DiscoverServicesUseCase.class);
+        var tool = new CustomerFeatureTool("ai_recommend_services", discovery, null, null, null, null, null, mapper);
+        UUID owner = UUID.randomUUID();
+        var actor = new ToolExecutionContext(SupportedLanguage.EN, UUID.randomUUID(), owner);
+
+        tool.execute("""
+                {"criteria":{"query":"recommend an activity"}}
+                """, actor);
+        tool.execute("""
+                {"criteria":{"query":"recommend an activity","useSavedPreferences":false}}
+                """, actor);
+
+        verify(discovery).execute(argThat(context -> context.criteria().useSavedPreferences()),
+                eq("RECOMMENDATION"), eq(SupportedLanguage.EN), eq(owner));
+        verify(discovery).execute(argThat(context -> !context.criteria().useSavedPreferences()),
+                eq("RECOMMENDATION"), eq(SupportedLanguage.EN), eq(owner));
     }
 
     @Test void savedItineraryToolsRequireAuthEnforceOwnerAndExposeStructuredContracts() throws Exception {

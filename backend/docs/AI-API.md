@@ -47,9 +47,9 @@ DANASEA là sàn thương mại điện tử đa nhà cung cấp chuyên về tr
 
 ---
 
-## 4. Danh mục API đã thực hiện (Tổng cộng 63 API)
+## 4. Danh mục API đã thực hiện (Tổng cộng 64 API)
 
-Hiện có **63 API** trong module AI, đối chiếu đồng nhất 100% với Controller và file [`danasea-api-tracking.md`](danasea-api-tracking.md). Hệ thống áp dụng Dual-Brain AI: Quyet Small hỗ trợ phân loại, đánh giá văn bản/JSON; CLI Proxy phục vụ hội thoại; PostgreSQL Flyway V55 lưu trữ bền vững.
+Hiện có **64 API** trong module AI, đối chiếu đồng nhất 100% với Controller và file [`danasea-api-tracking.md`](danasea-api-tracking.md). Hệ thống áp dụng Dual-Brain AI: Quyet Small hỗ trợ phân loại, đánh giá văn bản/JSON; CLI Proxy phục vụ hội thoại; PostgreSQL Flyway V55 lưu trữ bền vững.
 
 ### 4.1. Trợ lý hội thoại & Quản lý phiên chat đa nhiệm (Customer) — 7 API
 
@@ -63,7 +63,7 @@ Hiện có **63 API** trong module AI, đối chiếu đồng nhất 100% với 
 | `PATCH /api/assistant/conversations/{id}` | Cập nhật metadata hội thoại: đổi tên, ghim (`pinned`), lưu trữ (`archived`). |
 | `DELETE /api/assistant/conversations/{id}` | Xóa mềm cuộc hội thoại của người dùng. |
 
-### 4.2. Khám phá dịch vụ, cá nhân hóa & Cẩm nang biển (Customer) — 10 API
+### 4.2. Khám phá dịch vụ, cá nhân hóa & Cẩm nang biển (Customer) — 11 API
 
 | API | Mô tả ngắn gọn |
 | --- | --- |
@@ -75,7 +75,8 @@ Hiện có **63 API** trong module AI, đối chiếu đồng nhất 100% với 
 | `GET /api/ai/review-summaries/{serviceId}` | Tổng hợp ưu điểm, hạn chế từ các đánh giá hợp lệ của dịch vụ. |
 | `GET /api/ai/orders/{orderId}/marine-briefing` | Cẩm nang an toàn và checklist cho đơn hàng của khách. Trạng thái thời tiết là `UNKNOWN` khi thiếu dự báo còn hiệu lực. |
 | `GET /api/ai/preferences` | Xem hồ sơ sở thích và trạng thái bật/tắt cá nhân hóa của người dùng. |
-| `PUT /api/ai/preferences` | Cập nhật sở thích, hoạt động muốn loại trừ và trạng thái cá nhân hóa. |
+| `GET /api/ai/preferences/topics` | Liệt kê mã chủ đề sở thích du lịch và nhãn tiếng Việt, tiếng Anh. |
+| `PUT /api/ai/preferences` | Cập nhật sở thích, hoạt động muốn loại trừ và trạng thái cá nhân hóa. Chủ đề du lịch được lưu dưới dạng `topic:<id>`. |
 | `POST /api/ai/recommendations/{id}/feedback` | Ghi nhận phản hồi của người dùng về dịch vụ trong một lượt gợi ý. |
 
 ### 4.3. Lập và quản lý lịch trình (Customer) — 13 API

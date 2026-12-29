@@ -335,6 +335,9 @@ public class CustomerFeatureTool implements ToolExecutor {
     private TravelContext criteria(JsonNode args) throws Exception {
         if (!args.hasNonNull("criteria") || !args.get("criteria").isObject()) throw new IllegalArgumentException("criteria is required");
         ObjectNode normalized = ((ObjectNode) args.get("criteria")).deepCopy();
+        if ("ai_recommend_services".equals(name) && !normalized.hasNonNull("useSavedPreferences")) {
+            normalized.put("useSavedPreferences", true);
+        }
         coerceQueryArrayToString(normalized);
         promoteMisplacedIsoDate(normalized, "dayStart", "from");
         promoteMisplacedIsoDate(normalized, "dayEnd", "to");

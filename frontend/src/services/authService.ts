@@ -11,6 +11,7 @@ export interface AuthenticationResponse {
   userId: string;
   email: string;
   role: Role;
+  newAccount?: boolean;
 }
 
 export interface UserProfileResponse {

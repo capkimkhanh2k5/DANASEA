@@ -23,10 +23,12 @@ import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.danasea.backend.modules.account.application.api.AccountInternalApi;
+import com.danasea.backend.modules.account.application.api.CustomerAccountCreated;
 import com.danasea.backend.modules.account.domain.models.PasswordResetToken;
 import com.danasea.backend.modules.account.domain.models.RefreshToken;
 import com.danasea.backend.modules.account.domain.models.Role;
@@ -53,6 +55,7 @@ public class AccountInternalService implements AccountInternalApi {
     private final RefreshTokenMapper refreshTokenMapper;
     private final PasswordResetTokenMapper passwordResetTokenMapper;
     private final CacheManager cacheManager;
+    private final ApplicationEventPublisher events;
 
     @Autowired
     public AccountInternalService(
@@ -62,7 +65,8 @@ public class AccountInternalService implements AccountInternalApi {
             UserMapper userMapper,
             RefreshTokenMapper refreshTokenMapper,
             PasswordResetTokenMapper passwordResetTokenMapper,
-            CacheManager cacheManager) {
+            CacheManager cacheManager,
+            ApplicationEventPublisher events) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
@@ -70,6 +74,7 @@ public class AccountInternalService implements AccountInternalApi {
         this.refreshTokenMapper = refreshTokenMapper;
         this.passwordResetTokenMapper = passwordResetTokenMapper;
         this.cacheManager = cacheManager;
+        this.events = events;
     }
 
     public AccountInternalService(
@@ -77,8 +82,9 @@ public class AccountInternalService implements AccountInternalApi {
             JpaRefreshTokenRepository refreshTokenRepository,
             UserMapper userMapper,
             RefreshTokenMapper refreshTokenMapper,
-            CacheManager cacheManager) {
-        this(userRepository, refreshTokenRepository, null, userMapper, refreshTokenMapper, new PasswordResetTokenMapper(), cacheManager);
+            CacheManager cacheManager,
+            ApplicationEventPublisher events) {
+        this(userRepository, refreshTokenRepository, null, userMapper, refreshTokenMapper, new PasswordResetTokenMapper(), cacheManager, events);
     }
 
     private String normalizeEmail(String email) {
@@ -158,6 +164,9 @@ public class AccountInternalService implements AccountInternalApi {
             }
         }
         UserJpaEntity saved = userRepository.saveAndFlush(entity);
+        if (current == null && saved.getRole() == Role.CUSTOMER) {
+            events.publishEvent(new CustomerAccountCreated(saved.getId()));
+        }
 
         if (cacheManager != null) {
             Cache byEmail = cacheManager.getCache("usersByEmail");

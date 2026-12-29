@@ -1,4 +1,5 @@
 import React from 'react';
+import '../../common/money.css';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 
 /**
@@ -41,6 +42,14 @@ export function AtlasPageHeader({ title, subtitle, actions }: AtlasPageHeaderPro
   );
 }
 
+export function AtlasFinancialGrid({ columns, children }: {
+  columns: 3 | 4 | 5;
+  children: React.ReactNode;
+}) {
+  const layout = columns === 5 ? 'money-grid--five' : columns === 4 ? 'money-grid--four' : '';
+  return <div className="money-grid-frame"><div className={`money-grid ${layout}`}>{children}</div></div>;
+}
+
 // 2. METRIC CARD
 export interface AtlasMetricCardProps {
   label: string;
@@ -72,7 +81,7 @@ export function AtlasMetricCard({
   return (
     <div
       onClick={onClick}
-      className={`bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs transition-colors ${
+      className={`min-w-0 bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs transition-colors ${
         accent ? accentClasses[accent] : ''
       } ${onClick ? 'cursor-pointer hover:border-slate-300' : ''}`}
     >

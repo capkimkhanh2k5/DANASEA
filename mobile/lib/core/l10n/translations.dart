@@ -1916,6 +1916,17 @@ const englishTranslations = <String, String>{
   "Không thể lưu trữ lịch trình.": "Unable to archive itinerary.",
   "Không thể chấp nhận đề xuất điều chỉnh lịch trình.":
       "Unable to accept itinerary proposal.",
+  "Bạn thích đi biển theo cách nào?": "What’s your kind of beach day?",
+  "Chọn chủ đề bạn thích để nhận gợi ý hợp gu hơn.":
+      "Choose the topics you enjoy and we’ll suggest experiences that fit.",
+  "Chưa tải được chủ đề sở thích.": "Interest topics could not be loaded.",
+  "Đang tải chủ đề sở thích…": "Loading interest topics…",
+  "Chưa lưu được sở thích. Bạn có thể thử lại.": "Your choices could not be saved. Please try again.",
+  "Có thể chọn nhiều chủ đề": "Choose any that fit",
+  "Đã chọn {0} chủ đề": "{0} selected",
+  "Bỏ qua": "Skip",
+  "Đang lưu…": "Saving…",
+  "Xác nhận sở thích": "Confirm interests",
   "Không thể tải sở thích cá nhân AI.": "Unable to load AI preferences.",
   "Không thể lưu sở thích cá nhân AI.": "Unable to save AI preferences.",
   "Không thể gửi yêu cầu hỗ trợ AI.": "Unable to submit AI support request.",

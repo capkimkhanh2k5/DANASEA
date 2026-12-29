@@ -1,3 +1,5 @@
+import { formatVnd } from "../../../utils/formatVnd";
+import { MoneyAmount } from "../../../components/common/MoneyAmount";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -38,6 +40,7 @@ import {
 } from "lucide-react";
 import {
   AtlasPageHeader,
+  AtlasFinancialGrid,
   AtlasMetricCard,
   AtlasBadge,
   AtlasButton,
@@ -533,8 +536,8 @@ export function BusinessReportDashboard() {
             if (!item) return "";
             return [
               `<div style="font-weight:600;margin-bottom:4px">${item.label}</div>`,
-              `<div>Thực thu: <b>${item.revenue.toLocaleString("vi-VN")} đ</b></div>`,
-              `<div>Thực nhận (Net): <b style="color:#34d399">${item.net.toLocaleString("vi-VN")} đ</b></div>`,
+              `<div>Thực thu: <b>${formatVnd(item.revenue)}</b></div>`,
+              `<div>Thực nhận (Net): <b style="color:#34d399">${formatVnd(item.net)}</b></div>`,
               `<div style="color:#94a3b8;margin-top:2px">${item.paidOrders} đơn thu tiền</div>`,
             ].join("");
           },
@@ -662,7 +665,7 @@ export function BusinessReportDashboard() {
           textStyle: { color: "#f8fafc", fontSize: 12 },
           formatter: (params: unknown) => {
             const p = params as { name?: string; value?: number; percent?: number };
-            return `<div style="font-weight:600;margin-bottom:2px">${p.name || ""}</div><div>${Number(p.value || 0).toLocaleString("vi-VN")} đ (${p.percent ?? 0}%)</div>`;
+            return `<div style="font-weight:600;margin-bottom:2px">${p.name || ""}</div><div>${formatVnd(Number(p.value || 0))} (${p.percent ?? 0}%)</div>`;
           },
         },
         series: [
@@ -749,7 +752,7 @@ export function BusinessReportDashboard() {
           return [
             `<div style="font-weight:600;margin-bottom:4px">${bucket.shortLabel} (${bucket.rangeLabel})</div>`,
             `<div>Số lượng: <b>${bucket.orders} đơn</b> (${bucket.pct}%)</div>`,
-            `<div>Doanh thu: <b>${Math.round(bucket.revenue).toLocaleString("vi-VN")} đ</b></div>`,
+            `<div>Doanh thu: <b>${formatVnd(Math.round(bucket.revenue))}</b></div>`,
           ].join("");
         },
       },
@@ -1025,7 +1028,7 @@ export function BusinessReportDashboard() {
       )}
 
       {/* 2. Tier 1: 5 Core KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <AtlasFinancialGrid columns={5}>
         <AtlasMetricCard
           label="Tổng doanh thu"
           labelAction={<MetricInfoTooltip metricKey="COLLECTED_CASH" align="left" />}
@@ -1033,7 +1036,7 @@ export function BusinessReportDashboard() {
             isLoading ? (
               <span className="inline-block h-7 w-32 rounded bg-slate-200/80 align-middle" />
             ) : (
-              `${totalRevenueCalc.toLocaleString("vi-VN")} đ`
+              <MoneyAmount amount={totalRevenueCalc} fit />
             )
           }
           subtext={isLoading ? undefined : formatPeriodDelta(totalRevenueCalc, prevMetrics?.totalRevenue ?? null).label}
@@ -1046,7 +1049,7 @@ export function BusinessReportDashboard() {
             isLoading ? (
               <span className="inline-block h-7 w-32 rounded bg-slate-200/80 align-middle" />
             ) : (
-              `${netPayoutCalc.toLocaleString("vi-VN")} đ`
+              <MoneyAmount amount={netPayoutCalc} fit />
             )
           }
           accent="emerald"
@@ -1087,11 +1090,11 @@ export function BusinessReportDashboard() {
             isLoading ? (
               <span className="inline-block h-7 w-28 rounded bg-slate-200/80 align-middle" />
             ) : (
-              `${avgOrderValue.toLocaleString("vi-VN")} đ`
+              <MoneyAmount amount={avgOrderValue} fit />
             )
           }
         />
-      </div>
+      </AtlasFinancialGrid>
 
       {/* Coastal Dock Telemetry Strip: Load Factor, Check-in, No-Show Rate & FIFO Early Dispatch */}
       <div
@@ -1214,11 +1217,11 @@ export function BusinessReportDashboard() {
               <span>
                 Thực thu:{" "}
                 <strong className="text-slate-900 font-semibold tabular-nums">
-                  {totalRevenueCalc.toLocaleString("vi-VN")} đ
+                  {formatVnd(totalRevenueCalc)}
                 </strong>{" "}
                 · Thực nhận:{" "}
                 <strong className="text-emerald-700 font-semibold tabular-nums">
-                  {netPayoutCalc.toLocaleString("vi-VN")} đ
+                  {formatVnd(netPayoutCalc)}
                 </strong>
                 {settlementsInRangeCount > 0 ? ` (${settlementsInRangeCount} kỳ đối soát)` : ""}
               </span>
@@ -1249,62 +1252,62 @@ export function BusinessReportDashboard() {
               </div>
             ) : (
               <dl className="space-y-3 text-sm">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <dt className="text-slate-600 inline-flex items-center gap-1">
                     <span>Giá trị đơn gốc (GMV)</span>
                     <MetricInfoTooltip metricKey="GMV" align="left" />
                   </dt>
                   <dd className="font-medium tabular-nums text-slate-900">
-                    {Math.round(financialTotals.gmv).toLocaleString("vi-VN")} đ
+                    {formatVnd(Math.round(financialTotals.gmv))}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <dt className="text-slate-600">Giảm giá / Khuyến mãi</dt>
                   <dd className="font-medium tabular-nums text-slate-700">
                     {financialTotals.discount > 0
-                      ? `-${Math.round(financialTotals.discount).toLocaleString("vi-VN")} đ`
-                      : "0 đ"}
+                      ? `-${formatVnd(Math.round(financialTotals.discount))}`
+                      : formatVnd(0)}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pt-3 border-t border-slate-100">
                   <dt className="font-medium text-slate-800 inline-flex items-center gap-1">
                     <span>Thực thu</span>
                     <MetricInfoTooltip metricKey="COLLECTED_CASH" align="left" />
                   </dt>
                   <dd className="font-semibold tabular-nums text-slate-900">
-                    {Math.round(financialTotals.collectedCash).toLocaleString("vi-VN")} đ
+                    {formatVnd(Math.round(financialTotals.collectedCash))}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <dt className="text-slate-600">Hoàn tiền khách hàng</dt>
                   <dd className="font-medium tabular-nums text-rose-600">
                     {financialTotals.refunds > 0
-                      ? `-${Math.round(financialTotals.refunds).toLocaleString("vi-VN")} đ`
-                      : "0 đ"}
+                      ? `-${formatVnd(Math.round(financialTotals.refunds))}`
+                      : formatVnd(0)}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <dt className="text-slate-600 inline-flex items-center gap-1">
                     <span>Hoa hồng sàn</span>
                     <MetricInfoTooltip metricKey="COMMISSION" align="left" />
                   </dt>
                   <dd className="font-medium tabular-nums text-rose-600">
                     {financialTotals.commission > 0
-                      ? `-${Math.round(financialTotals.commission).toLocaleString("vi-VN")} đ`
-                      : "0 đ"}
+                      ? `-${formatVnd(Math.round(financialTotals.commission))}`
+                      : formatVnd(0)}
                   </dd>
                 </div>
               </dl>
             )}
           </div>
 
-          <div className="pt-3.5 border-t border-slate-200 mt-4 flex items-baseline justify-between">
+          <div className="pt-3.5 border-t border-slate-200 mt-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <span className="text-sm font-semibold text-slate-900 inline-flex items-center gap-1">
               <span>Thực nhận (Net)</span>
               <MetricInfoTooltip metricKey="NET_PAYOUT" align="left" />
             </span>
             <span className="text-lg font-bold tabular-nums text-emerald-700">
-              {netPayoutCalc.toLocaleString("vi-VN")} đ
+              {formatVnd(netPayoutCalc)}
             </span>
           </div>
         </div>
@@ -1359,7 +1362,7 @@ export function BusinessReportDashboard() {
                         <span className="truncate font-medium text-slate-700">{s.label}</span>
                       </span>
                       <span className="shrink-0 font-semibold tabular-nums text-slate-900">
-                        {s.value.toLocaleString("vi-VN")} đ{" "}
+                        {formatVnd(s.value)}{" "}
                         <span className="text-slate-500 font-normal">({s.percentage}%)</span>
                       </span>
                     </div>
@@ -1376,10 +1379,10 @@ export function BusinessReportDashboard() {
           </div>
 
           {!isLoading && serviceChartModel.totalRevenue > 0 && (
-            <div className="pt-3 border-t border-slate-100 mt-4 flex items-center justify-between text-xs text-slate-600">
+            <div className="pt-3 border-t border-slate-100 mt-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-slate-600">
               <span>Tổng doanh thu theo dịch vụ:</span>
               <strong className="font-semibold tabular-nums text-slate-900">
-                {serviceChartModel.totalRevenue.toLocaleString("vi-VN")} đ
+                {formatVnd(serviceChartModel.totalRevenue)}
               </strong>
             </div>
           )}
@@ -1401,19 +1404,24 @@ export function BusinessReportDashboard() {
                   className="w-full h-48"
                   ariaLabel="Biểu đồ đơn đặt theo khung giờ trong ngày"
                 />
-                <div className="flex items-start justify-around pl-9 pr-4 pt-1 text-center">
+                <div className="flex items-start justify-around gap-1 pl-9 pr-4 pt-1 text-center">
                   {timeSlotBuckets.map((bucket) => (
-                    <div key={bucket.id} className="flex-1 min-w-0">
-                      <div className="text-xs font-semibold text-slate-800">{bucket.shortLabel}</div>
-                      <div className="text-[11px] tabular-nums text-slate-500 mt-0.5">
-                        {bucket.rangeLabel}
-                      </div>
-                      <div className="text-[11px] font-medium tabular-nums text-slate-600 mt-0.5 whitespace-nowrap">
-                        {bucket.pct}% · {Math.round(bucket.revenue).toLocaleString("vi-VN")} đ
-                      </div>
+                    <div key={bucket.id} className="flex-1 min-w-0 text-[11px] font-medium tabular-nums text-slate-600">
+                      {bucket.pct}%
                     </div>
                   ))}
                 </div>
+                <details className="mt-3 border-t border-slate-100 pt-2 text-xs text-slate-600">
+                  <summary className="cursor-pointer font-semibold text-slate-800">Doanh thu theo khung giờ</summary>
+                  <dl className="mt-2 space-y-2">
+                    {timeSlotBuckets.map((bucket) => (
+                      <div key={bucket.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <dt>{bucket.shortLabel} · {bucket.rangeLabel}</dt>
+                        <dd className="font-semibold text-slate-900"><MoneyAmount amount={bucket.revenue} /></dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
               </div>
             ) : (
               <div className="py-16 text-center text-slate-600 text-xs">
@@ -1609,7 +1617,7 @@ export function BusinessReportDashboard() {
                       )}
                     </td>
                     <td className="py-3.5 px-4 text-right font-semibold text-slate-900 tabular-nums">
-                      {s.revenue.toLocaleString("vi-VN")} đ
+                      {formatVnd(s.revenue)}
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <AtlasBadge

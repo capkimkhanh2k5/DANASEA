@@ -1,3 +1,5 @@
+import { MoneyAmount } from '../../../components/common/MoneyAmount';
+import { formatVnd as money } from '../../../utils/formatVnd';
 import { useSearchParams } from 'react-router-dom';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
@@ -46,8 +48,6 @@ const labels = {
   DRAFT: 'Bản nháp', PENDING: 'Chờ chốt', FINALIZED: 'Đã chốt', PAID: 'Đã chi trả',
   REQUESTED: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Đã từ chối',
 };
-const money = (amount?: number | null) => amount != null && Number.isFinite(amount)
-  ? amount.toLocaleString('vi-VN') + ' đ' : '—';
 const period = (s: { periodStart?: string | null; periodEnd?: string | null }) =>
   s.periodStart && s.periodEnd ? [s.periodStart, s.periodEnd].map(v => v.split('-').reverse().join('/')).join(' – ') : '—';
 
@@ -173,7 +173,7 @@ function FinanceDetail({ kind, id, vendor, refresh, openPeriod }: {
       <div className="admin-payouts__amount-card">
         <div>
           <span className="admin-payouts__amount-label">{kind === 'payout' ? 'Số tiền yêu cầu rút' : 'Thực nhận trong kỳ'}</span>
-          <div className="admin-payouts__amount-value">{money(amount)}</div>
+          <MoneyAmount amount={amount} fit className="admin-payouts__amount-value" />
         </div>
         {cycle?.lineItems && <strong className="finance-count">{cycle.lineItems.length} đơn trong kỳ</strong>}
       </div>
@@ -454,7 +454,7 @@ export function AdminPayouts() {
             Chờ duyệt: {metrics.pendingCount}
           </span>
           <span style={{ fontSize: 12, color: 'var(--admin-muted, #737373)' }}>
-            ({metrics.totalPendingAmount.toLocaleString('vi-VN')} đ)
+            ({money(metrics.totalPendingAmount)})
           </span>
         </div>
         <div className="admin-payouts__summary-divider" />
@@ -464,7 +464,7 @@ export function AdminPayouts() {
             Đã duyệt: {metrics.approvedCount}
           </span>
           <span style={{ fontSize: 12, color: 'var(--admin-muted, #737373)' }}>
-            ({metrics.totalApprovedAmount.toLocaleString('vi-VN')} đ)
+            ({money(metrics.totalApprovedAmount)})
           </span>
         </div>
         <div className="admin-payouts__summary-divider" />
@@ -474,7 +474,7 @@ export function AdminPayouts() {
             Đã chi trả: {metrics.paidCount}
           </span>
           <span style={{ fontSize: 12, color: 'var(--admin-muted, #737373)' }}>
-            ({metrics.totalPaidAmount.toLocaleString('vi-VN')} đ)
+            ({money(metrics.totalPaidAmount)})
           </span>
         </div>
         <div className="admin-payouts__summary-divider" />
@@ -604,7 +604,7 @@ export function AdminPayouts() {
                     <div className="admin-payouts__item-meta">
                       <span>{p.periodText}</span>
                       <span className="admin-payouts__item-amount">
-                        {p.amount.toLocaleString('vi-VN')} đ
+                        {money(p.amount)}
                       </span>
                     </div>
                   </div>

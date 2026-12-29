@@ -71,6 +71,7 @@ flutter:
     - assets/policies.json
     - assets/danasea-logo.png
     - assets/brands/
+    - assets/interest_topics/
     - assets/qua-cau-p1-trong-suot.gif
     - assets/qua-cau-p2-trong-suot.gif
 

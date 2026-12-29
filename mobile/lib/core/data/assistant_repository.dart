@@ -112,13 +112,33 @@ class AiSavedItineraryModel {
   });
 }
 
+class AiInterestTopic {
+  final String id;
+  final String nameVi;
+  final String nameEn;
+
+  const AiInterestTopic({
+    required this.id,
+    required this.nameVi,
+    required this.nameEn,
+  });
+
+  factory AiInterestTopic.fromJson(Map<String, dynamic> json) => AiInterestTopic(
+    id: json['id'] as String,
+    nameVi: json['nameVi'] as String,
+    nameEn: json['nameEn'] as String,
+  );
+}
+
 class AiPreferenceProfileModel {
+  final bool onboardingPending;
   final int version;
   final bool enabled;
   final List<String> interests;
   final List<String> exclusions;
 
   const AiPreferenceProfileModel({
+    this.onboardingPending = false,
     required this.version,
     required this.enabled,
     required this.interests,
@@ -436,6 +456,7 @@ class AssistantRepository {
       method: 'POST',
       data: <String, dynamic>{
         'query': query.trim(),
+        if (mode == 'RECOMMENDATION') 'useSavedPreferences': true,
         if (partySize != null) 'partySize': partySize,
         if (totalBudget != null) 'totalBudget': totalBudget,
         'weatherSafeOnly': weatherSafeOnly,
@@ -719,6 +740,14 @@ class AssistantRepository {
     return _mapPreferences(Map<String, dynamic>.from(body));
   }
 
+  Future<List<AiInterestTopic>> getInterestTopics() async {
+    final body = await _session.requestJson('/api/ai/preferences/topics');
+    if (body is! List) {
+      throw AuthFailure('Chưa tải được chủ đề sở thích.');
+    }
+    return body.cast<Map<String, dynamic>>().map(AiInterestTopic.fromJson).toList();
+  }
+
   /// PUT /api/ai/preferences
   Future<AiPreferenceProfileModel> updatePreferences({
     required int expectedVersion,
@@ -735,7 +764,6 @@ class AssistantRepository {
         'interests': interests,
         'exclusions': exclusions,
       },
-      retry: false,
       authenticated: true,
     );
     if (body is! Map) {
@@ -970,7 +998,8 @@ class AssistantRepository {
     }
     return AiPreferenceProfileModel(
       version: _asInt(map['version']) ?? 0,
-      enabled: map['enabled'] != false,
+      enabled: map['enabled'] == true,
+      onboardingPending: map['onboardingPending'] == true,
       interests: interests,
       exclusions: exclusions,
     );

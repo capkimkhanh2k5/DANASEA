@@ -28,6 +28,8 @@
 
 .admin-payouts__summary-item {
   display: inline-flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   font-size: 13px;
@@ -222,8 +224,10 @@
 
 .admin-payouts__item-meta {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
+  gap: 4px 8px;
   font-size: 12px;
   color: var(--admin-secondary, #525252);
 }
@@ -276,12 +280,19 @@
 /* Prominent Payout Amount Banner */
 .admin-payouts__amount-card {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   align-items: center;
   justify-content: space-between;
   padding: 18px 20px;
   background: linear-gradient(135deg, #f0fdfa 0%, #e6f4f5 100%);
   border: 1px solid #ccfbf1;
   border-radius: 12px;
+}
+
+.admin-payouts__amount-card > div {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 .admin-payouts__amount-label {
@@ -293,7 +304,7 @@
 }
 
 .admin-payouts__amount-value {
-  font-size: 26px;
+  --money-max-font: 1.625rem;
   font-weight: 800;
   color: var(--admin-ink, #171717);
   letter-spacing: -0.02em;
@@ -329,8 +340,10 @@
 
 .admin-payouts__info-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  align-items: center;
+  align-items: baseline;
+  gap: 4px 8px;
   font-size: 13px;
 }
 

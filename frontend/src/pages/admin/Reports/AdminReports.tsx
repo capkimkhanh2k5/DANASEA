@@ -1,3 +1,4 @@
+import { MoneyAmount } from '../../../components/common/MoneyAmount';
 import { useId, useLayoutEffect, useRef, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -728,7 +729,7 @@ export function AdminReports() {
                   <ReportHint label="GMV">Tổng giá trị các đơn đã thanh toán trong kỳ, trước khi trừ ưu đãi.</ReportHint>
                 </span>
               </div>
-              <div className="admin-digest-card-value"><AnimatedKpiCounter value={summary.gmv} formatter={formatVND} /></div>
+              <div className="admin-digest-card-value"><AnimatedKpiCounter value={summary.gmv} formatter={(amount) => <MoneyAmount amount={amount} fit whole />} /></div>
               {Number.isFinite(summary.collected) && summary.collected !== summary.gmv && (
                 <div className="admin-digest-card-sub">
                   Thực thu ghi nhận: {formatVND(summary.collected)}
@@ -773,7 +774,7 @@ export function AdminReports() {
                 </span>
               </div>
               <div className="admin-digest-card-value" style={{ color: summary.netPlatformRevenue < 0 ? '#DC2626' : '#0284C7' }}>
-                <AnimatedKpiCounter value={summary.netPlatformRevenue} formatter={formatVND} />
+                <AnimatedKpiCounter value={summary.netPlatformRevenue} formatter={(amount) => <MoneyAmount amount={amount} fit whole />} />
               </div>
               <div className="admin-digest-card-sub">
                 Gộp: {formatVND(summary.commission)}
@@ -786,7 +787,7 @@ export function AdminReports() {
                 <span className="admin-digest-card-title"><RotateCcw size={15} color="#DC2626" aria-hidden="true" /><span>Hoàn tiền phát sinh</span></span>
               </div>
               <div className="admin-digest-card-value" style={{ color: summary.refunds > 0 ? '#DC2626' : '#0f172a' }}>
-                <AnimatedKpiCounter value={summary.refunds} formatter={formatVND} />
+                <AnimatedKpiCounter value={summary.refunds} formatter={(amount) => <MoneyAmount amount={amount} fit whole />} />
               </div>
             </article>
 
@@ -964,8 +965,8 @@ export function AdminReports() {
                               )}
                             </div>
                           </td>
-                          <td><strong>{formatVND(v.revenue)}</strong></td>
-                          <td>{formatVND(v.netPayout)}</td>
+                          <td className="whitespace-nowrap"><strong>{formatVND(v.revenue)}</strong></td>
+                          <td className="whitespace-nowrap">{formatVND(v.netPayout)}</td>
                           <td>
                             {formatNumber(v.totalOrders)} ({formatNumber(v.completedOrders)} / {formatNumber(v.cancelledOrders)})
                           </td>

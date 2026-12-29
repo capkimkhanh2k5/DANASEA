@@ -45,9 +45,9 @@ describe('Copilot Artifact Helpers & Safety Handlers', () => {
     it('formats numbers into Vietnamese Dong safely', () => {
       assert.ok(formatVND(1500000).includes('1.500.000'));
       assert.ok(formatVND(0).includes('0'));
-      assert.equal(formatVND(null), '0 ₫');
-      assert.equal(formatVND(undefined), '0 ₫');
-      assert.equal(formatVND(NaN), '0 ₫');
+      assert.equal(formatVND(null), '0\u00a0₫');
+      assert.equal(formatVND(undefined), '0\u00a0₫');
+      assert.equal(formatVND(NaN), '0\u00a0₫');
     });
 
     it('formats compact values for chart axes', () => {

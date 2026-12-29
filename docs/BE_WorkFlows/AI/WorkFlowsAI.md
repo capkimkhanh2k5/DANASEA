@@ -120,6 +120,7 @@ Các kết quả gọi tool được chuyển hóa thành các thẻ tương tá
 
 ### D. Nhóm Sở Thích & Phản Hồi Gợi Ý (`/api/ai/preferences` & `/api/ai/recommendations/**`)
 - **`GET /api/ai/preferences`**: Xem cấu hình sở thích cá nhân và trạng thái consent.
+- **`GET /api/ai/preferences/topics`**: Tải các chủ đề sở thích song ngữ cho bước đăng ký. Mỗi lựa chọn được lưu dưới dạng `topic:<id>` và có thể ưu tiên nhiều danh mục phù hợp.
 - **`PUT /api/ai/preferences`**: Bật/tắt consent, cập nhật interests và exclusions với khóa lạc quan `expectedVersion`.
 - **`POST /api/ai/recommendations/{recommendationId}/feedback`**: Gửi phản hồi tương tác (`SHOWN`, `CLICK`, `POSITIVE`, `NEGATIVE`) kèm `Idempotency-Key`.
 

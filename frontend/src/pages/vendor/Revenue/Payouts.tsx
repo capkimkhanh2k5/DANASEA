@@ -1,3 +1,5 @@
+import { formatVnd } from "../../../utils/formatVnd";
+import { MoneyAmount } from "../../../components/common/MoneyAmount";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { 
   vendorPayoutService, 
@@ -19,6 +21,7 @@ import {
 } from "lucide-react";
 import { 
   AtlasPageHeader, 
+  AtlasFinancialGrid,
   AtlasMetricCard, 
   AtlasBadge, 
   AtlasButton 
@@ -149,7 +152,7 @@ export function Payouts() {
     }
 
     if (numericAmount > maxCycleBalance) {
-      showToast(`Số tiền rút không được vượt quá số dư kỳ này (${maxCycleBalance.toLocaleString("vi-VN")} đ)!`, "error");
+      showToast(`Số tiền rút không được vượt quá số dư kỳ này (${formatVnd(maxCycleBalance)})!`, "error");
       return;
     }
 
@@ -161,7 +164,7 @@ export function Payouts() {
         note: payoutNote.trim() || undefined,
       });
 
-      showToast(`Tạo lệnh rút ${numericAmount.toLocaleString("vi-VN")} đ thành công (Mã #${formatDisplayCode((created as { payoutCode?: string }).payoutCode || created.id, 'PAYV')}).`);
+      showToast(`Tạo lệnh rút ${formatVnd(numericAmount)} thành công (Mã #${formatDisplayCode((created as { payoutCode?: string }).payoutCode || created.id, 'PAYV')}).`);
       setPayoutNote("");
       await loadData();
     } catch (err: unknown) {
@@ -201,24 +204,24 @@ export function Payouts() {
       />
 
       {/* 2. 3-Card Financial Metric Strip (Atlas Standard) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <AtlasFinancialGrid columns={3}>
         <AtlasMetricCard
           label="Khả dụng rút ngay"
-          value={`${availableBalance.toLocaleString("vi-VN")} đ`}
+          value={<MoneyAmount amount={availableBalance} fit />}
           accent="emerald"
         />
 
         <AtlasMetricCard
           label="Chờ duyệt & Đang chi trả"
-          value={`${(pendingAmount + approvedAmount).toLocaleString("vi-VN")} đ`}
+          value={<MoneyAmount amount={pendingAmount + approvedAmount} fit />}
           accent="amber"
         />
 
         <AtlasMetricCard
           label="Đã rút thành công"
-          value={`${paidAmount.toLocaleString("vi-VN")} đ`}
+          value={<MoneyAmount amount={paidAmount} fit />}
         />
-      </div>
+      </AtlasFinancialGrid>
 
       {/* 3. Core Layout: Form (Left 7 Cols), History Ledger (Right 5 Cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -304,7 +307,7 @@ export function Payouts() {
                   ) : (
                     eligibleCycles.map((c) => (
                       <option key={c.settlementId} value={c.settlementId}>
-                        #SET-{c.periodStart.replace(/-/g, "").substring(0, 6)} ({c.periodStart} – {c.periodEnd}) — Khả dụng: {Number(c.remainingEligibleBalance).toLocaleString("vi-VN")} đ
+                        #SET-{c.periodStart.replace(/-/g, "").substring(0, 6)} ({c.periodStart} – {c.periodEnd}) — Khả dụng: {formatVnd(Number(c.remainingEligibleBalance))}
                       </option>
                     ))
                   )}
@@ -345,7 +348,7 @@ export function Payouts() {
 
                 {isAmountOver && (
                   <p className="text-rose-600 text-xs mt-1.5 font-medium">
-                    Số tiền yêu cầu không được vượt quá số dư khả dụng kỳ này ({maxCycleBalance.toLocaleString("vi-VN")} đ).
+                    Số tiền yêu cầu không được vượt quá số dư khả dụng kỳ này ({formatVnd(maxCycleBalance)}).
                   </p>
                 )}
               </div>
@@ -373,7 +376,7 @@ export function Payouts() {
                   className="w-full"
                   icon={isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 >
-                  {isSubmitting ? "Đang xử lý..." : `Gửi yêu cầu rút tiền (${numericAmount.toLocaleString("vi-VN")} đ)`}
+                  {isSubmitting ? "Đang xử lý..." : `Gửi yêu cầu rút tiền (${formatVnd(numericAmount)})`}
                 </AtlasButton>
               </div>
             </form>
@@ -512,7 +515,7 @@ export function Payouts() {
             <div className="space-y-2 text-xs">
               <div className="flex justify-between">
                 <span className="text-slate-500">Số tiền rút:</span>
-                <span className="font-mono font-bold text-slate-900 tabular-nums">{Number(selectedDetail.amount).toLocaleString("vi-VN")} đ</span>
+                <span className="font-mono font-bold text-slate-900 tabular-nums">{formatVnd(Number(selectedDetail.amount))}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Trạng thái:</span>

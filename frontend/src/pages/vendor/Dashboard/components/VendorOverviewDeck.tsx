@@ -1,3 +1,5 @@
+import { formatVnd } from "../../../../utils/formatVnd";
+import { MoneyAmount } from "../../../../components/common/MoneyAmount";
 import { useNavigate } from "react-router-dom";
 import { BarChart3, CalendarDays, Plus, QrCode, Star, Users, Wallet } from "lucide-react";
 import type { VendorDashboardResponse } from "../../../../services/vendorReportService";
@@ -165,8 +167,7 @@ export function VendorOverviewDeck({
               <div className="h-8 w-36 rounded-lg bg-slate-200/80 animate-pulse" />
             ) : (
               <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 tracking-tight">
-                {financialSummary.net.toLocaleString("vi-VN")}{" "}
-                <span className="text-xs font-sans font-normal text-slate-500">đ</span>
+                <MoneyAmount amount={financialSummary.net} fit className="[--money-max-font:1.5rem]" />
               </div>
             )}
             {!isLoading && netDelta.label && (
@@ -177,10 +178,10 @@ export function VendorOverviewDeck({
           </div>
           <PillarFooter
             rows={[
-              { label: "Thực thu khách trả", value: `${financialSummary.gross.toLocaleString("vi-VN")} đ`, toneClass: "font-semibold text-slate-900" },
+              { label: "Thực thu khách trả", value: `${formatVnd(financialSummary.gross)}`, toneClass: "font-semibold text-slate-900" },
               {
                 label: financialSummary.commissionRatePct > 0 ? `Phí sàn (${financialSummary.commissionRatePct}%)` : "Phí sàn DANASEA",
-                value: financialSummary.platformFee > 0 ? `-${financialSummary.platformFee.toLocaleString("vi-VN")} đ` : "0 đ",
+                value: financialSummary.platformFee > 0 ? `-${formatVnd(financialSummary.platformFee)}` : formatVnd(0),
                 toneClass: "text-slate-500",
               },
             ]}

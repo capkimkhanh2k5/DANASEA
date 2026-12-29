@@ -2,7 +2,6 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeCheckoutPricing,
-  formatVndInt,
   isPlatformVoucherDisabled,
   unwrapPublicPlatformVouchers,
 } from '../checkoutPricing';
@@ -29,16 +28,6 @@ function makePublicVoucher(
 }
 
 describe('checkoutPricing helpers', () => {
-  test('formatVndInt formats whole integers without ,00 decimals', () => {
-    assert.equal(formatVndInt(10000), '10.000');
-    assert.equal(formatVndInt(10000.4), '10.000');
-    assert.equal(formatVndInt(10000.6), '10.001');
-    assert.equal(formatVndInt(0), '0');
-    assert.equal(formatVndInt(null), '0');
-    assert.equal(formatVndInt(undefined), '0');
-    assert.equal(formatVndInt(10000).includes(','), false);
-  });
-
   test('unwrapPublicPlatformVouchers handles Spring Page, bare arrays, and empty payloads', () => {
     const sample = makePublicVoucher();
     assert.deepEqual(

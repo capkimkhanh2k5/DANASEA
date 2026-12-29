@@ -1,3 +1,4 @@
+import '../../../../core/widgets/financial_amount.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/status_badge.dart';
@@ -43,20 +44,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
     if (mounted) setState(() {});
   }
 
-  String _formatVnd(double amount) {
-    final intVal = amount.toInt();
-    final str = intVal.toString();
-    final buffer = StringBuffer();
-    int count = 0;
-    for (int i = str.length - 1; i >= 0; i--) {
-      buffer.write(str[i]);
-      count++;
-      if (count % 3 == 0 && i != 0) {
-        buffer.write('.');
-      }
-    }
-    return '${buffer.toString().split('').reversed.join()} đ';
-  }
+  String _formatVnd(double amount) => formatVnd(amount.toInt());
 
   void _openPolicyBottomSheet() {
     showModalBottomSheet(
@@ -350,7 +338,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                     const SizedBox(height: 10),
 
                     // Primary Net Amount
-                    Text(
+                    FinancialAmount(
                       _isBalanceVisible ? _formatVnd(totalAvailableWallet) : '••••••••',
                       style: const TextStyle(
                         fontSize: 28,
@@ -377,75 +365,67 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
-                      child: Row(
+                      child: FinancialMetricStrip(
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: const [
-                                    Icon(Icons.check_circle_rounded,
-                                        size: 22, color: AppColors.secondary),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'Đã thanh toán',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF64748B),
-                                      ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 4,
+                                children: const [
+                                  Icon(Icons.check_circle_rounded,
+                                      size: 22, color: AppColors.secondary),
+                                  Text(
+                                    'Đã thanh toán',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF64748B),
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _isBalanceVisible ? _formatVnd(totalPaid) : '••••••••',
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF0F172A),
                                   ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              FinancialAmount(
+                                _isBalanceVisible ? _formatVnd(totalPaid) : '••••••••',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF0F172A),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                          Container(
-                            width: 1,
-                            height: 32,
-                            color: const Color(0xFFCBD5E1),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: const [
-                                    Icon(Icons.schedule_rounded,
-                                        size: 22, color: AppColors.tertiary),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'Chưa thanh toán',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF64748B),
-                                      ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 4,
+                                children: const [
+                                  Icon(Icons.schedule_rounded,
+                                      size: 22, color: AppColors.tertiary),
+                                  Text(
+                                    'Chưa thanh toán',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF64748B),
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _isBalanceVisible ? _formatVnd(totalPending) : '••••••••',
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFFD97706),
                                   ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              FinancialAmount(
+                                _isBalanceVisible ? _formatVnd(totalPending) : '••••••••',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFFD97706),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -720,14 +700,16 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                         ],
                       ),
                       const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 8,
+                        runSpacing: 4,
                         children: [
                           const Text(
                             'Tổng doanh số dịch vụ (Gross):',
                             style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
                           ),
-                          Text(
+                          FinancialAmount(
                             _formatVnd(filteredGross),
                             style: const TextStyle(
                               fontSize: 12,
@@ -738,14 +720,16 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 8,
+                        runSpacing: 4,
                         children: [
                           const Text(
                             'Phí nền tảng DANASEA:',
                             style: TextStyle(fontSize: 12, color: AppColors.onSurfaceVariant),
                           ),
-                          Text(
+                          FinancialAmount(
                             '-${_formatVnd(filteredCommission)}',
                             style: const TextStyle(
                               fontSize: 12,
@@ -756,8 +740,10 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                         ],
                       ),
                       const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 8,
+                        runSpacing: 4,
                         children: [
                           const Text(
                             'Thực nhận về tài khoản (Net):',
@@ -767,7 +753,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                               color: AppColors.onSurface,
                             ),
                           ),
-                          Text(
+                          FinancialAmount(
                             _formatVnd(filteredNet),
                             style: const TextStyle(
                               fontSize: 15,
@@ -1022,10 +1008,11 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
               const SizedBox(height: 10),
 
               // Net Payout Highlight Row
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
                 children: [
                   Text(
                     isPending ? 'Thực nhận dự kiến:' : 'Thực nhận về tài khoản:',
@@ -1035,7 +1022,7 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                       color: AppColors.onSurface,
                     ),
                   ),
-                  Text(
+                  FinancialAmount(
                     _formatVnd(item.netPayableAmount),
                     style: TextStyle(
                       fontSize: 17,
@@ -1172,33 +1159,26 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              Row(
+              FinancialMetricStrip(
+                minimumItemWidth: 104,
                 children: [
-                  Expanded(
-                    child: _buildCashflowMetricItem(
-                      label: 'Khả dụng',
-                      amount: availableTotal,
-                      color: const Color(0xFF059669),
-                      icon: Icons.check_circle_rounded,
-                    ),
+                  _buildCashflowMetricItem(
+                    label: 'Khả dụng',
+                    amount: availableTotal,
+                    color: const Color(0xFF059669),
+                    icon: Icons.check_circle_rounded,
                   ),
-                  Container(width: 1, height: 36, color: const Color(0xFFE2E8F0)),
-                  Expanded(
-                    child: _buildCashflowMetricItem(
-                      label: 'Đang ký quỹ',
-                      amount: escrowTotal,
-                      color: const Color(0xFFD97706),
-                      icon: Icons.hourglass_top_rounded,
-                    ),
+                  _buildCashflowMetricItem(
+                    label: 'Đang ký quỹ',
+                    amount: escrowTotal,
+                    color: const Color(0xFFD97706),
+                    icon: Icons.hourglass_top_rounded,
                   ),
-                  Container(width: 1, height: 36, color: const Color(0xFFE2E8F0)),
-                  Expanded(
-                    child: _buildCashflowMetricItem(
-                      label: 'Đã hoàn tiền',
-                      amount: refundedTotal,
-                      color: const Color(0xFFDC2626),
-                      icon: Icons.replay_rounded,
-                    ),
+                  _buildCashflowMetricItem(
+                    label: 'Đã hoàn tiền',
+                    amount: refundedTotal,
+                    color: const Color(0xFFDC2626),
+                    icon: Icons.replay_rounded,
                   ),
                 ],
               ),
@@ -1321,8 +1301,10 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                         style: const TextStyle(fontSize: 11, color: AppColors.tertiary),
                       ),
                       const Divider(height: 16, color: Color(0xFFF1F5F9)),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        spacing: 10,
+                        runSpacing: 6,
                         children: [
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1340,12 +1322,13 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              const Text(
-                                'Doanh thu ròng nhận được',
-                                style: TextStyle(fontSize: 10, color: AppColors.tertiary),
-                              ),
                               Text(
-                                netPayout == null ? '—' : isRefunded ? '${_formatVnd(netPayout)} (Đã hoàn)' : '+ ${_formatVnd(netPayout)}',
+                                isRefunded ? 'Doanh thu ròng (Đã hoàn)' : 'Doanh thu ròng nhận được',
+                                style: const TextStyle(fontSize: 10, color: AppColors.tertiary),
+                              ),
+                              FinancialAmount(
+                                netPayout == null ? '—' : isRefunded ? _formatVnd(netPayout) : '+ ${_formatVnd(netPayout)}',
+                                alignment: AlignmentDirectional.centerEnd,
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.bold,
@@ -1381,11 +1364,10 @@ class _SettlementRevenueScreenState extends State<SettlementRevenueScreen> {
           style: const TextStyle(fontSize: 10.5, color: AppColors.tertiary, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 2),
-        Text(
+        FinancialAmount(
           amount == null ? '—' : _formatVnd(amount),
+          alignment: Alignment.center,
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
         ),
       ],
     );

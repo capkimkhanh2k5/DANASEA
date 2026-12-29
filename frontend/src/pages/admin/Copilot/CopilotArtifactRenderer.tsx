@@ -237,7 +237,7 @@ const RevenueChartCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact })
       </div>
 
       {/* Aggregate KPI Grid */}
-      <div className="copilot-artifact-stat-grid">
+      <div className="copilot-artifact-stat-grid copilot-artifact-stat-grid--financial">
         <div className="copilot-artifact-stat-item">
           <span className="copilot-artifact-stat-label">Tổng GMV</span>
           <span className="copilot-artifact-stat-value copilot-artifact-stat-value--primary">
@@ -586,7 +586,7 @@ const PlatformMetricsCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact
           <span className="copilot-artifact-title">Tổng quan vận hành sàn</span>
         </div>
 
-        <div className="copilot-artifact-stat-grid">
+        <div className="copilot-artifact-stat-grid copilot-artifact-stat-grid--financial">
           <div className="copilot-artifact-stat-item">
             <span className="copilot-artifact-stat-label">Tổng GMV sàn</span>
             <span className="copilot-artifact-stat-value copilot-artifact-stat-value--primary">
@@ -722,7 +722,7 @@ const VoucherBudgetCard: React.FC<{ artifact: CopilotArtifact }> = ({ artifact }
         </div>
       </div>
 
-      <div className="copilot-artifact-stat-grid">
+      <div className="copilot-artifact-stat-grid copilot-artifact-stat-grid--financial">
         <div className="copilot-artifact-stat-item">
           <span className="copilot-artifact-stat-label">Mã sàn đang chạy</span>
           <span className="copilot-artifact-stat-value copilot-artifact-stat-value--primary">

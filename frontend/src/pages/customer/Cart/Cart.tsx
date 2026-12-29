@@ -1,3 +1,4 @@
+import { MoneyAmount } from "../../../components/common/MoneyAmount";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BookingStepper } from "../../../components/customer/BookingStepper";
@@ -371,7 +372,7 @@ export function Cart() {
 
             <div className="flex items-baseline gap-1 text-right">
               <span className={`text-base sm:text-lg font-bold tabular-nums ${isExpired ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
-                {(item.quantity * item.unitPrice).toLocaleString('vi-VN')}₫
+                <MoneyAmount amount={(item.quantity * item.unitPrice)} />
               </span>
             </div>
           </div>
@@ -492,7 +493,7 @@ export function Cart() {
                                         : ""}
                                     </span>
                                     <span className="text-base sm:text-lg font-bold tabular-nums text-slate-900">
-                                      {Number(holdItem.subtotal || 0).toLocaleString("vi-VN")}₫
+                                      <MoneyAmount amount={Number(holdItem.subtotal || 0)} />
                                     </span>
                                   </div>
                                 </div>
@@ -507,7 +508,7 @@ export function Cart() {
                               {isEn ? "Hold subtotal:" : "Tạm tính giữ chỗ:"}
                             </span>
                             <span className="text-base font-bold font-mono tabular-nums text-slate-900">
-                              {Number(hold.totalAmount || 0).toLocaleString("vi-VN")}₫
+                              <MoneyAmount amount={Number(hold.totalAmount || 0)} />
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -606,12 +607,12 @@ export function Cart() {
                 </h2>
                 
                 <div className="flex flex-col gap-2.5 text-sm text-slate-600">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                     <span>
                       {isEn ? `Subtotal (${validItems.length} valid items)` : `Tạm tính (${validItems.length} trải nghiệm hợp lệ)`}
                     </span>
                     <span className="font-semibold text-slate-900 tabular-nums">
-                      {validTotalPrice.toLocaleString('vi-VN')}₫
+                      <MoneyAmount amount={validTotalPrice} />
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-emerald-700 font-medium">
@@ -620,7 +621,7 @@ export function Cart() {
                   </div>
                 </div>
                 
-                <div className="pt-4 flex items-end justify-between gap-2 border-t border-slate-100">
+                <div className="pt-4 flex flex-wrap items-baseline justify-between gap-2 border-t border-slate-100">
                   <div>
                     <p className="text-xs text-slate-700 font-semibold">
                       {isEn ? "Total Amount" : "Tổng thanh toán"}
@@ -629,11 +630,7 @@ export function Cart() {
                       {isEn ? "Taxes & marine insurance included" : "Đã gồm thuế & bảo hiểm biển"}
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="text-2xl text-slate-900 font-extrabold tabular-nums leading-none">
-                      {validTotalPrice.toLocaleString('vi-VN')}₫
-                    </p>
-                  </div>
+                  <MoneyAmount amount={validTotalPrice} fit className="basis-40 grow text-right text-slate-900 font-extrabold leading-tight [--money-max-font:1.5rem]" />
                 </div>
 
                 {/* Safety & Cancellation Notice */}

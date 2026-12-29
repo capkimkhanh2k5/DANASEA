@@ -44,6 +44,7 @@ class AiExecutionBudgetFilterTest {
                 "GET|/api/admin/ai/monitor/events",
                 "GET|/api/ai/itineraries",
                 "GET|/api/ai/preferences",
+                "GET|/api/ai/preferences/topics",
                 "GET|/api/admin/ai/assessment-cases",
                 "GET|/api/vendor/ai/review-coaching/history",
                 "GET|/api/vendor/ai/copilot/refunds",

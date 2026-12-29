@@ -1,0 +1,44 @@
+.money-amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.money-fit {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  container-type: inline-size;
+}
+
+.money-fit > .money-amount {
+  display: block;
+  overflow-x: auto;
+  font-size: clamp(var(--money-min-font, 1rem), 10cqi, var(--money-max-font, 1.875rem));
+}
+
+.money-grid-frame {
+  container: money-grid / inline-size;
+  min-width: 0;
+}
+
+.money-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@container money-grid (min-width: 465px) {
+  .money-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container money-grid (min-width: 705px) {
+  .money-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container money-grid (min-width: 948px) {
+  .money-grid--four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@container money-grid (min-width: 1189px) {
+  .money-grid--five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}

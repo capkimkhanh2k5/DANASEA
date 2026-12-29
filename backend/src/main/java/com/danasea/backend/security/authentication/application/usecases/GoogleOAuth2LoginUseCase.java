@@ -108,7 +108,8 @@ public class GoogleOAuth2LoginUseCase {
                 refreshToken,
                 user.getId(),
                 user.getEmail(),
-                auth.role()
+                auth.role(),
+                existingUserOpt.isEmpty()
         );
     }
 }

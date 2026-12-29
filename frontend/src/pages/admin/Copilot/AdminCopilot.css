@@ -773,7 +773,12 @@
   margin-bottom: 10px;
 }
 
+.copilot-artifact-stat-grid--financial {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.75rem), 1fr));
+}
+
 .copilot-artifact-stat-item {
+  min-width: 0;
   background-color: #f8fafc;
   border: 1px solid #e2e8f0;
   border-radius: 6px;
@@ -786,7 +791,7 @@
 .copilot-artifact-stat-label {
   font-size: 11px;
   color: #64748b;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .copilot-artifact-stat-value {
@@ -794,6 +799,8 @@
   font-weight: 700;
   color: #0f172a;
   white-space: nowrap;
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .copilot-artifact-stat-value--primary {

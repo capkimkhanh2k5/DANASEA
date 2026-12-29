@@ -98,39 +98,10 @@
    ========================================================================= */
 .admin-digest-cards-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  min-width: 0;
   gap: 14px;
   margin-bottom: 2px;
-}
-
-.admin-digest-cards-grid--five {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-
-@media (max-width: 1400px) {
-  .admin-digest-cards-grid--five {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 901px) and (max-width: 1200px) {
-  .admin-digest-cards-grid:not(.admin-digest-cards-grid--five) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 900px) {
-  .admin-digest-cards-grid,
-  .admin-digest-cards-grid--five {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 580px) {
-  .admin-digest-cards-grid,
-  .admin-digest-cards-grid--five {
-    grid-template-columns: 1fr;
-  }
 }
 
 .admin-digest-card {
@@ -254,8 +225,9 @@
 }
 
 .admin-digest-card-value {
+  --money-min-font: 0.875rem;
+  --money-max-font: 1.25rem;
   font-size: clamp(17px, 10cqi, 20px);
-  overflow-wrap: anywhere;
   font-weight: 800;
   color: #0f172a;
   letter-spacing: -0.02em;

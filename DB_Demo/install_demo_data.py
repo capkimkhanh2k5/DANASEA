@@ -1713,6 +1713,10 @@ PROTECTED_LEGACY_REFERENCES = (
 
 def replacement_inventory(session):
     reviewed = json.loads((ROOT / 'expected_database_schema.json').read_text(encoding='utf8'))
+    if not session.query("SELECT to_json(EXISTS(SELECT 1 FROM flyway_schema_history WHERE version='83' AND success))"):
+        preferences = next(table for table in reviewed['schema']['tables']
+                           if table['name'] == 'public.ai_customer_preferences')
+        preferences['columns'] = [col for col in preferences['columns'] if col[0] != 'onboarding_pending']
     actual = session.query(RESET_INVENTORY_SQL)
     require(actual == reviewed['schema'], 'Unreviewed schema/table/column/foreign-key/trigger inventory; replacement blocked')
     tables = reviewed['classification']
@@ -1928,18 +1932,20 @@ def execute_replace(session, base_rows, trans_rows, demo_password):
                              "'failed',(SELECT count(*) FROM public.flyway_schema_history WHERE NOT success))")
     validate_identity(identity, identity['database'])
     flyway_ver = int(identity['flyway'])
-    if flyway_ver in (81, 82):
+    if flyway_ver in (81, 82, 83):
         spec = reviewed['unifiedMigration']
         require(session.query("SELECT to_json(count(*)) FROM flyway_schema_history WHERE success AND version='81'"
                               f" AND checksum={spec['checksum']} AND script={lit(spec['script'])}") == 1,
                 'Unexpected V81 migration')
-        if flyway_ver == 82:
-            v82 = json.loads((ROOT / 'unified.json').read_text(encoding='utf8'))['flyway']['82']
-            require(session.query("SELECT to_json(count(*)) FROM flyway_schema_history WHERE success AND version='82'"
-                                  f" AND checksum={int(v82[1])} AND script={lit(v82[0])}") == 1,
-                    'Unexpected V82 migration')
+        if flyway_ver >= 82:
+            migrations = json.loads((ROOT / 'unified.json').read_text(encoding='utf8'))['flyway']
+            for version in range(82, flyway_ver + 1):
+                script, checksum = migrations[str(version)]
+                require(session.query("SELECT to_json(count(*)) FROM flyway_schema_history WHERE success"
+                                      f" AND version={lit(str(version))} AND checksum={int(checksum)} AND script={lit(script)}") == 1,
+                        f'Unexpected V{version} migration')
     else:
-        require(flyway_ver == REPLACEMENT_FLYWAY_VERSION, 'Replacement requires reviewed V80, V81 or V82')
+        require(flyway_ver == REPLACEMENT_FLYWAY_VERSION, 'Replacement requires reviewed V80, V81, V82 or V83')
     session.send('CREATE TEMP TABLE demo_reset_keep(table_name text NOT NULL,id uuid NOT NULL,PRIMARY KEY(table_name,id)) ON COMMIT DROP')
     for table in PROTECTED_TABLES:
         if table != 'flyway_schema_history':

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export function AnimatedKpiCounter({
   value,
@@ -6,7 +6,7 @@ export function AnimatedKpiCounter({
   unavailable = false,
 }: {
   value: number | null;
-  formatter: (n: number) => string;
+  formatter: (n: number) => ReactNode;
   unavailable?: boolean;
 }) {
   const [displayValue, setDisplayValue] = useState(0);

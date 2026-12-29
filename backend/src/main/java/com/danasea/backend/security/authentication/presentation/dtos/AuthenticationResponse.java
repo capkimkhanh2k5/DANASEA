@@ -6,5 +6,10 @@ public record AuthenticationResponse (
     String accessToken,
     UUID userId,
     String email,
-    String role
-){}
+    String role,
+    boolean newAccount
+) {
+    public AuthenticationResponse(String accessToken, UUID userId, String email, String role) {
+        this(accessToken, userId, email, role, false);
+    }
+}

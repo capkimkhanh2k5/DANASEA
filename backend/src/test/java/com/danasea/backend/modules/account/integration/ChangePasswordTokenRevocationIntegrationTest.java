@@ -74,7 +74,8 @@ class ChangePasswordTokenRevocationIntegrationTest {
                 refreshTokenRepository,
                 userMapper,
                 refreshTokenMapper,
-                mock(CacheManager.class));
+                mock(CacheManager.class),
+                mock(org.springframework.context.ApplicationEventPublisher.class));
 
         changePasswordUseCase = new ChangePasswordUseCase(accountInternalService, passwordHasher, auditLogInternalApi);
 

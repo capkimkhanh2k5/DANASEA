@@ -1,3 +1,4 @@
+import { formatVnd } from "../../../utils/formatVnd";
 import { useMemo } from 'react';
 import { EChartBox, type EChartsOption } from '../../../components/common/EChartBox';
 import { MetricInfoTooltip } from '../../../components/common/MetricInfoTooltip';
@@ -42,7 +43,7 @@ function buildHorizontalAllocationOption(
         const sign = seg.signedAmount < 0 ? '-' : '';
         return [
           `<div style="font-weight:700;margin-bottom:3px">${seg.label}</div>`,
-          `<div>Giá trị: <strong>${sign}${Math.abs(seg.signedAmount).toLocaleString('vi-VN')} đ</strong></div>`,
+          `<div>Giá trị: <strong>${sign}${formatVnd(Math.abs(seg.signedAmount))}</strong></div>`,
           `<div>Tỷ trọng: <strong>${seg.pct.toLocaleString('vi-VN')}%</strong></div>`,
         ].join('');
       },
@@ -79,9 +80,9 @@ function buildHorizontalAllocationOption(
 }
 
 function formatSignedVnd(amount: number): string {
-  if (amount === 0) return '0 đ';
+  if (amount === 0) return formatVnd(0);
   const sign = amount < 0 ? '-' : '';
-  return `${sign}${Math.abs(amount).toLocaleString('vi-VN')} đ`;
+  return `${sign}${formatVnd(Math.abs(amount))}`;
 }
 
 /**
@@ -146,7 +147,7 @@ export function CashflowAllocationCard({
           </div>
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
             Kỳ lọc {from} → {to} · GMV gốc{' '}
-            <strong className="text-slate-800">{model.gmv.toLocaleString('vi-VN')} đ</strong> → Thực nhận Net{' '}
+            <strong className="text-slate-800">{formatVnd(model.gmv)}</strong> → Thực nhận Net{' '}
             <strong className={model.netPayout < 0 ? 'text-rose-700' : 'text-emerald-700'}>
               {formatSignedVnd(model.netPayout)}
             </strong>
@@ -176,19 +177,19 @@ export function CashflowAllocationCard({
                 1. Cơ cấu phân bổ GMV (100%)
               </span>
               <div className="text-xs text-slate-500 tabular-nums">
-                GMV <strong className="text-slate-700">{model.gmv.toLocaleString('vi-VN')} đ</strong>
-                {' − '}Giảm <strong className="text-slate-700">{model.discount.toLocaleString('vi-VN')} đ</strong>
-                {' = '}Thực thu <strong className="text-slate-700">{model.collectedCash.toLocaleString('vi-VN')} đ</strong>
+                GMV <strong className="text-slate-700">{formatVnd(model.gmv)}</strong>
+                {' − '}Giảm <strong className="text-slate-700">{formatVnd(model.discount)}</strong>
+                {' = '}Thực thu <strong className="text-slate-700">{formatVnd(model.collectedCash)}</strong>
                 {model.platformSubsidy > 0 && (
                   <>
                     {' + '}Sàn trợ giá{' '}
                     <strong className="text-teal-700">
-                      {model.platformSubsidy.toLocaleString('vi-VN')} đ
+                      {formatVnd(model.platformSubsidy)}
                     </strong>
                   </>
                 )}
-                {' − '}Hoàn <strong className="text-rose-600">{model.refunds.toLocaleString('vi-VN')} đ</strong>
-                {' − '}Hoa hồng <strong className="text-amber-700">{model.commission.toLocaleString('vi-VN')} đ</strong>
+                {' − '}Hoàn <strong className="text-rose-600">{formatVnd(model.refunds)}</strong>
+                {' − '}Hoa hồng <strong className="text-amber-700">{formatVnd(model.commission)}</strong>
                 {' = '}Thực nhận <strong className={model.netPayout < 0 ? 'text-rose-700' : 'text-emerald-700'}>{formatSignedVnd(model.netPayout)}</strong>
               </div>
             </div>
@@ -205,11 +206,11 @@ export function CashflowAllocationCard({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2.5">
               {model.gmvComposition.segments.map((seg) => (
                 <div
                   key={seg.key}
-                  className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                  className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${
                     seg.amount > 0
                       ? 'border-slate-200/80 bg-slate-50/60'
                       : 'border-slate-100 bg-slate-50/30 opacity-65'
@@ -275,7 +276,7 @@ export function CashflowAllocationCard({
                     onClick={() => {
                       if (seg.targetTab) onSelectTab(seg.targetTab);
                     }}
-                    className={`text-left rounded-xl border px-3 py-2 flex items-center justify-between gap-2 transition-colors ${
+                    className={`text-left rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 transition-colors ${
                       isSelected
                         ? 'border-sky-600 bg-sky-50/70 shadow-2xs'
                         : seg.amount > 0
@@ -294,7 +295,7 @@ export function CashflowAllocationCard({
                           {seg.label}
                         </div>
                         <div className="text-xs font-bold text-slate-900 tabular-nums">
-                          {seg.amount.toLocaleString('vi-VN')} đ
+                          {formatVnd(seg.amount)}
                         </div>
                       </div>
                     </div>

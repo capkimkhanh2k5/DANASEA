@@ -1,3 +1,4 @@
+import '../widgets/checkout_amount_row.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'checkout_screen.dart';
 import '../../../../core/data/vnpay_sandbox.dart';
@@ -390,19 +391,6 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
     }
   }
 
-  String _formatPrice(num price) {
-    final str = price.round().toString();
-    final buffer = StringBuffer();
-    int count = 0;
-    for (int i = str.length - 1; i >= 0; i--) {
-      buffer.write(str[i]);
-      count++;
-      if (count % 3 == 0 && i > 0) {
-        buffer.write('.');
-      }
-    }
-    return '${buffer.toString().split('').reversed.join()} đ';
-  }
 
   String _getProviderName(PaymentProvider p) {
     switch (p) {
@@ -589,27 +577,19 @@ class _PaymentResultScreenState extends State<PaymentResultScreen>
                     _buildDetailRow('Ghi chú hệ thống:', _payment!.lastError!),
                   ],
                   const Divider(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: LocalizedText(
-                          isSuccess
-                              ? 'Tổng tiền đã thanh toán:'
-                              : 'Tổng tiền cần thanh toán:',
-                          style: AppTypography.labelLg(
-                            color: AppColors.onSurface,
-                          ),
-                        ),
+                  CheckoutAmountRow(
+                    label: LocalizedText(
+                      isSuccess
+                          ? 'Tổng tiền đã thanh toán:'
+                          : 'Tổng tiền cần thanh toán:',
+                      style: AppTypography.labelLg(
+                        color: AppColors.onSurface,
                       ),
-                      const SizedBox(width: 8),
-                      LocalizedText(
-                        _formatPrice(amount),
-                        style: AppTypography.headlineSm(
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ],
+                    ),
+                    amount: amount,
+                    amountStyle: AppTypography.headlineSm(
+                      color: AppColors.primary,
+                    ),
                   ),
                 ],
               ),

@@ -4,12 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -23,6 +26,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.danasea.backend.modules.account.application.api.AccountInternalApi;
+import com.danasea.backend.modules.account.domain.models.Role;
+import com.danasea.backend.modules.account.domain.models.User;
 import com.danasea.backend.modules.ai.application.ports.DecisionModelPort;
 import com.danasea.backend.modules.ai.application.ports.TravelWeatherPort;
 import com.danasea.backend.modules.ai.domain.models.DecisionResult;
@@ -38,6 +44,7 @@ class CustomerAiCatalogUpgradeIntegrationTest extends BaseSecurityIntegrationTes
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper mapper;
+    @Autowired AccountInternalApi accounts;
     @MockitoBean DecisionModelPort decisions;
     @MockitoBean TravelWeatherPort weather;
     private UUID owner, category;
@@ -143,6 +150,106 @@ class CustomerAiCatalogUpgradeIntegrationTest extends BaseSecurityIntegrationTes
         mvc.perform(post("/api/ai/search").with(user(owner.toString()).roles("CUSTOMER"))
                 .contentType(MediaType.APPLICATION_JSON).content(request(",\"query\":\"kayak on 2026-99-40\"")))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test void newCustomersCanConfirmOrSkipOnboardingAndLegacyCustomersAreNotPrompted() throws Exception {
+        String path = "/api/ai/preferences";
+        mvc.perform(get(path).with(user(owner.toString()).roles("CUSTOMER")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.onboardingPending").value(false));
+
+        for (boolean confirm : new boolean[]{true, false}) {
+            var customer = new User();
+            customer.setRole(Role.CUSTOMER);
+            customer.setEmail(UUID.randomUUID() + "@onboarding.test");
+            customer.setIsEmailVerified(true);
+            customer.setIsLocked(false);
+            var saved = accounts.saveUser(customer);
+            var principal = user(saved.getId().toString()).roles("CUSTOMER");
+            var initial = mvc.perform(get(path).with(principal))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.onboardingPending").value(true))
+                    .andExpect(jsonPath("$.enabled").value(false))
+                    .andReturn().getResponse().getContentAsString();
+            long version = mapper.readTree(initial).path("version").asLong();
+            var interests = confirm ? "[\"category:" + category + "\"]" : "[]";
+            var body = """
+                    {"expectedVersion":%d,"enabled":%s,"interests":%s,"exclusions":[]}
+                    """.formatted(version, confirm, interests);
+            mvc.perform(put(path).with(principal).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.onboardingPending").value(false))
+                    .andExpect(jsonPath("$.enabled").value(confirm));
+            mvc.perform(get(path).with(principal))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.onboardingPending").value(false))
+                    .andExpect(jsonPath("$.interests.length()").value(confirm ? 1 : 0));
+        }
+    }
+
+    @Test void categoryInterestPromotesMatchingBookableServicesInEnglish() throws Exception {
+        UUID preferred = service("Coral trip", 10, 16.1, 108.2, 3, false);
+        UUID unavailable = service("Unavailable coral trip", 0, 16.1, 108.2, 5, false);
+        UUID otherCategory = UUID.randomUUID();
+        jdbc.update("""
+                insert into categories(id,name,slug,is_active,requires_safety_cert,created_at,updated_at)
+                values(?,'Another category',?,true,false,now(),now())
+                """, otherCategory, "other-" + otherCategory);
+        UUID higherRated = service("Boat tour", 10, 16.1, 108.2, 4, false);
+        jdbc.update("update services set category_id=? where id=?", otherCategory, higherRated);
+
+        mvc.perform(put("/api/ai/preferences").with(user(owner.toString()).roles("CUSTOMER"))
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"expectedVersion":0,"enabled":true,"interests":["category:%s"],"exclusions":[]}
+                        """.formatted(category))).andExpect(status().isOk());
+        String criteria = """
+                {"partySize":1,"from":"%s","useSavedPreferences":%s}
+                """;
+        var raw = discover("/api/ai/recommendations", criteria.formatted(date, false)).path("candidates");
+        var personalized = discover("/api/ai/recommendations", criteria.formatted(date, true)).path("candidates");
+        assertThat(raw.get(0).path("service").path("id").asText()).isEqualTo(higherRated.toString());
+        assertThat(personalized.get(0).path("service").path("id").asText()).isEqualTo(preferred.toString());
+        assertThat(personalized.toString()).doesNotContain(unavailable.toString());
+    }
+
+    @Test void oneTravelTopicBoostsBookableServicesAcrossCatalogCategories() throws Exception {
+        var customer = user(owner.toString()).roles("CUSTOMER");
+        mvc.perform(get("/api/ai/preferences/topics").with(customer))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(6))
+                .andExpect(jsonPath("$[3].id").value("nature"));
+
+        jdbc.update("""
+                insert into categories(id,name,slug,is_active,requires_safety_cert,created_at,updated_at)
+                values (?,'Reef tours','lan-ngam-san-ho',true,false,now(),now()),
+                       (?,'Paddling','cheo-sup-kayak',true,false,now(),now())
+                on conflict (slug) do nothing
+                """, UUID.randomUUID(), UUID.randomUUID());
+        UUID reef = service("Marine route", 10, 16.123456, 108.234567, 3, false);
+        UUID paddle = service("Morning route", 10, 16.123456, 108.234567, 3, false);
+        UUID full = service("Fully booked route", 0, 16.123456, 108.234567, 5, false);
+        UUID unrelated = service("Top rated route", 10, 16.123456, 108.234567, 4, false);
+        jdbc.update("update services set category_id=(select id from categories where slug='lan-ngam-san-ho') where id in (?,?)", reef, full);
+        jdbc.update("update services set category_id=(select id from categories where slug='cheo-sup-kayak') where id=?", paddle);
+
+        mvc.perform(put("/api/ai/preferences").with(customer).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"expectedVersion":0,"enabled":true,"interests":["topic:does-not-exist"],"exclusions":[]}
+                        """)).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/ai/preferences").with(customer).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"expectedVersion":0,"enabled":true,"interests":["topic:nature"],"exclusions":[]}
+                        """)).andExpect(status().isOk());
+
+        String criteria = """
+                {"partySize":1,"from":"%s","latitude":16.123456,"longitude":108.234567,"radiusKm":0.01,"useSavedPreferences":%s}
+                """;
+        var standard = discover("/api/ai/recommendations", criteria.formatted(date, false)).path("candidates");
+        var personalized = discover("/api/ai/recommendations", criteria.formatted(date, true)).path("candidates");
+        assertThat(standard.get(0).path("service").path("id").asText()).isEqualTo(unrelated.toString());
+        assertThat(List.of(personalized.get(0).path("service").path("id").asText(),
+                personalized.get(1).path("service").path("id").asText()))
+                .containsExactlyInAnyOrder(reef.toString(), paddle.toString());
+        assertThat(personalized.toString()).doesNotContain(full.toString());
     }
 
     @Test void storedExclusionsAffectRecommendationsOnlyWhenCustomerConsentIsEnabled() throws Exception {
