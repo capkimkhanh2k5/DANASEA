@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -47,6 +48,7 @@ import com.danasea.backend.modules.communication.application.email.Transactional
 import com.danasea.backend.modules.communication.domain.models.EmailDeliveryMode;
 import com.danasea.backend.modules.communication.domain.models.EmailDeliveryStatus;
 import com.danasea.backend.modules.communication.domain.models.TransactionalEmailType;
+import com.danasea.backend.modules.order.infrastructure.jobs.RefundProcessingJob;
 import com.danasea.backend.modules.communication.infrastructure.email.TransactionalEmailProperties;
 import com.danasea.backend.modules.communication.infrastructure.email.TransactionalEmailWorker;
 import com.danasea.backend.modules.communication.infrastructure.email.entities.TransactionalEmailDeliveryJpaEntity;
@@ -89,6 +91,8 @@ import com.danasea.backend.security.authentication.infrastructure.security.JwtTo
 public class RefundVoucherEmailIntegrationTest extends BaseEmailIntegrationTest {
 
     @Autowired private TransactionalEmailPort transactionalEmailPort;
+    @Autowired private RefundProcessingJob refundProcessingJob;
+    @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionalEmailWorker worker;
     @Autowired private TransactionalEmailProperties properties;
     @Autowired private JpaTransactionalEmailDeliveryRepository emailRepository;
@@ -522,6 +526,32 @@ public class RefundVoucherEmailIntegrationTest extends BaseEmailIntegrationTest 
         var deliveries = emailRepository.findAll();
         assertEquals(1, deliveries.size());
         assertEquals("refund:" + refund.getId() + ":processed", deliveries.get(0).getBusinessKey());
+    }
+
+    @Test
+    void overdueJobExcludesRefundsWithAnExistingFinanceAlert() {
+        var slot = createSlot(LocalDate.now().plusDays(2), LocalTime.of(15, 0), LocalTime.of(17, 0));
+        var order = createMasterOrder(customerId);
+        var subOrder = createSubOrder(order, slot);
+        var payment = createPayment(order, BigDecimal.valueOf(500000));
+        var refund = createRefund(subOrder, payment, BigDecimal.valueOf(500000), RefundStatus.PENDING,
+                OffsetDateTime.now().minusHours(25));
+        jdbc.update("UPDATE refunds SET created_at=now()-interval '25 hours' WHERE id=?", refund.getId());
+        var threshold = OffsetDateTime.now().minusHours(24);
+        var candidates = refundRepository.findOverdueWithoutAlert(RefundStatus.PENDING, threshold,
+                TransactionalEmailType.REFUND_NEEDS_ATTENTION, EmailDeliveryMode.CAPTURE, "OPS:FINANCE");
+        assertEquals(List.of(refund.getId()), candidates.stream().map(RefundJpaEntity::getId).toList());
+
+        refundProcessingJob.checkOverdueRefunds();
+        var alreadyEnqueued = refundRepository.findOverdueWithoutAlert(RefundStatus.PENDING,
+                threshold, TransactionalEmailType.REFUND_NEEDS_ATTENTION,
+                EmailDeliveryMode.CAPTURE, "OPS:FINANCE");
+        assertTrue(alreadyEnqueued.isEmpty());
+
+        refundProcessingJob.checkOverdueRefunds();
+        var deliveries = emailRepository.findAll();
+        assertEquals(1, deliveries.size());
+        assertEquals("refund:" + refund.getId() + ":overdue", deliveries.getFirst().getBusinessKey());
     }
 
     @Test

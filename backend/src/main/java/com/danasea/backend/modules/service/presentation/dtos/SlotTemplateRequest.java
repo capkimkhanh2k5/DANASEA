@@ -21,8 +21,7 @@ public record SlotTemplateRequest(
 
         Integer capacity,
 
-        @Valid
-        List<CreateSlotUnitRequest> units,
+        List<@Valid CreateSlotUnitRequest> units,
 
         UUID optionId,
 

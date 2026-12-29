@@ -28,12 +28,11 @@ public class TransactionalEmailOutboxWriter implements TransactionalEmailPort {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void enqueue(EmailRequest request) {
-        if (request == null) {
-            return;
+    public boolean enqueue(EmailRequest request) {
+        if (request == null || !properties.allows(request)) {
+            return false;
         }
 
-        if (!properties.allows(request)) return;
         EmailDeliveryMode mode = properties.getDeliveryMode();
 
         String payloadJson = "{}";
@@ -48,7 +47,7 @@ public class TransactionalEmailOutboxWriter implements TransactionalEmailPort {
 
         OffsetDateTime now = OffsetDateTime.now();
         UUID id = UUID.randomUUID();
-        repository.insertOnConflictDoNothing(
+        return repository.insertOnConflictDoNothing(
                 id,
                 request.type().name(),
                 request.businessKey(),
@@ -61,6 +60,6 @@ public class TransactionalEmailOutboxWriter implements TransactionalEmailPort {
                 request.dueAt(),
                 request.expiresAt(),
                 now
-        );
+        ) > 0;
     }
 }

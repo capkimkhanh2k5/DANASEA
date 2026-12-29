@@ -117,7 +117,9 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_FLYWAY_ENABLED: "false"
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -Xms256m -Xmx512m -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: "-XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=96m -Djava.net.preferIPv4Stack=true ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -Xms256m -Xmx512m -XX:+ExitOnOutOfMemoryError}"
+      APP_HTTP_CONNECT_TIMEOUT: ${APP_HTTP_CONNECT_TIMEOUT:-5s}
+      APP_HTTP_READ_TIMEOUT: ${APP_HTTP_READ_TIMEOUT:-15s}
       MANAGEMENT_HEALTH_MAIL_ENABLED: ${MANAGEMENT_HEALTH_MAIL_ENABLED:-false}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_APP_USER}

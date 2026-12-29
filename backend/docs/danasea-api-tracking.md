@@ -376,7 +376,10 @@ Hai item phải nhận hai đơn vị khác nhau và tính giá hai gói. Nhóm 
 - [x] GET /api/admin/payments/{id} (chi tiết giao dịch thanh toán cho admin)
 - [x] GET /api/admin/refunds (danh sách yêu cầu hoàn tiền toàn sàn cho admin, lọc theo status/reason/subOrderId/orderId/provider/vendorId/customerId/thời gian, có phân trang)
 - [x] GET /api/admin/refunds/{id} (chi tiết yêu cầu hoàn tiền cho admin)
+- [x] POST /api/admin/refunds/{id}/verify-original-payment (admin đối chiếu giao dịch gốc để chuẩn bị hồ sơ hoàn tiền)
 - [x] POST /api/admin/refunds/{id}/manual-completion (admin ghi nhận khoản hoàn payOS hoặc ZaloPay đã đối chiếu bên ngoài)
+
+API đối chiếu giao dịch gốc dùng mã tham chiếu đã lưu và bổ sung dữ liệu khi xác minh được giao dịch. Hồ sơ đủ dữ liệu chuyển sang chờ xử lý thủ công.
 
 Admin gửi `providerRefundId`, `providerAmount` và `providerCurrency` sau khi đối chiếu với giao dịch hoàn tiền thực tế. API ghi audit và chấp nhận gửi lại cùng bộ dữ liệu.
 - [x] GET /api/admin/discount-codes (danh sách mã khuyến mãi toàn sàn cho admin, lọc theo code/scope/vendorId/isActive)

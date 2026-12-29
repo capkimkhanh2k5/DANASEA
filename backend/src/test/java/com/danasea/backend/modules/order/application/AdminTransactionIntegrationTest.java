@@ -1,11 +1,13 @@
 package com.danasea.backend.modules.order.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.math.BigDecimal;
@@ -53,7 +55,9 @@ import com.danasea.backend.modules.order.domain.ports.GatewayRefundStatus;
 import com.danasea.backend.modules.order.domain.ports.PaymentCaptureResult;
 import com.danasea.backend.modules.order.domain.ports.PaymentGatewayPort;
 import com.danasea.backend.modules.order.domain.ports.RefundResult;
+import com.danasea.backend.modules.order.infrastructure.adapters.VNPayPaymentAdapter;
 import com.danasea.backend.modules.order.infrastructure.jobs.PaymentReconciliationJob;
+import com.danasea.backend.modules.order.infrastructure.jobs.RefundProcessingJob;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.PaymentJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.RefundJpaEntity;
@@ -93,6 +97,7 @@ class AdminTransactionIntegrationTest extends AbstractExternalInfrastructureInte
 
     @Autowired OrderPaymentService service;
     @Autowired PaymentReconciliationJob job;
+    @Autowired RefundProcessingJob refundJob;
     @Autowired RefundProcessingService refundWorker;
     @Autowired JpaPaymentRepository payments;
     @Autowired JpaMasterOrderRepository orders;
@@ -101,6 +106,7 @@ class AdminTransactionIntegrationTest extends AbstractExternalInfrastructureInte
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
     @MockitoBean(name = "payPalPaymentAdapter") PaymentGatewayPort gateway;
+    @MockitoBean VNPayPaymentAdapter vnPayGateway;
     @MockitoBean ConfirmBookingUseCase confirm;
 
     @BeforeEach
@@ -304,6 +310,41 @@ class AdminTransactionIntegrationTest extends AbstractExternalInfrastructureInte
     }
 
     @Test
+    void interruptedFinalClaimIsRetriedAndOnlyStopsAfterTheReviewOutcomeCommits() {
+        var payment = seed(PaymentProvider.VNPAY);
+        payment.setReconciliationAttempts(OrderPaymentService.MAX_AUTO_RECONCILIATION_ATTEMPTS - 1);
+        payment.setReconciliationNextAttemptAt(OffsetDateTime.now().minusSeconds(1));
+        payments.saveAndFlush(payment);
+        jdbc.update("UPDATE payments SET created_at=now()-interval '3 minutes' WHERE id=?", payment.getId());
+        when(gateway.queryPayment(any(), anyString(), anyString()))
+                .thenThrow(new AssertionError("Worker stopped after committing the claim"))
+                .thenReturn(new PaymentCaptureResult(false, null, null, "VND", "UNKNOWN", "Gateway unavailable"));
+
+        assertThatThrownBy(() -> service.reconcilePayment(payment.getId()))
+                .isInstanceOf(AssertionError.class);
+        var interrupted = payments.findById(payment.getId()).orElseThrow();
+        assertThat(interrupted.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(interrupted.getReconciliationAttempts()).isEqualTo(OrderPaymentService.MAX_AUTO_RECONCILIATION_ATTEMPTS);
+        assertThat(interrupted.getReconciliationNextAttemptAt()).isAfter(OffsetDateTime.now());
+        assertThat(interrupted.getLastReconciledAt()).isNull();
+        assertThat(service.reconcilePayment(payment.getId())).isFalse();
+
+        jdbc.update("UPDATE payments SET reconciliation_next_attempt_at=now()-interval '1 second' WHERE id=?", payment.getId());
+        job.reconcilePendingCaptures();
+        job.reconcilePendingCaptures();
+        assertThat(service.reconcilePayment(payment.getId())).isFalse();
+
+        var reviewed = payments.findById(payment.getId()).orElseThrow();
+        assertThat(reviewed.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(reviewed.getReconciliationAttempts()).isEqualTo(OrderPaymentService.MAX_AUTO_RECONCILIATION_ATTEMPTS);
+        assertThat(reviewed.getReconciliationNextAttemptAt()).isNull();
+        assertThat(reviewed.getLastError()).startsWith("RECONCILIATION_MANUAL_REVIEW_REQUIRED:");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE action=? AND entity_id=?",
+                Integer.class, "RECONCILE_PAYMENT_MANUAL_REVIEW", payment.getId())).isEqualTo(1);
+        verify(gateway, times(2)).queryPayment(any(), anyString(), anyString());
+    }
+
+    @Test
     void timeoutAfterExpiryRemainsPendingAndDoesNotSendFinancialCommands() {
         var payment = seed(PaymentProvider.VNPAY);
         payment.setExpiresAt(OffsetDateTime.now().minusMinutes(1));
@@ -374,6 +415,77 @@ class AdminTransactionIntegrationTest extends AbstractExternalInfrastructureInte
         var detail = service.getAdminRefundDetail(refund.getId());
         assertThat(detail.verificationAttempts()).isEqualTo(2);
         assertThat(detail.nextAttemptAt()).isNotNull();
+    }
+
+    @Test
+    void exhaustedWeatherRefundRecoversMissingContextFromTheVerifiedOriginalCapture() {
+        var payment = seed(PaymentProvider.VNPAY);
+        var refund = exhaustedWeatherRefund(payment);
+        when(vnPayGateway.supportsProvider(PaymentProvider.VNPAY)).thenReturn(true);
+        when(vnPayGateway.queryPayment(PaymentProvider.VNPAY, payment.getProviderOrderId(), payment.getProviderTransactionDate()))
+                .thenReturn(new PaymentCaptureResult(true, "verified-capture", payment.getAmount(), "VND", "COMPLETED", "Verified"));
+
+        refundJob.recoverExhaustedWeatherRefunds();
+        refundJob.recoverExhaustedWeatherRefunds();
+
+        var recovered = refunds.findById(refund.getId()).orElseThrow();
+        assertThat(recovered.getStatus()).isEqualTo(RefundStatus.PENDING);
+        assertThat(recovered.getLastError()).isEqualTo(RefundProcessingService.MANUAL_REVIEW_REQUIRED);
+        assertThat(recovered.getPaymentId()).isEqualTo(payment.getId());
+        assertThat(recovered.getProvider()).isEqualTo(PaymentProvider.VNPAY);
+        assertThat(recovered.getProviderTransactionId()).isEqualTo("verified-capture");
+        assertThat(recovered.getProviderAmount()).isEqualByComparingTo(refund.getAmount());
+        assertThat(recovered.getProviderCurrency()).isEqualTo("VND");
+        assertThat(recovered.getNextAttemptAt()).isNull();
+        assertThat(payments.findById(payment.getId()).orElseThrow().getProviderTransactionId()).isEqualTo("verified-capture");
+        verify(vnPayGateway, times(1)).queryPayment(any(), anyString(), anyString());
+        verify(vnPayGateway, never()).requestRefund(any());
+        verify(gateway, never()).requestRefund(any());
+    }
+
+    @Test
+    void inconsistentGatewayEvidenceRequiresReviewAndCanBeRecheckedByAnAdmin() throws Exception {
+        var payment = seed(PaymentProvider.VNPAY);
+        var refund = exhaustedWeatherRefund(payment);
+        when(vnPayGateway.supportsProvider(PaymentProvider.VNPAY)).thenReturn(true);
+        when(vnPayGateway.queryPayment(PaymentProvider.VNPAY, payment.getProviderOrderId(), payment.getProviderTransactionDate()))
+                .thenReturn(new PaymentCaptureResult(true, "wrong-amount", BigDecimal.ONE, "VND", "COMPLETED", "Mismatch"))
+                .thenReturn(new PaymentCaptureResult(true, "verified-capture", payment.getAmount(), "VND", "COMPLETED", "Verified"));
+
+        refundJob.recoverExhaustedWeatherRefunds();
+        refundJob.recoverExhaustedWeatherRefunds();
+        var unresolved = refunds.findById(refund.getId()).orElseThrow();
+        assertThat(unresolved.getPaymentId()).isNull();
+        assertThat(unresolved.getRetryCount()).isEqualTo(RefundProcessingService.MAX_RETRIES + 1);
+        assertThat(unresolved.getLastError()).startsWith(RefundProcessingService.CONTEXT_REVIEW + ":");
+        assertThat(payments.findById(payment.getId()).orElseThrow().getProviderTransactionId()).isNull();
+        verify(vnPayGateway, times(1)).queryPayment(any(), anyString(), anyString());
+
+        String path = "/api/admin/refunds/" + refund.getId() + "/verify-original-payment";
+        mvc.perform(post(path).with(user(UUID.randomUUID().toString()).roles("CUSTOMER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).with(user(UUID.randomUUID().toString()).roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentId").value(payment.getId().toString()))
+                .andExpect(jsonPath("$.lastError").value(RefundProcessingService.MANUAL_REVIEW_REQUIRED));
+        verify(vnPayGateway, times(2)).queryPayment(any(), anyString(), anyString());
+        verify(vnPayGateway, never()).requestRefund(any());
+        verify(gateway, never()).requestRefund(any());
+    }
+
+    private RefundJpaEntity exhaustedWeatherRefund(PaymentJpaEntity payment) {
+        payment.setStatus(PaymentStatus.SUCCESS);
+        payment.setIsCanonical(true);
+        payment.setProviderAmount(null);
+        payment.setProviderCurrency(null);
+        payments.saveAndFlush(payment);
+        var refund = refund(sub(payment, UUID.randomUUID()));
+        refund.setReason(RefundReason.WEATHER);
+        refund.setProvider(null);
+        refund.setRetryCount(RefundProcessingService.MAX_RETRIES);
+        refund.setLastError(RefundProcessingService.CONTEXT_REVIEW + ": Original gateway transaction, amount, and currency are required.");
+        refund.setNextAttemptAt(OffsetDateTime.now().minusMinutes(1));
+        return refunds.saveAndFlush(refund);
     }
 
     @Test

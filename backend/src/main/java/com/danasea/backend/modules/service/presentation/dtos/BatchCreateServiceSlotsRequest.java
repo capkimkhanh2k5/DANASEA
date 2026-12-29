@@ -16,8 +16,7 @@ public record BatchCreateServiceSlotsRequest(
         Set<DayOfWeek> daysOfWeek,
 
         @NotEmpty(message = "{validation.service.slot.batch.templates.required}")
-        @Valid
-        List<SlotTemplateRequest> slotTemplates,
+        List<@Valid SlotTemplateRequest> slotTemplates,
 
         List<LocalDate> dates
 ) {

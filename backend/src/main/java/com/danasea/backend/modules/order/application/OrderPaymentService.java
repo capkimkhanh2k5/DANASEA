@@ -98,6 +98,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -113,6 +114,7 @@ import java.util.stream.Collectors;
 @Service
 public class OrderPaymentService {
 
+    public static final int MAX_AUTO_RECONCILIATION_ATTEMPTS = 20;
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("[A-Za-z0-9._:-]{8,100}");
     private static final ZoneId VNPAY_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter VNPAY_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
@@ -1634,28 +1636,23 @@ public class OrderPaymentService {
         PaymentJpaEntity snapshot = gatewayTransaction.execute(tx -> {
             PaymentJpaEntity payment = paymentRepository.findByIdForUpdate(paymentId).orElse(null);
             OffsetDateTime now = OffsetDateTime.now();
-            if (payment == null || payment.getStatus() != PaymentStatus.PENDING
-                    || (payment.getReconciliationNextAttemptAt() != null && payment.getReconciliationNextAttemptAt().isAfter(now))) {
+            if (payment == null || payment.getStatus() != PaymentStatus.PENDING) {
                 return null;
             }
-            int attempts = Math.min(20, payment.getReconciliationAttempts() + 1);
+            OffsetDateTime nextAttempt = payment.getReconciliationNextAttemptAt();
+            if (nextAttempt == null ? payment.getReconciliationAttempts() > 0 : nextAttempt.isAfter(now)) {
+                return null;
+            }
+            int attempts = Math.min(MAX_AUTO_RECONCILIATION_ATTEMPTS, payment.getReconciliationAttempts() + 1);
             payment.setReconciliationAttempts(attempts);
-            payment.setReconciliationNextAttemptAt(now.plusSeconds(Math.min(300, 30L << Math.min(4, attempts - 1))));
+            // Keep the final attempt recoverable until its outcome and audit entry commit.
+            payment.setReconciliationNextAttemptAt(now.truncatedTo(ChronoUnit.MICROS)
+                    .plusSeconds(Math.min(300, 30L << Math.min(4, attempts - 1))));
             paymentRepository.saveAndFlush(payment);
             return payment;
         });
         if (snapshot == null) {
             return false;
-        }
-
-        PaymentGatewayPort adapter;
-        if (snapshot.getProvider() == PaymentProvider.PAYOS || snapshot.getProvider() == PaymentProvider.ZALOPAY) {
-            adapter = (paymentGatewayRegistry != null) ? paymentGatewayRegistry.getAdapter(snapshot.getProvider()) : paymentGatewayPort;
-        } else {
-            adapter = paymentGatewayPort != null ? paymentGatewayPort : (paymentGatewayRegistry != null ? paymentGatewayRegistry.getAdapter(snapshot.getProvider()) : null);
-        }
-        if (adapter == null) {
-            return recordReconciliationFailure(snapshot, "GATEWAY_ADAPTER_NOT_FOUND: " + snapshot.getProvider());
         }
 
         String queryRef = snapshot.getProvider() == PaymentProvider.PAYOS
@@ -1679,6 +1676,11 @@ public class OrderPaymentService {
 
         PaymentCaptureResult result;
         try {
+            PaymentProvider provider = snapshot.getProvider();
+            PaymentGatewayPort adapter = paymentGatewayRegistry != null
+                    && (paymentGatewayPort == null || provider == PaymentProvider.PAYOS || provider == PaymentProvider.ZALOPAY)
+                    ? paymentGatewayRegistry.getAdapter(provider)
+                    : paymentGatewayPort;
             if (queryRef == null || queryRef.isBlank()
                     || (snapshot.getProvider() == PaymentProvider.VNPAY && (resolvedQueryDate == null || resolvedQueryDate.isBlank()))) {
                 throw new PaymentGatewayException("Persisted gateway reference and transaction date are required.");
@@ -1693,14 +1695,14 @@ public class OrderPaymentService {
         try {
             return Boolean.TRUE.equals(gatewayTransaction.execute(tx -> {
                 PaymentJpaEntity payment = lockPayment(paymentId);
-                MasterOrderJpaEntity order = lockPaymentOrder(payment);
-                if (payment.getStatus() != PaymentStatus.PENDING) {
+                if (payment.getStatus() != PaymentStatus.PENDING || !sameReconciliationAttempt(payment, snapshot)) {
                     recordReconciliationAudit(payment, "RECONCILE_PAYMENT_SKIPPED");
                     return false;
                 }
                 if (!samePaymentIntent(payment, snapshot)) {
                     throw new PaymentGatewayException("The persisted payment intent changed during reconciliation.");
                 }
+                MasterOrderJpaEntity order = lockPaymentOrder(payment);
                 payment.setLastReconciledAt(OffsetDateTime.now());
                 if (result != null && result.success() && "COMPLETED".equalsIgnoreCase(result.status())) {
                     validateCaptureResult(payment, result);
@@ -1731,10 +1733,9 @@ public class OrderPaymentService {
                     return true;
                 }
                 // Local URL expiry does not prove that the gateway has not collected money.
-                setReconciliationError(payment, "GATEWAY_QUERY_AWAITING_VERIFICATION: "
-                        + (result == null ? "No gateway result." : result.status()));
-                paymentRepository.save(payment);
-                recordReconciliationAudit(payment, "RECONCILE_PAYMENT_PENDING");
+                handleUnresolvedReconciliation(payment,
+                        "GATEWAY_QUERY_AWAITING_VERIFICATION: "
+                                + (result == null ? "No gateway result." : result.status()));
                 return false;
             }));
         } catch (RuntimeException ex) {
@@ -1742,10 +1743,16 @@ public class OrderPaymentService {
         }
     }
 
+    private boolean sameReconciliationAttempt(PaymentJpaEntity payment, PaymentJpaEntity snapshot) {
+        return payment.getReconciliationNextAttemptAt() != null
+                && payment.getReconciliationNextAttemptAt().isEqual(snapshot.getReconciliationNextAttemptAt());
+    }
+
     private boolean samePaymentIntent(PaymentJpaEntity payment, PaymentJpaEntity snapshot) {
         return payment.getProvider() == snapshot.getProvider()
                 && Objects.equals(payment.getMasterOrderId(), snapshot.getMasterOrderId())
                 && Objects.equals(payment.getProviderOrderId(), snapshot.getProviderOrderId())
+                && Objects.equals(payment.getPayosOrderCode(), snapshot.getPayosOrderCode())
                 && Objects.equals(payment.getProviderTransactionDate(), snapshot.getProviderTransactionDate())
                 && Objects.equals(payment.getProviderAmount(), snapshot.getProviderAmount())
                 && Objects.equals(payment.getProviderCurrency(), snapshot.getProviderCurrency())
@@ -1755,14 +1762,26 @@ public class OrderPaymentService {
     private boolean recordReconciliationFailure(PaymentJpaEntity snapshot, String error) {
         gatewayTransaction.executeWithoutResult(tx -> {
             PaymentJpaEntity payment = paymentRepository.findByIdForUpdate(snapshot.getId()).orElse(null);
-            if (payment != null && payment.getStatus() == PaymentStatus.PENDING) {
-                setReconciliationError(payment, error);
-                payment.setLastReconciledAt(OffsetDateTime.now());
-                paymentRepository.save(payment);
-                recordReconciliationAudit(payment, "RECONCILE_PAYMENT_PENDING");
+            if (payment != null && payment.getStatus() == PaymentStatus.PENDING
+                    && sameReconciliationAttempt(payment, snapshot) && samePaymentIntent(payment, snapshot)) {
+                handleUnresolvedReconciliation(payment, error);
             }
         });
         return false;
+    }
+
+    private void handleUnresolvedReconciliation(PaymentJpaEntity payment, String detail) {
+        payment.setLastReconciledAt(OffsetDateTime.now());
+        if (payment.getReconciliationAttempts() >= MAX_AUTO_RECONCILIATION_ATTEMPTS) {
+            payment.setReconciliationNextAttemptAt(null);
+            payment.setLastError("RECONCILIATION_MANUAL_REVIEW_REQUIRED: " + detail);
+            paymentRepository.save(payment);
+            recordReconciliationAudit(payment, "RECONCILE_PAYMENT_MANUAL_REVIEW");
+            return;
+        }
+        setReconciliationError(payment, detail);
+        paymentRepository.save(payment);
+        recordReconciliationAudit(payment, "RECONCILE_PAYMENT_PENDING");
     }
 
     private void setReconciliationError(PaymentJpaEntity payment, String error) {
