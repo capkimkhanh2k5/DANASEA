@@ -30,6 +30,7 @@ import com.danasea.backend.modules.booking.application.usecases.ConfirmBookingUs
 import com.danasea.backend.modules.booking.infrastructure.persistence.repositories.JpaBookingRepository;
 import com.danasea.backend.modules.order.application.usecases.CreatePaymentIntentUseCase;
 import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
+import com.danasea.backend.modules.order.domain.models.PaymentAttemptState;
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.modules.order.domain.models.PaymentStatus;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
@@ -507,5 +508,86 @@ class OrderPaymentReconciliationTest {
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
         assertThat(payment.getProviderTransactionDate()).isNull();
         verify(paymentGatewayPort).queryPayment(eq(PaymentProvider.PAYPAL), eq("PAYPAL-ORDER-NODATE"), isNull());
+    }
+
+    @Test
+    @DisplayName("An expired CREATING attempt remains pending if the final gateway query returns pending")
+    void exhaustedCreatingAttemptWithPendingResultRequiresManualReview() {
+        var payment = seedReviewPayment();
+        payment.setProvider(PaymentProvider.PAYOS);
+        payment.setAttemptState(PaymentAttemptState.CREATING);
+        payment.setPaymentUrl(null);
+        payment.setExpiresAt(OffsetDateTime.now().minusMinutes(5));
+        payment.setReconciliationAttempts(OrderPaymentService.MAX_AUTO_RECONCILIATION_ATTEMPTS - 1);
+        payment.setReconciliationNextAttemptAt(OffsetDateTime.now().minusSeconds(1));
+
+        MasterOrderJpaEntity order = new MasterOrderJpaEntity();
+        order.setId(payment.getMasterOrderId());
+        order.setStatus(MasterOrderStatus.CANCELLED);
+        when(masterOrderRepository.findByIdForUpdate(order.getId())).thenReturn(Optional.of(order));
+        when(paymentGatewayPort.queryPayment(any(), anyString(), anyString()))
+                .thenReturn(new PaymentCaptureResult(false, null, null, "VND", "PENDING", "Still pending"));
+
+        boolean reconciled = service.reconcilePayment(payment.getId());
+
+        assertThat(reconciled).isFalse();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(payment.getIsActive()).isFalse();
+        assertThat(payment.getAttemptState()).isEqualTo(PaymentAttemptState.CREATING);
+        assertThat(payment.getReconciliationAttempts()).isEqualTo(OrderPaymentService.MAX_AUTO_RECONCILIATION_ATTEMPTS);
+        assertThat(payment.getReconciliationNextAttemptAt()).isNull();
+        assertThat(payment.getLastError()).startsWith("RECONCILIATION_MANUAL_REVIEW_REQUIRED:");
+        verify(auditLogInternalApi).recordTransactionalAuditLog(
+                isNull(), eq("RECONCILE_PAYMENT_MANUAL_REVIEW"), eq("PAYMENT"), eq(payment.getId()), anyString());
+    }
+
+    @Test
+    @DisplayName("A timeout on the final gateway query leaves an expired CREATING attempt pending")
+    void exhaustedCreatingAttemptWithGatewayTimeoutRequiresManualReview() {
+        var payment = seedReviewPayment();
+        payment.setProvider(PaymentProvider.ZALOPAY);
+        payment.setAttemptState(PaymentAttemptState.CREATING);
+        payment.setPaymentUrl("   ");
+        payment.setExpiresAt(OffsetDateTime.now().minusMinutes(5));
+        payment.setReconciliationAttempts(OrderPaymentService.MAX_AUTO_RECONCILIATION_ATTEMPTS - 1);
+        payment.setReconciliationNextAttemptAt(OffsetDateTime.now().minusSeconds(1));
+
+        when(paymentGatewayPort.queryPayment(any(), anyString(), anyString()))
+                .thenThrow(new ResourceAccessException("Read timed out"));
+
+        boolean reconciled = service.reconcilePayment(payment.getId());
+
+        assertThat(reconciled).isFalse();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(payment.getIsActive()).isFalse();
+        assertThat(payment.getAttemptState()).isEqualTo(PaymentAttemptState.CREATING);
+        assertThat(payment.getReconciliationNextAttemptAt()).isNull();
+        assertThat(payment.getLastError()).startsWith("RECONCILIATION_MANUAL_REVIEW_REQUIRED:");
+        verify(auditLogInternalApi).recordTransactionalAuditLog(
+                isNull(), eq("RECONCILE_PAYMENT_MANUAL_REVIEW"), eq("PAYMENT"), eq(payment.getId()), anyString());
+    }
+
+    @Test
+    @DisplayName("Max auto attempts on PENDING attempt with paymentUrl stops auto-polling and requests manual review")
+    void exhaustedPendingAttemptWithPaymentUrlStopsAutoPollingForManualReview() {
+        var payment = seedReviewPayment();
+        payment.setAttemptState(PaymentAttemptState.PENDING);
+        payment.setPaymentUrl("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_TxnRef=1");
+        payment.setExpiresAt(OffsetDateTime.now().minusMinutes(5));
+        payment.setReconciliationAttempts(OrderPaymentService.MAX_AUTO_RECONCILIATION_ATTEMPTS - 1);
+        payment.setReconciliationNextAttemptAt(OffsetDateTime.now().minusSeconds(1));
+
+        when(paymentGatewayPort.queryPayment(any(), anyString(), anyString()))
+                .thenThrow(new ResourceAccessException("VNPay QueryDR gateway error 99: missing signature"));
+
+        boolean reconciled = service.reconcilePayment(payment.getId());
+
+        assertThat(reconciled).isFalse();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(payment.getReconciliationAttempts()).isEqualTo(OrderPaymentService.MAX_AUTO_RECONCILIATION_ATTEMPTS);
+        assertThat(payment.getReconciliationNextAttemptAt()).isNull();
+        assertThat(payment.getLastError()).startsWith("RECONCILIATION_MANUAL_REVIEW_REQUIRED:");
+        verify(auditLogInternalApi).recordTransactionalAuditLog(
+                isNull(), eq("RECONCILE_PAYMENT_MANUAL_REVIEW"), eq("PAYMENT"), eq(payment.getId()), anyString());
     }
 }

@@ -21,6 +21,21 @@ class _Session extends Fake implements AuthSession {
 }
 
 void main() {
+  test('active listings exclude exhausted offers and retain eligible and guest offers', () async {
+    final session = _Session();
+    session.values
+      ..clear()
+      ..add([
+        {'flashSaleId': 'exhausted', 'remainingQuota': 9, 'maxPerUser': 1, 'userRemaining': 0},
+        {'flashSaleId': 'eligible', 'remainingQuota': 9, 'maxPerUser': 1, 'userRemaining': 1},
+        {'flashSaleId': 'guest', 'remainingQuota': 3, 'maxPerUser': 1},
+        {'flashSaleId': 'sold-out', 'remainingQuota': 0},
+        {'flashSaleId': 'inactive', 'remainingQuota': 2, 'availability': 'UNAVAILABLE'},
+      ]);
+    final offers = await CatalogRepository(session: session).flashSales();
+    expect(offers.map((offer) => offer.flashSaleId), ['eligible', 'guest']);
+  });
+
   test(
     'Flash Sale transport error and malformed body differ from successful empty response',
     () async {

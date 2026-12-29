@@ -55,6 +55,18 @@ export const communicationService = {
     return response.data;
   },
 
+  async getConversation(id: string): Promise<ConversationItem> {
+    const response = await apiClient.get<ConversationItem>(`/conversations/${encodeURIComponent(id)}`);
+    return response.data;
+  },
+
+  async listWithTarget(targetId: string | null): Promise<ConversationItem[]> {
+    const { content = [] } = await this.getConversations();
+    if (!targetId || content.some((item) => item.id === targetId)) return content;
+    const target = await this.getConversation(targetId).catch(() => null);
+    return target ? [target, ...content] : content;
+  },
+
   /**
    * Fetch message history in a conversation
    */
@@ -66,6 +78,23 @@ export const communicationService = {
       params,
     });
     return response.data || [];
+  },
+
+  async markMessageRead(conversationId: string, messageId: string): Promise<void> {
+    await apiClient.patch(`/conversations/${encodeURIComponent(conversationId)}/messages/read`, {
+      messageIds: [messageId],
+    });
+  },
+
+  async getMessageHistory(conversationId: string): Promise<MessageItem[]> {
+    const messages: MessageItem[] = [];
+    const size = 50;
+    for (let page = 0; page < 50; page++) {
+      const chunk = await this.getMessages(conversationId, { page, size });
+      messages.push(...chunk);
+      if (chunk.length < size) break;
+    }
+    return messages;
   },
 
   /**

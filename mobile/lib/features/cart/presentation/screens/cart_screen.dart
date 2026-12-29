@@ -16,7 +16,6 @@ import '../../../experience_detail/presentation/widgets/service_availability_she
 import '../../data/cart_manager.dart';
 import '../../../orders/presentation/screens/order_detail_screen.dart';
 import '../../data/cart_item.dart';
-import '../../../../core/utils/service_promotion_helper.dart';
 
 export '../../data/cart_item.dart';
 
@@ -133,11 +132,16 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
             if (item.pendingOrders.isEmpty) item.allowSplit = split;
           },
           initialUnits: item.units,
+          initialRegularPrice: item.flashSaleId == null,
           initialDate: item.slot.date,
           initialSlotId: item.slot.id,
           initialOptionId: item.optionId,
           editingId: item.id,
-          onUpdateCart: (newSlot, newGuests, units) {
+          onUpdateCart: (newSlot, newGuests, units, {
+            required unitPrice,
+            required flashSaleId,
+            required originalUnitPrice,
+          }) {
             if (!mounted ||
                 !_items.contains(item) ||
                 item.pendingOrders.isNotEmpty) {
@@ -159,15 +163,9 @@ class _CartScreenState extends State<CartScreen> with WidgetsBindingObserver {
               item.quantity = newGuests;
               item.packageCount = units;
               item.optionId = newSlot.optionId ?? item.optionId;
-              final promo = ServicePromotionHelper.summarize(
-                item.service,
-                optionId: item.optionId,
-                overrideBasePrice: newSlot.price?.round(),
-              );
-              item.unitPrice = promo.effectivePrice;
-              item.originalUnitPrice =
-                  promo.strikethroughPrice ?? promo.basePrice;
-              item.flashSaleId = promo.bestFlashSale?.flashSaleId;
+              item.unitPrice = unitPrice;
+              item.originalUnitPrice = originalUnitPrice;
+              item.flashSaleId = flashSaleId;
               CartManager.instance.saveChanges();
             });
           },

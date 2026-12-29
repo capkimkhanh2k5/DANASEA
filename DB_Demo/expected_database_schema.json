@@ -3639,7 +3639,7 @@
           ],
           [
             "title",
-            "character varying(255)",
+            "text",
             false,
             ""
           ],
@@ -4985,6 +4985,12 @@
             "slot_code",
             "character varying(24)",
             false,
+            ""
+          ],
+          [
+            "weather_cancelled",
+            "boolean",
+            true,
             ""
           ]
         ]

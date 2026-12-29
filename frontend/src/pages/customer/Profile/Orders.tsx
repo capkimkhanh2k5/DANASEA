@@ -940,7 +940,7 @@ export function Orders() {
       if (isExpired) {
         return (
           <span className="px-2.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold tracking-tight">
-            {isEn ? "PAYMENT EXPIRED" : "HẾT HẠN THANH TOÁN"}
+            {isEn ? "PAYMENT EXPIRED" : "HẾT HẠN"}
           </span>
         );
       }
@@ -958,7 +958,7 @@ export function Orders() {
       case "CHECKED_IN":
         return <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-800 border border-slate-200/90 text-xs font-semibold tracking-tight">{isEn ? "CHECKED IN" : "ĐÃ CHECK-IN"}</span>;
       case "PARTIALLY_COMPLETED":
-        return <span className="px-2.5 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 text-xs font-semibold tracking-tight">{isEn ? "PARTIALLY COMPLETED" : "HOÀN TẤT MỘT PHẦN"}</span>;
+        return <span className="px-2.5 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 text-xs font-semibold tracking-tight">{isEn ? "PARTIALLY COMPLETED" : "MỘT PHẦN"}</span>;
       case "COMPLETED":
         return <span className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-800 border border-slate-200/90 text-xs font-semibold tracking-tight">{isEn ? "COMPLETED" : "HOÀN TẤT"}</span>;
       case "CANCELLED":

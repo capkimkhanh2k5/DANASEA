@@ -61,12 +61,26 @@ export function Inbox() {
   const { user, isAuthenticated } = useAuthStore();
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [vendorNames, setVendorNames] = useState<Record<string, string>>({});
-  const [activeConvId, setActiveConvId] = useState<string | null>(() => convIdQuery);
+  const [defaultConvId, setDefaultConvId] = useState<string | null>();
+  const activeConvId = convIdQuery ?? defaultConvId ?? null;
+  const selectConversation = (id: string | null) => {
+    setDefaultConvId(id);
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set("tab", "messages");
+      if (id) next.set("convId", id);
+      else next.delete("convId");
+      return next;
+    });
+  };
+  const conversationRequest = useRef(0);
+  const cancelConversationRequest = useCallback(() => { conversationRequest.current++; }, []);
   const activeConvIdRef = useRef<string | null>(activeConvId);
   useEffect(() => {
     activeConvIdRef.current = activeConvId;
   }, [activeConvId]);
   const [messages, setMessages] = useState<MessageItem[]>([]);
+  const activeMessages = messages.filter((message) => message.conversationId === activeConvId);
   const lastSequenceRef = useRef<number>(0);
   const [inputMessage, setInputMessage] = useState("");
   const [pinnedContext, setPinnedContext] = useState<CustomerPinnedContext | null>(null);
@@ -116,17 +130,18 @@ export function Inbox() {
     };
   }, [isAuthenticated, isEn, notifRetryNonce]);
 
-  // Load conversations (does not depend on activeConvId so switching threads never re-fetches list)
+  // Include the linked conversation even when it falls outside the first page.
   const loadConversations = useCallback(async () => {
     if (!isAuthenticated) return;
+    const request = ++conversationRequest.current;
     try {
       setLoadingConv(true);
       setConvError(null);
-      const res = await communicationService.getConversations(0, 50);
-      const items = res.content || [];
+      const items = await communicationService.listWithTarget(convIdQuery);
+      if (request !== conversationRequest.current) return;
       setConversations(items);
 
-      setActiveConvId((prev) => prev || convIdQuery || (items.length > 0 ? items[0].id : null));
+      setDefaultConvId((prev) => prev === undefined ? items[0]?.id ?? null : prev);
 
       // Fetch vendor names independently so 1 failing vendor never breaks the list
       const namesMap: Record<string, string> = {};
@@ -138,11 +153,13 @@ export function Inbox() {
           }
         })
       );
-      setVendorNames((prev) => ({ ...prev, ...namesMap }));
+      if (request === conversationRequest.current) setVendorNames((prev) => ({ ...prev, ...namesMap }));
     } catch {
-      setConvError(isEn ? "Could not load conversations." : "Không thể tải danh sách hội thoại.");
+      if (request === conversationRequest.current) {
+        setConvError(isEn ? "Could not load conversations." : "Không thể tải danh sách hội thoại.");
+      }
     } finally {
-      setLoadingConv(false);
+      if (request === conversationRequest.current) setLoadingConv(false);
     }
   }, [isAuthenticated, convIdQuery, isEn]);
 
@@ -150,7 +167,8 @@ export function Inbox() {
     if (isAuthenticated) {
       loadConversations();
     }
-  }, [isAuthenticated, loadConversations]);
+    return cancelConversationRequest;
+  }, [isAuthenticated, loadConversations, cancelConversationRequest]);
 
   // Load messages for active conversation (supports incremental delta via afterSequence)
   const loadMessages = useCallback(async (convId: string, incremental = false) => {
@@ -159,7 +177,9 @@ export function Inbox() {
         incremental && lastSequenceRef.current > 0
           ? { afterSequence: lastSequenceRef.current }
           : undefined;
-      const msgs = await communicationService.getMessages(convId, params);
+      const msgs = params
+        ? await communicationService.getMessages(convId, params)
+        : await communicationService.getMessageHistory(convId);
       if (activeConvIdRef.current !== convId) return;
       if (incremental && lastSequenceRef.current > 0) {
         if (msgs.length > 0) {
@@ -218,9 +238,14 @@ export function Inbox() {
             : c,
         ),
       );
-      if (incoming.conversationId === activeConvIdRef.current) {
+      if (incoming.conversationId === activeConvIdRef.current && !document.hidden) {
         lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(incoming.sequence) || 0);
         setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+        if (incoming.senderId !== user?.id) {
+          void communicationService.markMessageRead(incoming.conversationId, incoming.id).then(() => {
+            window.dispatchEvent(new CustomEvent("danasea:messages-read"));
+          }).catch(() => {});
+        }
       }
     });
 
@@ -242,10 +267,17 @@ export function Inbox() {
     if (!isAuthenticated) return;
     const unsubNotif = realtimeService.subscribe<NotificationResponse>("notification.created", (incoming) => {
       if (!incoming?.id) return;
-      setNotifications((prev) => (prev.some((n) => n.id === incoming.id) ? prev : [incoming, ...prev]));
+      setNotifications((prev) => [incoming, ...prev.filter((n) => n.id !== incoming.id)]);
     });
+    const unsubRead = realtimeService.subscribe<{ notificationId?: string; readAll?: boolean }>(
+      "notification.read",
+      ({ notificationId, readAll }) => {
+        setNotifications((prev) => prev.map((n) => readAll || n.id === notificationId ? { ...n, isRead: true } : n));
+      },
+    );
     return () => {
       unsubNotif();
+      unsubRead();
     };
   }, [isAuthenticated]);
 
@@ -548,18 +580,17 @@ export function Inbox() {
                   const timeStr = formatMessageTime(conv.lastMessage?.createdAt || conv.updatedAt);
 
                   return (
-                    <div
+                    <button
                       key={conv.id}
-                      className={`flex items-center gap-3 p-2.5 rounded-xl cursor-pointer transition-colors ${
+                      type="button"
+                      aria-pressed={isActive}
+                      className={`flex w-full items-center gap-3 p-2.5 text-left rounded-xl cursor-pointer transition-colors ${
                         isActive
                           ? "bg-[#eef2f6]"
                           : "hover:bg-slate-50"
                       }`}
                       onClick={() => {
-                        setActiveConvId(conv.id);
-                        setConversations((prev) =>
-                          prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c))
-                        );
+                        selectConversation(conv.id);
                       }}
                     >
                       <div className="relative shrink-0">
@@ -592,7 +623,7 @@ export function Inbox() {
                           {conv.unreadCount}
                         </span>
                       ) : null}
-                    </div>
+                    </button>
                   );
                 })
               )}
@@ -645,6 +676,10 @@ export function Inbox() {
                       key={notif.id}
                       type="button"
                       onClick={() => {
+                        if (notif.type === "NEW_CHAT_MESSAGE" || notif.relatedEntityType === "CONVERSATION") {
+                          selectConversation(notif.relatedEntityId ?? null);
+                          return;
+                        }
                         setActiveNotifId(notif.id);
                         if (!notif.isRead) void handleMarkNotificationRead(notif.id);
                       }}
@@ -708,7 +743,7 @@ export function Inbox() {
                   <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                     <button
                       type="button"
-                      onClick={() => setActiveConvId(null)}
+                      onClick={() => selectConversation(null)}
                       aria-label={isEn ? "Back to conversations" : "Quay lại danh sách"}
                       className="md:hidden w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
                     >
@@ -734,7 +769,7 @@ export function Inbox() {
 
                 {/* Chat Messages Log */}
                 <div ref={chatScrollContainerRef} className="flex-1 min-h-0 overflow-y-auto p-4 sm:px-6 flex flex-col gap-2.5 bg-white">
-                      {messages.length === 0 ? (
+                      {activeMessages.length === 0 ? (
                         <div className="p-8 text-center text-xs text-slate-400 flex flex-col items-center justify-center my-auto">
                           <div className="w-16 h-16 rounded-full bg-sky-50 text-[#0084ff] flex items-center justify-center mb-3">
                             <MessageSquare className="w-8 h-8" />
@@ -743,7 +778,7 @@ export function Inbox() {
                           <p className="text-slate-400 text-xs mt-1">{isEn ? `Start a conversation with ${activeVendorName}!` : `Hãy bắt đầu cuộc trò chuyện với ${activeVendorName}!`}</p>
                         </div>
                       ) : (
-                        messages.map((m) => {
+                        activeMessages.map((m) => {
                           const isUser = m.senderId === user?.id;
                           const isLikeEmoji = m.content === LIKE_REACTION;
                           const { attachment, text: displayText } = parseMessageAttachment(m.content || "");

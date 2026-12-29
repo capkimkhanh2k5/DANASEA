@@ -376,7 +376,10 @@ Hai item phải nhận hai đơn vị khác nhau và tính giá hai gói. Nhóm 
 - [x] GET /api/admin/payments/{id} (chi tiết giao dịch thanh toán cho admin)
 - [x] GET /api/admin/refunds (danh sách yêu cầu hoàn tiền toàn sàn cho admin, lọc theo status/reason/subOrderId/orderId/provider/vendorId/customerId/thời gian, có phân trang)
 - [x] GET /api/admin/refunds/{id} (chi tiết yêu cầu hoàn tiền cho admin)
+- [x] POST /api/admin/refunds/{id}/verify-original-payment (admin đối chiếu giao dịch gốc để chuẩn bị hồ sơ hoàn tiền)
 - [x] POST /api/admin/refunds/{id}/manual-completion (admin ghi nhận khoản hoàn payOS hoặc ZaloPay đã đối chiếu bên ngoài)
+
+API đối chiếu giao dịch gốc dùng mã tham chiếu đã lưu và bổ sung dữ liệu khi xác minh được giao dịch. Hồ sơ đủ dữ liệu chuyển sang chờ xử lý thủ công.
 
 Admin gửi `providerRefundId`, `providerAmount` và `providerCurrency` sau khi đối chiếu với giao dịch hoàn tiền thực tế. API ghi audit và chấp nhận gửi lại cùng bộ dữ liệu.
 - [x] GET /api/admin/discount-codes (danh sách mã khuyến mãi toàn sàn cho admin, lọc theo code/scope/vendorId/isActive)
@@ -657,7 +660,9 @@ Chính sách hiện tại: khách sửa review trong 7 ngày; chưa cung cấp A
 ### Nhắn tin Customer — Vendor
 - [x] POST /api/conversations (tạo hoặc lấy hội thoại theo masterOrderId và vendorId; đơn nhiều vendor phải chọn vendorId)
 - [x] GET /api/conversations (phân trang, tin cuối và unreadCount; size tối đa 100)
+- [x] GET /api/conversations/{id} (lấy hội thoại theo ID cho người tham gia)
 - [x] GET /api/conversations/{id}/messages (phân trang hoặc polling, size mặc định 50/tối đa 100)
+- [x] PATCH /api/conversations/{id}/messages/read (đánh dấu đã đọc các tin nhắn trong messageIds)
 - [x] POST /api/conversations/{id}/messages (gửi tin nhắn, trả createdAt và sequence đã lưu)
 - [x] Chỉ customer của đơn hoặc vendor có sub-order liên quan được tham gia hội thoại.
 - [x] Khóa master order khi tạo và unique customer/vendor/masterOrder chống tạo hội thoại trùng.

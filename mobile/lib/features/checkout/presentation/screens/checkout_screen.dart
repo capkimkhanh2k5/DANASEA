@@ -30,6 +30,7 @@ class CheckoutScreen extends StatefulWidget {
   final BookingHold? hold;
   final OrderRepository? orderRepository;
   final BookingRepository? bookingRepository;
+  final CatalogRepository? catalogRepository;
 
   const CheckoutScreen({
     super.key,
@@ -40,6 +41,7 @@ class CheckoutScreen extends StatefulWidget {
     this.hold,
     this.orderRepository,
     this.bookingRepository,
+    this.catalogRepository,
   });
 
   @override
@@ -77,6 +79,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final Map<PaymentProvider, String> _idempotencyKeys =
       <PaymentProvider, String>{};
   String? _error;
+  bool _isFlashSaleHoldError = false;
+  bool _switchingPrice = false;
+  String? _failedFlashSaleId;
+  String? _failedFlashSaleSlotId;
   Timer? _countdownTimer;
   Duration _holdRemaining = Duration.zero;
 
@@ -219,11 +225,94 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  static const _flashSaleErrorCodes = <String>{
+    'FLASH_SALE_USER_LIMIT_EXCEEDED',
+    'FLASH_SALE_QUOTA_EXHAUSTED',
+    'FLASH_SALE_BUDGET_EXHAUSTED',
+    'FLASH_SALE_UNAVAILABLE',
+    'FLASH_SALE_PRICE_CHANGED',
+    'FLASH_SALE_OPTION_MISMATCH',
+    'FLASH_SALE_INELIGIBLE_OPTION',
+    'FLASH_SALE_NOT_FOUND',
+    'INVALID_FLASH_SALE_PRICE',
+  };
+
+  String? _extractHoldErrorCode(AuthFailure e) {
+    final raw = (e.payload?['code'] ?? e.payload?['errorCode'] ?? '').toString().trim().toUpperCase();
+    if (_flashSaleErrorCodes.contains(raw)) return raw;
+    final upperMsg = e.message.toUpperCase();
+    for (final code in _flashSaleErrorCodes) {
+      if (upperMsg.contains(code)) return code;
+    }
+    return raw.isNotEmpty ? raw : null;
+  }
+
+  String _friendlyFlashSaleHoldMessage(String code) {
+    switch (code) {
+      case 'FLASH_SALE_USER_LIMIT_EXCEEDED':
+        return 'Bạn đã dùng hết lượt ưu đãi Flash Sale cho gói dịch vụ này. Bạn có thể tiếp tục đặt với giá gốc.';
+      case 'FLASH_SALE_QUOTA_EXHAUSTED':
+      case 'FLASH_SALE_BUDGET_EXHAUSTED':
+        return 'Ưu đãi Flash Sale đã hết suất. Bạn có thể tiếp tục đặt dịch vụ này với giá gốc.';
+      default:
+        return 'Ưu đãi Flash Sale không còn áp dụng hoặc giá vừa cập nhật. Bạn có thể tiếp tục đặt với giá gốc.';
+    }
+  }
+
+  List<CartItemData> get _recoverableFlashItems {
+    final promotional = widget.selectedItems
+        .where((item) => item.flashSaleId?.isNotEmpty ?? false);
+    final saleId = _failedFlashSaleId;
+    final slotId = _failedFlashSaleSlotId;
+    if (saleId == null) {
+      return promotional.length == 1 ? promotional.toList() : [];
+    }
+    return promotional.where((item) => item.flashSaleId == saleId &&
+        (slotId == null || item.slot.id == slotId)).toList();
+  }
+
+  Future<void> _continueWithRegularPrice() async {
+    if (_loadingOrder || _switchingPrice) return;
+    final items = _recoverableFlashItems;
+    if (items.isEmpty) return;
+    setState(() => _switchingPrice = true);
+    try {
+      final catalog = widget.catalogRepository ?? CatalogRepository();
+      final prices = await Future.wait(items.map((item) async {
+        final service = await catalog.summary(item.service.id);
+        final option = service.options.where((option) => option.id == item.optionId).firstOrNull;
+        if (item.optionId != null && option == null) {
+          throw StateError('Selected service option is unavailable');
+        }
+        final slot = service.catalogSlots.where((slot) => slot.id == item.slot.id).firstOrNull;
+        return (option?.price ?? slot?.price ?? service.basePrice).round();
+      }));
+      if (!mounted) return;
+      for (var index = 0; index < items.length; index++) {
+        items[index].flashSaleId = null;
+        items[index].unitPrice = prices[index];
+        items[index].originalUnitPrice = null;
+      }
+      CartManager.instance.saveChanges();
+      setState(() => _cartHold = null);
+      await _startCheckout();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Chưa xác minh được giá gốc. Vui lòng thử lại.');
+      }
+    } finally {
+      if (mounted) setState(() => _switchingPrice = false);
+    }
+  }
+
   Future<void> _startCheckout() async {
     if (_loadingOrder || !_needsHold) return;
     setState(() {
       _loadingOrder = true;
       _error = null;
+      _isFlashSaleHoldError = false;
+      _failedFlashSaleId = null;
+      _failedFlashSaleSlotId = null;
     });
     try {
       if (_customer.isEmpty || _customer != AuthSession.instance.profile?['id']?.toString()) {
@@ -244,7 +333,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
       _initHoldCountdown();
     } on AuthFailure catch (e) {
-      if (mounted) _error = e.message;
+      if (mounted) {
+        final code = _extractHoldErrorCode(e);
+        if (code != null && _flashSaleErrorCodes.contains(code)) {
+          _isFlashSaleHoldError = true;
+          _failedFlashSaleId = e.payload?['flashSaleId']?.toString();
+          _failedFlashSaleSlotId = e.payload?['slotId']?.toString();
+          _error = _friendlyFlashSaleHoldMessage(code);
+        } else {
+          _error = e.message;
+        }
+      }
     } catch (_) {
       if (mounted) _error = 'Chưa thể xác minh giữ chỗ. Vui lòng thử lại sau.';
     } finally {
@@ -1156,9 +1255,26 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         color: AppColors.errorContainer,
                         borderRadius: AppShapes.radiusDefault,
                       ),
-                      child: LocalizedText(
-                        _error!,
-                        style: AppTypography.bodySm(color: AppColors.error),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          LocalizedText(
+                            _error!,
+                            style: AppTypography.bodySm(color: AppColors.error),
+                          ),
+                          if (_isFlashSaleHoldError && _needsHold && _recoverableFlashItems.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            ElevatedButton(
+                              onPressed: _loadingOrder || _switchingPrice ? null : _continueWithRegularPrice,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.secondary,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                              ),
+                              child: const LocalizedText('Tiếp tục đặt với giá gốc'),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ],

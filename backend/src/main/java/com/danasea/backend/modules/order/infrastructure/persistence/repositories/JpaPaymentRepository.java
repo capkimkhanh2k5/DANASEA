@@ -36,7 +36,8 @@ public interface JpaPaymentRepository extends JpaRepository<PaymentJpaEntity, UU
 
     @Query("SELECT p FROM PaymentJpaEntity p WHERE p.status = :status AND p.provider IN :providers "
             + "AND (p.createdAt <= :threshold OR p.captureRequestedAt IS NOT NULL) "
-            + "AND (p.reconciliationNextAttemptAt IS NULL OR p.reconciliationNextAttemptAt <= :now) "
+            + "AND ((p.reconciliationAttempts = 0 AND p.reconciliationNextAttemptAt IS NULL) "
+            + "OR (p.reconciliationNextAttemptAt IS NOT NULL AND p.reconciliationNextAttemptAt <= :now)) "
             + "ORDER BY p.createdAt ASC, p.id ASC")
     List<PaymentJpaEntity> findReconciliationCandidates(
             @Param("status") PaymentStatus status, @Param("providers") List<PaymentProvider> providers,

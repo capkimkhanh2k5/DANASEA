@@ -60,6 +60,7 @@ final class WeatherCancellationFixture {
         slot.setStartTime(LocalTime.NOON);
         lenient().when(slots.findById(any())).thenReturn(Optional.of(slot));
         lenient().when(slots.findByIdForUpdate(any())).thenReturn(Optional.of(slot));
+        lenient().when(slots.cancelForWeather(slotId)).thenReturn(1);
         var disruptions = mock(JpaSubOrderDisruptionRepository.class);
         lenient()
                 .when(disruptions.saveAndFlush(any()))
@@ -94,6 +95,6 @@ final class WeatherCancellationFixture {
         ReflectionTestUtils.setField(
                 coordinator,
                 "weatherCancellation",
-                new WeatherBookingCancellationService(decisions));
+                new WeatherBookingCancellationService(decisions, slots));
     }
 }

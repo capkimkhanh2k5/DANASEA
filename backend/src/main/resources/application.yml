@@ -97,6 +97,10 @@ management:
       probes:
         enabled: true
       show-details: never
+  metrics:
+    web:
+      server:
+        max-uri-tags: 300
 
 app:
   booking:
@@ -145,7 +149,7 @@ app:
       return-url: ${VNPAY_RETURN_URL:http://localhost:3000/payment/vnpay-return}
   http:
     connect-timeout: ${APP_HTTP_CONNECT_TIMEOUT:5s}
-    read-timeout: ${APP_HTTP_READ_TIMEOUT:10s}
+    read-timeout: ${APP_HTTP_READ_TIMEOUT:15s}
   rate-limit:
     login-registration:
       capacity: ${APP_AUTH_RATE_LIMIT_CAPACITY:50}

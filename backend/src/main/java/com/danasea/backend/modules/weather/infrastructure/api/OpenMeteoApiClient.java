@@ -62,7 +62,7 @@ public class OpenMeteoApiClient {
         this.marineBaseUrl = marineBaseUrl;
     }
 
-    @Cacheable(value = "openMeteoWeather", key = "T(java.lang.String).format(T(java.util.Locale).ROOT, '%.2f:%.2f', #latitude, #longitude)")
+    @Cacheable(value = "openMeteoWeather", key = "T(java.lang.String).format(T(java.util.Locale).ROOT, '%.2f:%.2f', #latitude, #longitude)", unless = "#result == null")
     public OpenMeteoWeatherResponse fetchWeather(double latitude, double longitude) {
         String url = UriComponentsBuilder.fromUriString(weatherBaseUrl)
                 .path("/v1/forecast")
@@ -104,7 +104,7 @@ public class OpenMeteoApiClient {
         }
     }
 
-    @Cacheable(value = "openMeteoMarine", key = "T(java.lang.String).format(T(java.util.Locale).ROOT, '%.2f:%.2f', #latitude, #longitude)")
+    @Cacheable(value = "openMeteoMarine", key = "T(java.lang.String).format(T(java.util.Locale).ROOT, '%.2f:%.2f', #latitude, #longitude)", unless = "#result == null")
     public OpenMeteoMarineResponse fetchMarine(double latitude, double longitude) {
         String url = UriComponentsBuilder.fromUriString(marineBaseUrl)
                 .path("/v1/marine")

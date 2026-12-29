@@ -20,6 +20,7 @@ const EXACT_TITLE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['Hồ sơ đăng ký đối tác chưa được phê duyệt', 'Partner application rejected'],
   ['Quá thời hạn check-in chuyến đi', 'Check-in deadline passed'],
   ['Nhắc nhở: Chuyến đi riêng đang diễn ra', 'Reminder: Private trip in progress'],
+  ['Bạn có tin nhắn mới', 'You have a new message'],
 ];
 
 const EXTRA_EN_TO_VI_TITLES: Record<string, string> = {
@@ -35,6 +36,7 @@ const PREFIX_TITLE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['Cảnh báo thời tiết nguy hiểm cho dịch vụ:', 'Dangerous weather alert for service:'],
   ['Cảnh báo thời tiết sớm cho dịch vụ:', 'Early weather warning for service:'],
   ['Cảnh báo thời tiết leo thang lên mức ĐỎ:', 'Weather alert escalated to RED:'],
+  ['Tin nhắn mới từ', 'New message from'],
 ];
 
 const EXACT_BODY_PAIRS: ReadonlyArray<readonly [string, string]> = [
@@ -45,6 +47,7 @@ const EXACT_BODY_PAIRS: ReadonlyArray<readonly [string, string]> = [
     'A saved activity has a weather alert or is unavailable. Review the new itinerary proposal before accepting it. This proposal does not change bookings or payments. Check your order status for updates.',
   ],
   ['Nhà cung cấp đã phản hồi đánh giá của bạn.', 'The operator responded to your review.'],
+  ['[Đã gửi một tệp đính kèm]', '[Sent an attachment]'],
 ];
 
 export function localizeNotificationTitle(title?: string | null, language: string = 'vi'): string {
@@ -394,6 +397,9 @@ export function resolveNotificationTargetUrl(notif: {
   const id = (notif.relatedEntityId || '').trim();
 
   if (id) {
+    if (entityType === 'CONVERSATION' || type === 'NEW_CHAT_MESSAGE') {
+      return `/inbox?tab=messages&convId=${encodeURIComponent(id)}`;
+    }
     if (
       entityType === 'SUB_ORDER' ||
       type === 'RESCHEDULE_PROPOSAL' ||
@@ -411,6 +417,10 @@ export function resolveNotificationTargetUrl(notif: {
     if (entityType === 'SERVICE_SLOT') {
       return `/profile/orders?slotId=${encodeURIComponent(id)}`;
     }
+  }
+
+  if (entityType === 'CONVERSATION' || type === 'NEW_CHAT_MESSAGE') {
+    return '/inbox?tab=messages';
   }
 
   return '/profile/orders';

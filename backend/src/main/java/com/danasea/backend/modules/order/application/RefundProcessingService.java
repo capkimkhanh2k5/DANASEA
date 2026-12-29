@@ -3,6 +3,8 @@ package com.danasea.backend.modules.order.application;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,7 @@ import com.danasea.backend.modules.communication.domain.models.TransactionalEmai
 import com.danasea.backend.modules.order.domain.events.RefundCompletedEvent;
 import com.danasea.backend.modules.order.domain.exceptions.InvalidWebhookException;
 import com.danasea.backend.modules.order.domain.exceptions.InvalidOrderStateException;
+import com.danasea.backend.modules.order.domain.exceptions.PaymentGatewayException;
 import com.danasea.backend.modules.order.domain.exceptions.RefundNotFoundException;
 import com.danasea.backend.modules.order.domain.models.MasterOrderStatus;
 import com.danasea.backend.modules.order.domain.models.PaymentOrderStatus;
@@ -35,8 +38,10 @@ import com.danasea.backend.modules.order.domain.models.RefundStatus;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
 import com.danasea.backend.modules.order.domain.ports.GatewayRefundRequest;
 import com.danasea.backend.modules.order.domain.ports.GatewayRefundStatus;
+import com.danasea.backend.modules.order.domain.ports.PaymentCaptureResult;
 import com.danasea.backend.modules.order.domain.ports.PaymentGatewayPort;
 import com.danasea.backend.modules.order.domain.ports.RefundResult;
+import com.danasea.backend.modules.order.infrastructure.adapters.PaymentGatewayRegistry;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.PaymentJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.RefundJpaEntity;
@@ -54,8 +59,10 @@ import tools.jackson.databind.ObjectMapper;
 public class RefundProcessingService {
     public static final int MAX_RETRIES = 3;
     public static final String MANUAL_REVIEW_REQUIRED = "MANUAL_REFUND_REVIEW_REQUIRED";
+    public static final String CONTEXT_REVIEW = "REFUND_CONTEXT_REQUIRES_REVIEW";
     private static final String AWAITING = "GATEWAY_TIMEOUT_AWAITING_VERIFICATION";
-    private static final String CONTEXT_REVIEW = "REFUND_CONTEXT_REQUIRES_REVIEW";
+    private static final DateTimeFormatter VNPAY_DATE = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
+            .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     private ApplicationEventPublisher eventPublisher;
 
@@ -72,6 +79,9 @@ public class RefundProcessingService {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private PaymentGatewayRegistry paymentGateways;
 
     public void setTransactionalEmailPort(TransactionalEmailPort transactionalEmailPort) {
         this.transactionalEmailPort = transactionalEmailPort;
@@ -204,6 +214,171 @@ public class RefundProcessingService {
         return new RefundWebhookResponse(eventId, refund.getId(), refund.getStatus(), false);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void recoverExhaustedWeatherRefund(UUID refundId) {
+        try {
+            verifyOriginalPayment(refundId, null, true);
+        } catch (InvalidOrderStateException | PaymentGatewayException ex) {
+            transaction.executeWithoutResult(tx -> refundRepository.findByIdForUpdate(refundId)
+                    .filter(this::needsExhaustedWeatherRecovery)
+                    .ifPresent(refund -> {
+                        configurationError(refund, ex.getMessage());
+                        refund.setNextAttemptAt(null);
+                    }));
+        }
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public RefundJpaEntity verifyOriginalPayment(UUID refundId, UUID actorId) {
+        return verifyOriginalPayment(refundId, Objects.requireNonNull(actorId), false);
+    }
+
+    private RefundJpaEntity verifyOriginalPayment(UUID refundId, UUID actorId, boolean automatic) {
+        PaymentJpaEntity snapshot = transaction.execute(tx -> {
+            RefundJpaEntity refund = lockRefundForContextRecovery(refundId);
+            OffsetDateTime now = OffsetDateTime.now();
+            if (automatic && (!needsExhaustedWeatherRecovery(refund)
+                    || (refund.getNextAttemptAt() != null && refund.getNextAttemptAt().isAfter(now)))) {
+                return null;
+            }
+            PaymentJpaEntity payment = lockRecoveryPayment(refund);
+            if (automatic) {
+                // A stopped worker leaves a recoverable read-only verification.
+                refund.setNextAttemptAt(now.plusMinutes(5));
+                refundRepository.save(refund);
+            }
+            return payment;
+        });
+        if (snapshot == null) {
+            return null;
+        }
+
+        PaymentCaptureResult capture = hasOriginalGatewayContext(snapshot) ? null : queryOriginalPayment(snapshot);
+        return transaction.execute(tx -> {
+            RefundJpaEntity refund = lockRefundForContextRecovery(refundId);
+            PaymentJpaEntity payment = lockRecoveryPayment(refund);
+            if (!payment.getId().equals(snapshot.getId()) || payment.getProvider() != snapshot.getProvider()
+                    || !Objects.equals(paymentReference(payment), paymentReference(snapshot))
+                    || !Objects.equals(paymentQueryDate(payment), paymentQueryDate(snapshot))) {
+                throw new InvalidOrderStateException("The original payment changed during verification.");
+            }
+            if (MANUAL_REVIEW_REQUIRED.equals(refund.getLastError()) && refund.getProviderAmount() != null) {
+                return refund;
+            }
+            if (capture != null) {
+                restoreVerifiedPaymentContext(payment, capture);
+            }
+            try {
+                initializeContext(refund, payment);
+            } catch (IllegalStateException ex) {
+                throw new InvalidOrderStateException(ex.getMessage());
+            }
+            refund.setLastError(MANUAL_REVIEW_REQUIRED);
+            refund.setNextAttemptAt(null);
+            refundRepository.save(refund);
+            try {
+                auditLog.recordTransactionalAuditLog(actorId, "REFUND_ORIGINAL_PAYMENT_VERIFIED", "REFUND", refundId,
+                        objectMapper.writeValueAsString(Map.of("paymentId", payment.getId(),
+                                "provider", payment.getProvider(), "providerTransactionId", payment.getProviderTransactionId())));
+            } catch (JacksonException ex) {
+                throw new IllegalStateException("Original payment verification audit could not be serialized.", ex);
+            }
+            return refund;
+        });
+    }
+
+    private boolean needsExhaustedWeatherRecovery(RefundJpaEntity refund) {
+        return refund.getStatus() == RefundStatus.PENDING && refund.getReason() == RefundReason.WEATHER
+                && refund.getRetryCount() == MAX_RETRIES && refund.getLastError() != null
+                && refund.getLastError().startsWith(CONTEXT_REVIEW + ":") && !mayHaveBeenSubmitted(refund);
+    }
+
+    private RefundJpaEntity lockRefundForContextRecovery(UUID refundId) {
+        RefundJpaEntity refund = refundRepository.findByIdForUpdate(refundId)
+                .orElseThrow(() -> new RefundNotFoundException(refundId));
+        if (refund.getStatus() != RefundStatus.PENDING || mayHaveBeenSubmitted(refund)) {
+            throw new InvalidOrderStateException("Only pending refunds without a submitted gateway refund can be prepared.");
+        }
+        if (refund.getGatewayRequestId() != null && (refund.getProviderAmount() == null || refund.getProviderCurrency() == null)) {
+            throw new InvalidOrderStateException("The persisted refund operation has incomplete amount or currency.");
+        }
+        return refund;
+    }
+
+    private PaymentJpaEntity lockRecoveryPayment(RefundJpaEntity refund) {
+        try {
+            PaymentJpaEntity payment = lockContext(refund).payment();
+            if (refund.getPaymentId() == null && !Boolean.TRUE.equals(payment.getIsCanonical())
+                    && paymentRepository.findByMasterOrderIdOrderByCreatedAtDesc(payment.getMasterOrderId()).stream()
+                            .filter(p -> p.getStatus() == PaymentStatus.SUCCESS || p.getStatus() == PaymentStatus.REFUNDED)
+                            .count() != 1) {
+                throw new IllegalStateException("The original payment cannot be uniquely identified.");
+            }
+            return payment;
+        } catch (IllegalStateException ex) {
+            throw new InvalidOrderStateException(ex.getMessage());
+        }
+    }
+
+    private boolean hasOriginalGatewayContext(PaymentJpaEntity payment) {
+        return payment.getProviderTransactionId() != null && !payment.getProviderTransactionId().isBlank()
+                && payment.getProviderAmount() != null && payment.getProviderAmount().signum() > 0
+                && payment.getProviderCurrency() != null && !payment.getProviderCurrency().isBlank();
+    }
+
+    private PaymentCaptureResult queryOriginalPayment(PaymentJpaEntity payment) {
+        String reference = paymentReference(payment);
+        String queryDate = paymentQueryDate(payment);
+        if (reference == null || reference.isBlank() || (payment.getProvider() == PaymentProvider.VNPAY && queryDate == null)) {
+            throw new InvalidOrderStateException("The original gateway reference required for verification is missing.");
+        }
+        PaymentCaptureResult capture;
+        try {
+            capture = paymentGateways.getAdapter(payment.getProvider()).queryPayment(payment.getProvider(), reference, queryDate);
+        } catch (RuntimeException ex) {
+            throw new PaymentGatewayException("The original payment could not be verified with the gateway.", ex);
+        }
+        if (capture == null || !capture.success() || !"COMPLETED".equalsIgnoreCase(capture.status())) {
+            throw new InvalidOrderStateException("The gateway did not verify a completed original payment.");
+        }
+        return capture;
+    }
+
+    private String paymentReference(PaymentJpaEntity payment) {
+        return payment.getProvider() == PaymentProvider.PAYOS && payment.getPayosOrderCode() != null
+                ? payment.getPayosOrderCode().toString() : payment.getProviderOrderId();
+    }
+
+    private String paymentQueryDate(PaymentJpaEntity payment) {
+        String date = payment.getProviderTransactionDate();
+        if (payment.getProvider() == PaymentProvider.VNPAY && (date == null || date.isBlank())) {
+            return payment.getCreatedAt() == null ? null : VNPAY_DATE.format(payment.getCreatedAt());
+        }
+        return date;
+    }
+
+    private void restoreVerifiedPaymentContext(PaymentJpaEntity payment, PaymentCaptureResult capture) {
+        boolean paypal = payment.getProvider() == PaymentProvider.PAYPAL;
+        String currency = paypal ? "USD" : "VND";
+        BigDecimal expectedAmount = paypal ? payment.getProviderAmount() : payment.getAmount();
+        String storedId = payment.getProviderTransactionId();
+        if (capture.captureId() == null || capture.captureId().isBlank() || "0".equals(capture.captureId())
+                || expectedAmount == null || expectedAmount.signum() <= 0 || capture.amount() == null
+                || expectedAmount.compareTo(capture.amount()) != 0 || !currency.equals(capture.currency())
+                || (storedId != null && !storedId.isBlank() && !storedId.equals(capture.captureId()))
+                || (payment.getProviderAmount() != null && payment.getProviderAmount().compareTo(capture.amount()) != 0)
+                || (payment.getProviderCurrency() != null && !currency.equals(payment.getProviderCurrency()))) {
+            throw new InvalidOrderStateException("The verified payment reference, amount or currency does not match the original payment.");
+        }
+        payment.setProviderTransactionId(capture.captureId());
+        payment.setProviderAmount(capture.amount());
+        payment.setProviderCurrency(capture.currency());
+        if (payment.getProvider() == PaymentProvider.VNPAY) {
+            payment.setProviderTransactionDate(paymentQueryDate(payment));
+        }
+        paymentRepository.save(payment);
+    }
+
     @Transactional
     public RefundJpaEntity completeManualRefund(UUID refundId, UUID actorId, String providerRefundId,
             BigDecimal providerAmount, String providerCurrency) {
@@ -315,10 +490,8 @@ public class RefundProcessingService {
     }
 
     private void initializeContext(RefundJpaEntity refund, PaymentJpaEntity payment) {
-        if (payment.getProviderTransactionId() == null || payment.getProviderTransactionId().isBlank()
-                || payment.getProviderAmount() == null || payment.getProviderAmount().signum() <= 0
-                || payment.getAmount() == null || payment.getAmount().signum() <= 0
-                || payment.getProviderCurrency() == null || refund.getAmount() == null || refund.getAmount().signum() <= 0) {
+        if (!hasOriginalGatewayContext(payment) || payment.getAmount() == null || payment.getAmount().signum() <= 0
+                || refund.getAmount() == null || refund.getAmount().signum() <= 0) {
             throw new IllegalStateException("Original gateway transaction, amount, and currency are required.");
         }
         if (payment.getProvider() != PaymentProvider.PAYPAL && payment.getProvider() != PaymentProvider.VNPAY

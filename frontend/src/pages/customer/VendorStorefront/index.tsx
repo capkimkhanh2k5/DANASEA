@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { isAxiosError } from 'axios';
 import { ArrowLeft, MapPin, Star, Award, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import {
   serviceCatalogService,
@@ -7,11 +8,13 @@ import {
 } from '../../../services/serviceCatalogService';
 import type { ServiceSummaryDto } from '../../../types/service';
 import { useLanguageStore } from '../../../store/useLanguageStore';
+import { useAuthStore } from '../../../store/useAuthStore';
 import { SEOHead } from '../../../components/common/SEOHead';
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { getTourUrl } from '../../../utils/seo';
 import { flashSaleService, type ActiveFlashSaleItem } from '../../../services/flashSaleService';
 import { isFlashSaleActive } from '../../../utils/flashSaleCountdown';
+import { NotFoundPage } from '../../shared/NotFoundPage';
 
 type SortOption = 'newest' | 'price_asc' | 'price_desc' | 'rating_desc';
 
@@ -20,6 +23,7 @@ const PAGE_SIZE = 12;
 export function VendorStorefront() {
   const { vendorId } = useParams<{ vendorId: string }>();
   const { language } = useLanguageStore();
+  const customerId = useAuthStore((state) => state.user?.id);
   const isEn = language === 'en';
 
   const [vendor, setVendor] = useState<PublicVendorProfileDto | null>(null);
@@ -31,6 +35,7 @@ export function VendorStorefront() {
   const [prevVendorId, setPrevVendorId] = useState<string | undefined>(vendorId);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
 
   if (prevVendorId !== vendorId) {
     setPrevVendorId(vendorId);
@@ -53,6 +58,7 @@ export function VendorStorefront() {
     let active = true;
     setIsLoading(true);
     setLoadError(null);
+    setNotFound(false);
 
     Promise.all([
       serviceCatalogService.getPublicVendorProfile(vendorId),
@@ -64,14 +70,18 @@ export function VendorStorefront() {
       flashSaleService.getActiveFlashSales().catch(() => [] as ActiveFlashSaleItem[]),
     ])
       .then(([profileRes, servicesRes, flashRes]) => {
-        if (!active) return;
+        if (!active || customerId !== useAuthStore.getState().user?.id) return;
         setVendor(profileRes);
         setServices(servicesRes.content || []);
         setActiveFlashSales((flashRes || []).filter((fs) => isFlashSaleActive(fs.endTime)));
         setTotalElements(servicesRes.totalElements ?? servicesRes.total ?? 0);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!active) return;
+        if (isAxiosError(error) && error.response?.status === 404) {
+          setNotFound(true);
+          return;
+        }
         setLoadError(
           isEn
             ? 'Could not load partner storefront. Please try again.'
@@ -85,7 +95,9 @@ export function VendorStorefront() {
     return () => {
       active = false;
     };
-  }, [vendorId, sortBy, page, isEn, reloadNonce]);
+  }, [vendorId, sortBy, page, isEn, reloadNonce, customerId]);
+
+  if (!isLoading && notFound) return <NotFoundPage resource="storefront" />;
 
   const totalPages = Math.max(1, Math.ceil(totalElements / PAGE_SIZE));
   const initials = (vendor?.businessName || 'DP')

@@ -86,6 +86,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   DateTime _selectedDate = DateTime.now();
 
   bool _datePickedManually = false;
+  bool _useRegularPriceOverride = false;
 
   String _formatWeekdayFull(DateTime dt) {
     const days = [
@@ -571,10 +572,13 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
   }
 
   int _guestLimit(ServiceSlotModel slot) {
-    final sale = ServicePromotionHelper.resolveOptionFlashSale(
-      widget.service.flashSales, slot.optionId ?? widget.service.options.firstOrNull?.id);
     final cart = CartManager.instance;
     final left = cart.remainingFor(widget.service.id, slot.id, slot.remainingSlots);
+    if (_useRegularPriceOverride) {
+      return left * slot.guestsPerUnit;
+    }
+    final sale = ServicePromotionHelper.resolveOptionFlashSale(
+      widget.service.flashSales, slot.optionId ?? widget.service.options.firstOrNull?.id);
     return cart.availableUnits(left, sale) * slot.guestsPerUnit;
   }
 
@@ -647,15 +651,16 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           optionId: optId,
           overrideBasePrice: _resolveSlotPrice(slot),
         );
+        final useRegular = _useRegularPriceOverride || promo.flashSaleUserExhausted;
         final added = CartManager.instance.addItem(
           service: widget.service,
           slot: catalogSlot,
           quantity: _guestCount,
           packageCount: _packages,
           optionId: optId,
-          flashSaleId: promo.bestFlashSale?.flashSaleId,
-          unitPrice: promo.effectivePrice,
-          originalUnitPrice: promo.strikethroughPrice ?? promo.basePrice,
+          flashSaleId: useRegular ? null : promo.bestFlashSale?.flashSaleId,
+          unitPrice: useRegular ? promo.basePrice : promo.effectivePrice,
+          originalUnitPrice: useRegular ? promo.basePrice : (promo.strikethroughPrice ?? promo.basePrice),
         );
         if (!added) { _cartLimit(); return; }
       }
@@ -681,7 +686,8 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
         optionId: optId,
         overrideBasePrice: _resolveSlotPrice(slot),
       );
-      final flashSaleId = promo.bestFlashSale?.flashSaleId;
+      final useRegular = _useRegularPriceOverride || promo.flashSaleUserExhausted;
+      final flashSaleId = useRegular ? null : promo.bestFlashSale?.flashSaleId;
       if (!mounted) return;
       Navigator.of(context).push(
         MaterialPageRoute(
@@ -695,7 +701,7 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                 packageCount: _packages,
                 optionId: optId,
                 flashSaleId: flashSaleId,
-                unitPrice: promo.effectivePrice,
+                unitPrice: useRegular ? promo.basePrice : promo.effectivePrice,
                 originalUnitPrice: promo.basePrice,
               ),
             ],
@@ -772,15 +778,16 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
           optionId: optId,
           overrideBasePrice: _resolveSlotPrice(slot),
         );
+        final useRegular = _useRegularPriceOverride || promo.flashSaleUserExhausted;
         final added = CartManager.instance.addItem(
           service: widget.service,
           slot: catalogSlot,
           quantity: quantity,
           packageCount: packages,
           optionId: optId,
-          flashSaleId: promo.bestFlashSale?.flashSaleId,
-          unitPrice: promo.effectivePrice,
-          originalUnitPrice: promo.strikethroughPrice ?? promo.basePrice,
+          flashSaleId: useRegular ? null : promo.bestFlashSale?.flashSaleId,
+          unitPrice: useRegular ? promo.basePrice : promo.effectivePrice,
+          originalUnitPrice: useRegular ? promo.basePrice : (promo.strikethroughPrice ?? promo.basePrice),
         );
 
         HapticFeedback.selectionClick();
@@ -1112,10 +1119,43 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                   if (_guestCount < _packages) _guestCount = _packages;
                 })),
             ]),
-          if (sale != null)
+          if (sale != null && !_useRegularPriceOverride) ...[
             LocalizedText('Flash Sale • Còn ${sale.remainingQuota} suất'
-                '${sale.maxPerUser == null ? "" : " • Tối đa ${sale.maxPerUser} suất/tài khoản"}',
+                '${sale.userRemaining != null ? " • Bạn còn ${sale.userRemaining} suất" : (sale.maxPerUser == null ? "" : " • Tối đa ${sale.maxPerUser} suất/tài khoản")}',
                 style: AppTypography.bodySm(color: AppColors.primary)),
+            if (slot != null && sale.purchaseLimit < CartManager.instance.remainingFor(widget.service.id, slot.id, slot.remainingSlots))
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 28)),
+                  onPressed: () => setState(() => _useRegularPriceOverride = true),
+                  child: const LocalizedText('Đặt nhiều hơn với giá gốc', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+              ),
+          ] else if (_useRegularPriceOverride && sale != null) ...[
+            Row(
+              children: [
+                const Expanded(
+                  child: LocalizedText('Đang áp dụng giá gốc (không giới hạn Flash Sale)', style: TextStyle(fontSize: 12)),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 28)),
+                  onPressed: () => setState(() {
+                    _useRegularPriceOverride = false;
+                    if (_selectedSlot != null) _selectSlot(_selectedSlot);
+                  }),
+                  child: const LocalizedText('Dùng Flash Sale', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ),
+          ] else if (ServicePromotionHelper.summarize(widget.service, optionId: slot?.optionId).flashSaleUserExhausted)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: LocalizedText(
+                'Bạn đã dùng hết lượt Flash Sale cho gói này — áp dụng giá thường.',
+                style: AppTypography.bodySm(color: AppColors.onSurfaceVariant),
+              ),
+            ),
           // 3. GUEST COUNTER ROW
           Container(
             margin: const EdgeInsets.only(top: 10),
@@ -2098,10 +2138,18 @@ class _ExperienceDetailScreenState extends State<ExperienceDetailScreen>
                         ),
                         const SizedBox(height: 1),
                         LocalizedText(
-                          _formatPrice(ServicePromotionHelper.summarize(
-                            service, optionId: _selectedSlot?.optionId,
-                            overrideBasePrice: _selectedSlot == null ? null : _resolveSlotPrice(_selectedSlot!),
-                          ).effectivePrice * _units),
+                          _formatPrice((_useRegularPriceOverride
+                                  ? ServicePromotionHelper.summarize(
+                                      service,
+                                      optionId: _selectedSlot?.optionId,
+                                      overrideBasePrice: _selectedSlot == null ? null : _resolveSlotPrice(_selectedSlot!),
+                                    ).basePrice
+                                  : ServicePromotionHelper.summarize(
+                                      service,
+                                      optionId: _selectedSlot?.optionId,
+                                      overrideBasePrice: _selectedSlot == null ? null : _resolveSlotPrice(_selectedSlot!),
+                                    ).effectivePrice) *
+                              _units),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

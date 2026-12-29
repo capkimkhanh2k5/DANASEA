@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useLanguageStore } from "../../../store/useLanguageStore";
+import { useAuthStore } from "../../../store/useAuthStore";
 
 import type { ActivityCardData, FlashSaleExperience } from "../../../data/customerHomeData";
 
@@ -27,6 +28,7 @@ import { buildSearchUrl, getDefaultSearchDateIso, isSearchTimeSlotPast, SEARCH_T
 
 export function Home() {
   const { language, t } = useLanguageStore();
+  const customerId = useAuthStore((state) => state.user?.id);
   const navigate = useNavigate();
 
   // Search Capsule State
@@ -74,9 +76,11 @@ export function Home() {
       flashSaleService.getActiveFlashSales(),
       serviceCatalogService.getServices({ size: 100 }),
     ]);
-    if (!isMountedRef.current || epoch !== requestEpochRef.current) return;
+    if (!isMountedRef.current || epoch !== requestEpochRef.current || customerId !== useAuthStore.getState().user?.id) {
+      return;
+    }
     if (flashRes.status === 'fulfilled') {
-      setActiveFlashSales(flashRes.value || []);
+      setActiveFlashSales(flashRes.value);
     } else {
       setActiveFlashSales([]);
     }
@@ -91,7 +95,7 @@ export function Home() {
           : 'Không thể tải danh sách trải nghiệm biển. Vui lòng thử lại.'
       );
     }
-  }, [language]);
+  }, [language, customerId]);
 
   useEffect(() => {
     void refreshActiveFlashSales();
@@ -125,6 +129,9 @@ export function Home() {
               startsAt: activeMatchedFs.startTime,
               endsAt: activeMatchedFs.endTime,
               remainingQuota: activeMatchedFs.remainingQuota,
+              maxPerUser: activeMatchedFs.maxPerUser ?? null,
+              userUsed: activeMatchedFs.userUsed ?? null,
+              userRemaining: activeMatchedFs.userRemaining ?? null,
               availability: 'AVAILABLE' as const,
               currency: 'VND',
             }]

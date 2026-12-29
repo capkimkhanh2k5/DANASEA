@@ -43,6 +43,9 @@ public class ServiceSlotJpaEntity extends BaseJpaEntity {
     @Enumerated(EnumType.STRING)
     private SlotStatus status;
 
+    @Column(nullable = false)
+    private boolean weatherCancelled;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "inventory_type")
     private InventoryType inventoryType = InventoryType.PERSON_LIMIT;

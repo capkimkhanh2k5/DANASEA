@@ -4,6 +4,7 @@ import { useAuthStore } from "../../store/useAuthStore";
 import { useCartStore } from "../../store/useCartStore";
 import { useWishlistStore } from "../../store/useWishlistStore";
 import { useLanguageStore } from "../../store/useLanguageStore";
+import { toast } from "../../store/useToastStore";
 import { notificationService } from "../../services/notificationService";
 import { realtimeService } from "../../services/realtimeService";
 import { authService } from "../../services/authService";
@@ -51,6 +52,14 @@ const getNotificationMeta = (type?: string | null, title?: string | null, relate
   const r = (relatedEntityType || '').toUpperCase();
   const normTitle = normalizeText(title);
   const commonBg = 'bg-white border border-slate-200/90 shadow-2xs';
+
+  // Tin nhắn chat mới giữa khách hàng và đối tác
+  if (r === 'CONVERSATION' || t === 'NEW_CHAT_MESSAGE') {
+    return {
+      icon: <MessageSquare className="w-4 h-4 text-sky-700" />,
+      bg: commonBg,
+    };
+  }
 
   // Phản hồi đánh giá -> MessageSquare màu đen nền trắng
   if (
@@ -253,6 +262,14 @@ export function Header() {
   const [accountMenuView, setAccountMenuView] = useState<'menu' | 'notifications' | 'detail'>('menu');
   const [selectedNotif, setSelectedNotif] = useState<NotificationResponse | null>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const locationPathRef = useRef(location.pathname);
+  const languageRef = useRef(language);
+  useEffect(() => {
+    locationPathRef.current = location.pathname;
+  }, [location.pathname]);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
 
   // Sync real-time wishlist state when user is authenticated or language changes
   useEffect(() => {
@@ -361,8 +378,24 @@ export function Header() {
   };
 
   const handleNotificationClick = async (notif: NotificationResponse) => {
+    const isChatNotif =
+      notif.type?.toUpperCase() === 'NEW_CHAT_MESSAGE' ||
+      notif.relatedEntityType?.toUpperCase() === 'CONVERSATION';
+
+    if (isChatNotif) {
+      setShowAccountMenu(false);
+      setAccountMenuView('menu');
+      setSelectedNotif(null);
+      navigate(
+        notif.relatedEntityId
+          ? `/inbox?tab=messages&convId=${encodeURIComponent(notif.relatedEntityId)}`
+          : '/inbox?tab=messages'
+      );
+      return;
+    }
     setSelectedNotif(notif);
     setAccountMenuView('detail');
+
     if (!notif.isRead) {
       try {
         await notificationService.markAsRead(notif.id);
@@ -408,11 +441,31 @@ export function Header() {
     }, 15000);
     const unsubCreated = realtimeService.subscribe<NotificationResponse>('notification.created', (incoming) => {
       if (!incoming?.id) return;
+      const isChatNotif =
+        incoming.type?.toUpperCase() === 'NEW_CHAT_MESSAGE' ||
+        incoming.relatedEntityType?.toUpperCase() === 'CONVERSATION';
+
       setNotifList((prev) => {
-        if (prev.length === 0 || prev.some((n) => n.id === incoming.id)) return prev;
+        if (prev.length === 0) return prev;
+        const existingIdx = prev.findIndex((n) => n.id === incoming.id);
+        if (existingIdx !== -1) {
+          const rest = prev.filter((n) => n.id !== incoming.id);
+          return [incoming, ...rest];
+        }
         return [incoming, ...prev];
       });
-      if (!incoming.isRead) {
+
+      if (isChatNotif) {
+        void notificationService.getUnreadCount().then((count) => {
+          if (!ignore) setUnreadNotifs(count);
+        });
+        if (locationPathRef.current !== '/inbox') {
+          const lang = languageRef.current;
+          const localizedTitle = localizeNotificationTitle(incoming.title, lang);
+          const localizedBody = localizeNotificationBody(incoming.body, lang);
+          toast.info(`${localizedTitle}: ${localizedBody}`);
+        }
+      } else if (!incoming.isRead) {
         setUnreadNotifs((prev) => prev + 1);
       }
     });
@@ -854,7 +907,7 @@ export function Header() {
                           setShowAccountMenu(false);
                           void logoutSession();
                         }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-rose-600 hover:bg-rose-50/60 transition-colors text-xs font-medium cursor-pointer"
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-rose-700 hover:bg-rose-50/60 transition-colors text-xs font-medium cursor-pointer"
                       >
                         <LogOut className="w-3.5 h-3.5 shrink-0" />
                         <span>{language === 'en' ? 'Sign Out' : 'Đăng xuất'}</span>
@@ -1001,7 +1054,9 @@ export function Header() {
                       {localizeNotificationBody(selectedNotif.body, language)}
                     </div>
 
-                    {(selectedNotif.relatedEntityType === 'ORDER' ||
+                    {(selectedNotif.relatedEntityType === 'CONVERSATION' ||
+                      selectedNotif.type === 'NEW_CHAT_MESSAGE' ||
+                      selectedNotif.relatedEntityType === 'ORDER' ||
                       selectedNotif.relatedEntityType === 'SUB_ORDER' ||
                       selectedNotif.relatedEntityType === 'SERVICE_SLOT' ||
                       selectedNotif.type?.includes('ORDER') ||
@@ -1028,7 +1083,9 @@ export function Header() {
                         className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
                       >
                         <span>
-                          {selectedNotif.type?.includes('REVIEW')
+                          {selectedNotif.relatedEntityType === 'CONVERSATION' || selectedNotif.type === 'NEW_CHAT_MESSAGE'
+                            ? (language === 'en' ? 'Open Conversation' : 'Mở cuộc trò chuyện')
+                            : selectedNotif.type?.includes('REVIEW')
                             ? (language === 'en' ? 'View Review & Partner Reply' : 'Xem đánh giá & Phản hồi đối tác')
                             : (language === 'en' ? 'View My Orders & Tickets' : 'Xem vé & Đơn hàng liên quan')}
                         </span>

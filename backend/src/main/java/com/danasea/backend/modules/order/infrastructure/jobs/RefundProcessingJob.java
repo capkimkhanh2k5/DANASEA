@@ -5,14 +5,18 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.danasea.backend.modules.communication.application.email.EmailRequest;
 import com.danasea.backend.modules.communication.application.email.TransactionalEmailPort;
+import com.danasea.backend.modules.communication.domain.models.EmailDeliveryMode;
 import com.danasea.backend.modules.communication.domain.models.TransactionalEmailType;
+import com.danasea.backend.modules.communication.infrastructure.email.TransactionalEmailProperties;
 import com.danasea.backend.modules.order.application.RefundProcessingService;
+import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.models.RefundStatus;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.RefundJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
@@ -25,8 +29,10 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class RefundProcessingJob {
 
+    private static final String FINANCE_RECIPIENT = "OPS:FINANCE";
     private final JpaRefundRepository refundRepository;
     private final RefundProcessingService refundProcessingService;
+    private final TransactionalEmailProperties emailProperties;
 
     @Autowired(required = false)
     private TransactionalEmailPort transactionalEmailPort;
@@ -56,41 +62,50 @@ public class RefundProcessingJob {
     }
 
     @Scheduled(fixedDelayString = "${app.scheduler.refund-overdue-check-delay:5m}")
+    public void recoverExhaustedWeatherRefunds() {
+        var candidates = refundRepository.findExhaustedRefundsForContextRecovery(RefundStatus.PENDING,
+                RefundReason.WEATHER, RefundProcessingService.MAX_RETRIES, RefundProcessingService.CONTEXT_REVIEW,
+                OffsetDateTime.now(), PageRequest.of(0, 10));
+        for (var refundId : candidates) {
+            try {
+                refundProcessingService.recoverExhaustedWeatherRefund(refundId);
+            } catch (RuntimeException ex) {
+                log.error("Unable to recover original payment context for refund {}", refundId, ex);
+            }
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${app.scheduler.refund-overdue-check-delay:5m}")
     @Transactional
     public void checkOverdueRefunds() {
-        if (transactionalEmailPort == null) {
+        EmailDeliveryMode mode = emailProperties.getDeliveryMode();
+        if (transactionalEmailPort == null || mode == EmailDeliveryMode.OFF) {
             return;
         }
-        OffsetDateTime threshold = OffsetDateTime.now().minusHours(24);
+        OffsetDateTime now = OffsetDateTime.now();
         List<RefundJpaEntity> overdueRefunds = refundRepository
-                .findByStatusAndCreatedAtLessThanOrderByCreatedAtAsc(RefundStatus.PENDING, threshold);
+                .findOverdueWithoutAlert(RefundStatus.PENDING, now.minusHours(24),
+                        TransactionalEmailType.REFUND_NEEDS_ATTENTION, mode, FINANCE_RECIPIENT);
 
-        if (overdueRefunds.isEmpty()) {
-            return;
-        }
-
-        log.info("Found {} overdue pending refund(s) to notify finance", overdueRefunds.size());
+        int newlyNotified = 0;
         for (RefundJpaEntity refund : overdueRefunds) {
-            try {
-                OffsetDateTime now = OffsetDateTime.now();
-                transactionalEmailPort.enqueue(new EmailRequest(
-                        TransactionalEmailType.REFUND_NEEDS_ATTENTION,
-                        "refund:" + refund.getId() + ":overdue",
-                        "OPS:FINANCE",
-                        now,
-                        now,
-                        null,
-                        1,
-                        Map.of(
-                                "refundId", refund.getId().toString(),
-                                "reason", "OVERDUE",
-                                "lastError", refund.getLastError() != null ? refund.getLastError() : "PENDING_MORE_THAN_24H",
-                                "amount", refund.getAmount() != null ? refund.getAmount().doubleValue() : 0.0
-                        )
-                ));
-            } catch (Exception ex) {
-                log.error("Failed to enqueue overdue alert for refund {}: {}", refund.getId(), ex.getMessage(), ex);
+            boolean enqueued = transactionalEmailPort.enqueue(new EmailRequest(
+                    TransactionalEmailType.REFUND_NEEDS_ATTENTION,
+                    "refund:" + refund.getId() + ":overdue",
+                    FINANCE_RECIPIENT, now, now, null, 1,
+                    Map.of(
+                            "refundId", refund.getId().toString(),
+                            "reason", "OVERDUE",
+                            "lastError", refund.getLastError() != null ? refund.getLastError() : "PENDING_MORE_THAN_24H",
+                            "amount", refund.getAmount() != null ? refund.getAmount() : 0
+                    )
+            ));
+            if (enqueued) {
+                newlyNotified++;
             }
+        }
+        if (newlyNotified > 0) {
+            log.info("Enqueued finance alerts for {} overdue pending refund(s)", newlyNotified);
         }
     }
 }

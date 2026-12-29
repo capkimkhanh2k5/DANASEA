@@ -105,7 +105,8 @@ enum ServiceStatus { draft, pendingReview, published, rejected, paused }
 
 class CatalogOption {
   final String id, name;
-  const CatalogOption({required this.id, required this.name});
+  final num? price;
+  const CatalogOption({required this.id, required this.name, this.price});
 }
 
 class CatalogSlot {
@@ -728,9 +729,17 @@ class FlashSaleModel {
   final DateTime endsAt;
   final int remainingQuota;
   final int? maxPerUser;
+  final int? userUsed;
+  final int? userRemaining;
 
-  int get purchaseLimit => maxPerUser != null && maxPerUser! < remainingQuota
-      ? maxPerUser! : remainingQuota;
+  bool get isUserLimitExhausted => userRemaining != null && userRemaining! <= 0;
+
+  int get purchaseLimit {
+    int limit = remainingQuota;
+    if (maxPerUser != null && maxPerUser! < limit) limit = maxPerUser!;
+    if (userRemaining != null && userRemaining! < limit) limit = userRemaining!;
+    return limit < 0 ? 0 : limit;
+  }
   final String availability;
   final String currency;
 
@@ -749,6 +758,8 @@ class FlashSaleModel {
     required this.endsAt,
     required this.remainingQuota,
     this.maxPerUser,
+    this.userUsed,
+    this.userRemaining,
     required this.availability,
     required this.currency,
   });
@@ -777,6 +788,8 @@ class FlashSaleModel {
           ) ??
           DateTime.fromMillisecondsSinceEpoch(0),
       maxPerUser: (json['maxPerUser'] as num?)?.toInt(),
+      userUsed: (json['userUsed'] as num?)?.toInt(),
+      userRemaining: (json['userRemaining'] as num?)?.toInt(),
       remainingQuota: (json['remainingQuota'] as num?)?.toInt() ?? 0,
       availability: json['availability']?.toString() ?? 'AVAILABLE',
       currency: json['currency']?.toString() ?? 'VND',

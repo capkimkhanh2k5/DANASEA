@@ -150,7 +150,8 @@ export function AdminLayout() {
     }
   }
 
-  const page = adminPages.find(item => item.to === location.pathname) ?? adminPages[0];
+  const currentPath = location.pathname.replace(/\/+$/, '');
+  const page = adminPages.find(item => item.to === currentPath);
   const isExpanded = mobileOpen || isPinned;
   const desktopWidth = resolveDesktopSidebarWidth(isPinned);
   const isCopilot = location.pathname.startsWith('/admin/copilot');
@@ -337,11 +338,15 @@ export function AdminLayout() {
                   <Menu size={20} />
                 </button>
                 <div className={isCopilot ? 'sr-only' : undefined}>
-                  <h1 className="admin-main-page-title">
-                    {location.pathname === '/admin' || location.pathname === '/admin/'
-                      ? 'Dashboard'
-                      : (page as { pageTitle?: string; label: string }).pageTitle || page.label}
-                  </h1>
+                  {page ? (
+                    <h1 className="admin-main-page-title">
+                      {currentPath === '/admin'
+                        ? 'Dashboard'
+                        : (page as { pageTitle?: string; label: string }).pageTitle || page.label}
+                    </h1>
+                  ) : (
+                    <span className="admin-main-page-title">Quản trị DANASEA</span>
+                  )}
                 </div>
               </div>
 

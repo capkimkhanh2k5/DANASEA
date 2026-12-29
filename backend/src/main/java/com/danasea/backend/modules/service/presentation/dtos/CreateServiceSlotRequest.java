@@ -27,8 +27,7 @@ public record CreateServiceSlotRequest(
 
         Integer capacity,
 
-        @Valid
-        List<CreateSlotUnitRequest> units,
+        List<@Valid CreateSlotUnitRequest> units,
 
         UUID optionId,
 

@@ -13,6 +13,7 @@ import com.danasea.backend.modules.order.infrastructure.persistence.entities.Sub
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaMasterOrderRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
+import com.danasea.backend.modules.service.domain.models.SlotStatus;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.CategoryJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceJpaEntity;
 import com.danasea.backend.modules.service.infrastructure.persistence.entities.ServiceSlotJpaEntity;
@@ -28,6 +29,7 @@ import com.danasea.backend.modules.weather.application.services.WeatherBookingCa
 import com.danasea.backend.modules.weather.domain.models.CategorySafetyRule;
 import com.danasea.backend.modules.weather.domain.services.CategorySafetyRuleService;
 import com.danasea.backend.modules.weather.domain.services.WeatherRuleEngine;
+import com.danasea.backend.modules.weather.infrastructure.persistence.WeatherSlotLock;
 import com.danasea.backend.modules.weather.infrastructure.persistence.entities.SafetyRuleEvaluationJpaEntity;
 import com.danasea.backend.modules.weather.infrastructure.persistence.repositories.JpaSafetyRuleEvaluationRepository;
 import com.danasea.backend.shared.i18n.LocalizedContentValue;
@@ -50,9 +52,11 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Slf4j
@@ -68,6 +72,8 @@ public class SlotWeatherMonitoringJob {
     @Autowired(required = false) private TransactionalEmailPort transactionalEmailPort;
 
     @Autowired(required = false) private VendorInternalApi vendorInternalApi;
+
+    @Autowired private WeatherSlotLock weatherSlotLock;
 
     private final JpaServiceSlotRepository slotRepository;
     private final JpaServiceRepository serviceRepository;
@@ -193,23 +199,18 @@ public class SlotWeatherMonitoringJob {
     }
 
     /**
-     * Sliding window scheduler running every 30 minutes. Evaluates booked slots in sliding windows
-     * T-24h and T-2h, and performs auto-escalation fallback for unhandled RED incidents within 12
-     * hours.
+     * Reassesses booked departures in the 25-hour monitoring horizon and completes overdue red-alert decisions.
      */
     @Scheduled(
             cron = "${app.weather.monitoring-cron:0 */30 * * * *}",
             zone = "${app.scheduler.zone:Asia/Ho_Chi_Minh}")
-    @Transactional
     public void monitorUpcomingSlots() {
         monitorUpcomingSlots(LocalDateTime.now(clock));
     }
 
-    @Transactional
     public void monitorUpcomingSlots(LocalDateTime now) {
         log.info(
-                "Starting SlotWeatherMonitoringJob: scanning upcoming booked slots (T-24h and T-2h"
-                    + " sliding windows) at {}...",
+                "Starting SlotWeatherMonitoringJob: scanning booked slots at {}...",
                 now);
         LocalDate today = now.toLocalDate();
         LocalDate dayAfterTomorrow = today.plusDays(2);
@@ -219,21 +220,11 @@ public class SlotWeatherMonitoringJob {
 
         int alertCount = 0;
         for (ServiceSlotJpaEntity slot : slots) {
-            if (slot.getBookedCount() != null && slot.getBookedCount() > 0) {
-                // Check the 12-hour decision deadline
-                boolean autoCancelled = checkAutoEscalationFallback(slot, now);
-                if (autoCancelled) {
-                    continue; // Do not evaluate in sliding window if just auto-cancelled!
-                }
-
-                // Check Sliding Window: T-24h [now+23h, now+25h] and T-2h [now+1h, now+3h]
-                if (isSlotInSlidingWindow(slot, now)) {
-                    boolean hasAlert = evaluateAndAlertSlot(slot);
-                    if (hasAlert) {
-                        alertCount++;
-                        checkAutoEscalationFallback(slot, now);
-                    }
-                }
+            if (hasBookingsToMonitor(slot)) {
+                boolean active = weatherSlotLock != null
+                        ? monitorSlot(slot.getId(), now)
+                        : monitorSlotState(slot, now);
+                if (active) alertCount++;
             }
         }
         log.info(
@@ -241,6 +232,30 @@ public class SlotWeatherMonitoringJob {
                     + " active/triggered: {}",
                 slots.size(),
                 alertCount);
+    }
+
+    public boolean monitorSlot(UUID slotId, LocalDateTime now) {
+        try {
+            return weatherSlotLock.evaluate(slotId, () -> slotRepository.findById(slotId)
+                    .filter(this::hasBookingsToMonitor)
+                    .map(slot -> monitorSlotState(slot, now))
+                    .orElse(false));
+        } catch (RuntimeException ex) {
+            log.warn("Weather monitoring failed for slot {}", slotId, ex);
+            return false;
+        }
+    }
+
+    private boolean hasBookingsToMonitor(ServiceSlotJpaEntity slot) {
+        return slot.isWeatherCancelled() || (slot.getStatus() != SlotStatus.CANCELLED
+                && slot.getBookedCount() != null && slot.getBookedCount() > 0);
+    }
+
+    private boolean monitorSlotState(ServiceSlotJpaEntity slot, LocalDateTime now) {
+        boolean hasAlert = slot.getStatus() != SlotStatus.CANCELLED
+                && isSlotWithinMonitoringHorizon(slot, now)
+                && evaluateAndAlertSlot(slot);
+        return checkAutoEscalationFallback(slot, now) || hasAlert;
     }
 
     /**
@@ -263,6 +278,18 @@ public class SlotWeatherMonitoringJob {
     }
 
     /**
+     * Checks whether the slot departs within the next 25 hours so booked slots created inside the
+     * 3h-23h gap are also evaluated promptly.
+     */
+    public boolean isSlotWithinMonitoringHorizon(ServiceSlotJpaEntity slot, LocalDateTime now) {
+        if (slot == null || slot.getDate() == null || slot.getStartTime() == null || now == null) {
+            return false;
+        }
+        LocalDateTime slotStart = LocalDateTime.of(slot.getDate(), slot.getStartTime());
+        return slotStart.isAfter(now) && !slotStart.isAfter(now.plusHours(25));
+    }
+
+    /**
      * Auto-escalation fallback for a specific slot: If unresolved RED incident exists (status =
      * 'AWAITING_ADMIN_RESOLUTION') and departure is within 12 hours, auto-cancels sub-orders,
      * generates 100% refund, updates status to AUTO_CANCELLED_FOR_SAFETY, and sends urgent
@@ -281,7 +308,7 @@ public class SlotWeatherMonitoringJob {
         Duration durationToStart = Duration.between(now, slotStart);
 
         // At or after the decision deadline, including delayed scheduler execution.
-        if (durationToStart.compareTo(Duration.ofHours(12)) <= 0) {
+        if (slot.isWeatherCancelled() || durationToStart.compareTo(Duration.ofHours(12)) <= 0) {
             Optional<SafetyRuleEvaluationJpaEntity> latestAlertOpt =
                     findActiveAlertForSlot(slot.getId());
 
@@ -297,12 +324,15 @@ public class SlotWeatherMonitoringJob {
                                         && !"AUTO_CANCELLED_FOR_SAFETY"
                                                 .equalsIgnoreCase(alert.getStatus()));
 
-                if (isUnresolvedRed) {
+                if (isUnresolvedRed || slot.isWeatherCancelled()) {
                     log.warn(
                             "AUTO-ESCALATION FALLBACK: Slot {} has unresolved RED alert with {} min"
                                 + " remaining. Auto-cancelling and refunding 100%.",
                             slot.getId(), durationToStart.toMinutes());
 
+                    if (!weatherCancellation.closeDeparture(slot.getId())) {
+                        return false;
+                    }
                     List<SubOrderJpaEntity> subOrders =
                             subOrderRepository.findBySlotId(slot.getId());
                     int cancelledCount = 0;
@@ -314,14 +344,9 @@ public class SlotWeatherMonitoringJob {
                             cancelled.add(subOrder);
                         }
                     }
-                    slotRepository.closeForWeather(slot.getId());
-
                     // Update alert status
                     alert.setStatus("AUTO_CANCELLED_FOR_SAFETY");
-                    alert.setWarningMessage(
-                            "[AUTO-CANCELLED FOR SAFETY] Canceled and refunded 100% due to"
-                                + " unresolved RED alert within 12 hours: "
-                                    + alert.getWarningMessage());
+                    alert.setWarningMessage("Ca chạy đã được tự động hủy do thời tiết không an toàn.");
                     evaluationRepository.save(alert);
 
                     // Tri-party urgent notifications
@@ -350,15 +375,18 @@ public class SlotWeatherMonitoringJob {
 
                     // 2. Notify Vendor
                     if (serviceOpt.isPresent() && serviceOpt.get().getVendorId() != null) {
-                        sendLocalizedNotification(
-                                serviceOpt.get().getVendorId(),
-                                "AUTO_CANCELLED_FOR_SAFETY",
-                                "notification.weather.auto_cancel.vendor.title",
-                                new Object[] {serviceName},
-                                "notification.weather.auto_cancel.vendor.body",
-                                new Object[] {slot.getStartTime(), slot.getDate()},
-                                "SERVICE_SLOT",
-                                slot.getId());
+                        UUID vendorRecipientId = resolveVendorNotificationRecipient(serviceOpt.get().getVendorId());
+                        if (vendorRecipientId != null) {
+                            sendLocalizedNotification(
+                                    vendorRecipientId,
+                                    "AUTO_CANCELLED_FOR_SAFETY",
+                                    "notification.weather.auto_cancel.vendor.title",
+                                    new Object[] {serviceName},
+                                    "notification.weather.auto_cancel.vendor.body",
+                                    new Object[] {slot.getStartTime(), slot.getDate()},
+                                    "SERVICE_SLOT",
+                                    slot.getId());
+                        }
                     }
 
                     // 3. Notify Customer
@@ -455,7 +483,7 @@ public class SlotWeatherMonitoringJob {
      */
     @Transactional
     public boolean evaluateAndAlertSlot(ServiceSlotJpaEntity slot) {
-        if (slot == null || slot.getServiceId() == null) return false;
+        if (slot == null || slot.getServiceId() == null || slot.getStatus() == SlotStatus.CANCELLED) return false;
 
         Optional<ServiceJpaEntity> serviceOpt = serviceRepository.findById(slot.getServiceId());
         if (serviceOpt.isEmpty()) return false;
@@ -475,9 +503,15 @@ public class SlotWeatherMonitoringJob {
         double lng =
                 service.getLongitude() != null ? service.getLongitude().doubleValue() : DEFAULT_LNG;
 
-        WeatherInfoDto.TimeWindowForecast forecast =
-                weatherProviderPort.getTimeWindowForecast(
-                        lat, lng, slot.getDate(), slot.getStartTime(), slot.getEndTime());
+        WeatherInfoDto.TimeWindowForecast forecast;
+        try {
+            forecast = weatherProviderPort.getTimeWindowForecast(
+                    lat, lng, slot.getDate(), slot.getStartTime(), slot.getEndTime());
+        } catch (RuntimeException ex) {
+            // Keep the pending alert intact so monitorSlotState can still enforce its deadline.
+            log.warn("Forecast unavailable for slot {}; retaining existing safety alerts", slot.getId(), ex);
+            return false;
+        }
 
         if (forecast == null
                 || !forecast.isFreshAt(Instant.now())
@@ -515,27 +549,32 @@ public class SlotWeatherMonitoringJob {
                             : WeatherRuleEngine.ALERT_RED;
         }
 
-        // 0. GREEN: Safe condition
+        Optional<SafetyRuleEvaluationJpaEntity> existingAlertOpt = findActiveAlertForSlot(slot.getId());
+        SafetyRuleEvaluationJpaEntity latest = existingAlertOpt.isEmpty()
+                ? evaluationRepository.findTopBySlotIdOrderByEvaluatedAtDesc(slot.getId()).orElse(null) : null;
+
         if (WeatherRuleEngine.ALERT_GREEN.equals(currentLevel)) {
-            Optional<SafetyRuleEvaluationJpaEntity> activeAlertOpt =
-                    findActiveAlertForSlot(slot.getId());
-            if (activeAlertOpt.isPresent()) {
-                SafetyRuleEvaluationJpaEntity existingAlert = activeAlertOpt.get();
-                existingAlert.setIsSafe(true);
-                existingAlert.setStatus("RESOLVED_SAFE");
-                existingAlert.setWarningMessage(
-                        "Weather conditions have improved to safe levels: "
-                                + evalResult.getWarningMessage());
-                existingAlert.setEvaluatedAt(OffsetDateTime.now());
-                applyRuleTrace(existingAlert, rule);
-                evaluationRepository.save(existingAlert);
+            SafetyRuleEvaluationJpaEntity resolved = existingAlertOpt.orElse(null);
+            if (resolved == null && latest != null && "RESOLVED_DISMISSED".equals(latest.getStatus())) {
+                // Preserve the admin's decision and mark the end of that weather episode.
+                resolved = new SafetyRuleEvaluationJpaEntity();
+                resolved.setServiceId(service.getId());
+                resolved.setSlotId(slot.getId());
+            }
+            if (resolved != null) {
+                resolved.setIsSafe(true);
+                resolved.setAlertLevel(WeatherRuleEngine.ALERT_GREEN);
+                resolved.setStatus("RESOLVED_SAFE");
+                updateEntityMetrics(resolved, forecast, evalResult, rule);
+                resolved.setWarningMessage("Điều kiện thời tiết đã trở lại mức an toàn.");
+                evaluationRepository.save(resolved);
             }
             return false;
         }
 
-        // Check if an active alert already exists for this slot
-        Optional<SafetyRuleEvaluationJpaEntity> existingAlertOpt =
-                findActiveAlertForSlot(slot.getId());
+        if (shouldSkipResolvedSlot(latest, currentLevel, evalResult)) {
+            return false;
+        }
 
         // 1. RED ALERT CASE:
         if (!evalResult.isSafe() || WeatherRuleEngine.ALERT_RED.equals(currentLevel)) {
@@ -688,15 +727,18 @@ public class SlotWeatherMonitoringJob {
 
         // 1. Vendor
         if (service.getVendorId() != null) {
-            sendLocalizedNotification(
-                    service.getVendorId(),
-                    "WEATHER_ALERT",
-                    "notification.weather.red.vendor.title",
-                    new Object[] {serviceName, level},
-                    "notification.weather.red.vendor.body",
-                    new Object[] {new LocalizedWeatherEvaluationValue(evalResult)},
-                    "SERVICE_SLOT",
-                    slot.getId());
+            UUID vendorRecipientId = resolveVendorNotificationRecipient(service.getVendorId());
+            if (vendorRecipientId != null) {
+                sendLocalizedNotification(
+                        vendorRecipientId,
+                        "WEATHER_ALERT",
+                        "notification.weather.red.vendor.title",
+                        new Object[] {serviceName, level},
+                        "notification.weather.red.vendor.body",
+                        new Object[] {new LocalizedWeatherEvaluationValue(evalResult)},
+                        "SERVICE_SLOT",
+                        slot.getId());
+            }
         }
 
         // 2. Customer
@@ -795,15 +837,18 @@ public class SlotWeatherMonitoringJob {
                 new LocalizedContentValue(service.getName(), service.getNameEn());
         // 1. Vendor
         if (service.getVendorId() != null) {
-            sendLocalizedNotification(
-                    service.getVendorId(),
-                    "WEATHER_EARLY_WARNING",
-                    "notification.weather.yellow.vendor.title",
-                    new Object[] {serviceName},
-                    "notification.weather.yellow.vendor.body",
-                    new Object[] {new LocalizedWeatherEvaluationValue(evalResult)},
-                    "SERVICE_SLOT",
-                    slot.getId());
+            UUID vendorRecipientId = resolveVendorNotificationRecipient(service.getVendorId());
+            if (vendorRecipientId != null) {
+                sendLocalizedNotification(
+                        vendorRecipientId,
+                        "WEATHER_EARLY_WARNING",
+                        "notification.weather.yellow.vendor.title",
+                        new Object[] {serviceName},
+                        "notification.weather.yellow.vendor.body",
+                        new Object[] {new LocalizedWeatherEvaluationValue(evalResult)},
+                        "SERVICE_SLOT",
+                        slot.getId());
+            }
         }
 
         // 2. Customer
@@ -844,6 +889,51 @@ public class SlotWeatherMonitoringJob {
                         relatedEntityType,
                         relatedEntityId,
                         null));
+    }
+
+    private boolean shouldSkipResolvedSlot(SafetyRuleEvaluationJpaEntity latest, String currentLevel,
+            WeatherRuleEngine.SafetyEvaluationResult result) {
+        if (latest == null) {
+            return false;
+        }
+        String latestStatus = latest.getStatus();
+        if ("RESOLVED_CANCEL_AND_REFUND".equalsIgnoreCase(latestStatus)
+                || "AUTO_CANCELLED_FOR_SAFETY".equalsIgnoreCase(latestStatus)) {
+            return true;
+        }
+        if ("RESOLVED_DISMISSED".equalsIgnoreCase(latestStatus)) {
+            String dismissedLevel = latest.getAlertLevel();
+            if (dismissedLevel == null) {
+                dismissedLevel = Boolean.FALSE.equals(latest.getIsSafe())
+                        ? WeatherRuleEngine.ALERT_RED : WeatherRuleEngine.ALERT_YELLOW;
+            }
+            if (!currentLevel.equalsIgnoreCase(dismissedLevel)) {
+                return false;
+            }
+            Set<String> previousCodes = new HashSet<>();
+            try {
+                if (latest.getFindingsJson() != null) {
+                    for (var finding : JSON.readTree(latest.getFindingsJson())) {
+                        previousCodes.add(finding.path("code").asText());
+                    }
+                }
+            } catch (RuntimeException ex) {
+                log.debug("Could not read dismissed weather findings for {}", latest.getId(), ex);
+            }
+            return previousCodes.isEmpty() || result.getFindings() == null
+                    || result.getFindings().stream().allMatch(finding -> previousCodes.contains(finding.code()));
+        }
+        return false;
+    }
+
+    private UUID resolveVendorNotificationRecipient(UUID vendorId) {
+        if (vendorId == null) return null;
+        if (vendorInternalApi != null) {
+            return vendorInternalApi.findById(vendorId)
+                    .map(Vendor::getUserId)
+                    .orElse(vendorId);
+        }
+        return vendorId;
     }
 
     private UUID resolveCustomerId(SubOrderJpaEntity subOrder) {

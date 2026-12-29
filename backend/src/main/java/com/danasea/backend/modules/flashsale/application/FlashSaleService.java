@@ -101,18 +101,25 @@ public class FlashSaleService implements FlashSaleBookingPort {
     public record PublicOffer(UUID flashSaleId,UUID serviceId,UUID serviceOptionId,String serviceName,String serviceImage,
             BigDecimal originalPrice,BigDecimal salePrice,BigDecimal actualDiscountAmount,BigDecimal actualDiscountPercent,
             Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency,Integer maxPerUser,
-            int totalQuota) {
+            int totalQuota,Integer userUsed,Integer userRemaining) {
         public PublicOffer(UUID flashSaleId,UUID serviceId,UUID serviceOptionId,String serviceName,String serviceImage,
                 BigDecimal originalPrice,BigDecimal salePrice,BigDecimal actualDiscountAmount,BigDecimal actualDiscountPercent,
                 Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency) {
             this(flashSaleId,serviceId,serviceOptionId,serviceName,serviceImage,originalPrice,salePrice,actualDiscountAmount,
-                    actualDiscountPercent,startsAt,endsAt,remainingQuota,availability,currency,null,remainingQuota);
+                    actualDiscountPercent,startsAt,endsAt,remainingQuota,availability,currency,null,remainingQuota,null,null);
         }
         public PublicOffer(UUID flashSaleId,UUID serviceId,UUID serviceOptionId,String serviceName,String serviceImage,
                 BigDecimal originalPrice,BigDecimal salePrice,BigDecimal actualDiscountAmount,BigDecimal actualDiscountPercent,
                 Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency,Integer maxPerUser) {
             this(flashSaleId,serviceId,serviceOptionId,serviceName,serviceImage,originalPrice,salePrice,actualDiscountAmount,
-                    actualDiscountPercent,startsAt,endsAt,remainingQuota,availability,currency,maxPerUser,remainingQuota);
+                    actualDiscountPercent,startsAt,endsAt,remainingQuota,availability,currency,maxPerUser,remainingQuota,null,null);
+        }
+        public PublicOffer(UUID flashSaleId,UUID serviceId,UUID serviceOptionId,String serviceName,String serviceImage,
+                BigDecimal originalPrice,BigDecimal salePrice,BigDecimal actualDiscountAmount,BigDecimal actualDiscountPercent,
+                Instant startsAt,Instant endsAt,int remainingQuota,String availability,String currency,Integer maxPerUser,
+                int totalQuota) {
+            this(flashSaleId,serviceId,serviceOptionId,serviceName,serviceImage,originalPrice,salePrice,actualDiscountAmount,
+                    actualDiscountPercent,startsAt,endsAt,remainingQuota,availability,currency,maxPerUser,totalQuota,null,null);
         }
     }
     public record AdminDetail(FlashSale flashSale,Snapshot financialPreview,FlashSaleStore.Usage usage,String policyIssue) {}
@@ -404,12 +411,18 @@ public class FlashSaleService implements FlashSaleBookingPort {
         }
         return loadActiveOffers();
     }
+    @Transactional(readOnly=true) public List<PublicOffer> activeForCustomer(UUID customerId) {
+        return enrichForCustomer(active(), customerId);
+    }
     private List<PublicOffer> loadActiveOffers() {
         Instant now = clock.instant();
         List<FlashSale> activeSales = store.enabledSales().stream().filter(s -> s.activeAt(now)).toList();
         return toPublicOffers(activeSales);
     }
     @Transactional(readOnly=true) public List<PublicOffer> activeForServices(Collection<UUID> serviceIds) {
+        return activeForServices(serviceIds, null);
+    }
+    @Transactional(readOnly=true) public List<PublicOffer> activeForServices(Collection<UUID> serviceIds, UUID customerId) {
         if (serviceIds == null || serviceIds.isEmpty()) return List.of();
         Set<UUID> targetIds = new HashSet<>(serviceIds);
         Instant now = clock.instant();
@@ -425,7 +438,7 @@ public class FlashSaleService implements FlashSaleBookingPort {
                     .filter(s -> targetIds.contains(s.serviceId()) && s.activeAt(now))
                     .toList();
         }
-        return toPublicOffers(matched);
+        return enrichForCustomer(toPublicOffers(matched), customerId);
     }
     private List<PublicOffer> toPublicOffers(List<FlashSale> activeSales) {
         if (activeSales.isEmpty()) return List.of();
@@ -444,6 +457,29 @@ public class FlashSaleService implements FlashSaleBookingPort {
         var s=store.sale(id,false);
         if(!s.activeAt(clock.instant())) throw new FlashSaleException("FLASH_SALE_NOT_FOUND");
         var o=offer(s, Map.of(), Map.of(), Map.of()); if(o==null) throw new FlashSaleException("FLASH_SALE_NOT_FOUND"); return o;
+    }
+    @Transactional(readOnly=true) public PublicOffer publicDetail(UUID id, UUID customerId) {
+        PublicOffer base = publicDetail(id);
+        return customerId == null ? base : enrichForCustomer(List.of(base), customerId).getFirst();
+    }
+    private List<PublicOffer> enrichForCustomer(List<PublicOffer> offers, UUID customerId) {
+        if (customerId == null || offers == null || offers.isEmpty()) {
+            return offers;
+        }
+        List<UUID> saleIds = offers.stream().map(PublicOffer::flashSaleId).filter(Objects::nonNull).toList();
+        if (saleIds.isEmpty()) {
+            return offers;
+        }
+        Map<UUID, Integer> usedMap = store.usageByCustomerForSales(saleIds, customerId);
+        return offers.stream().map(o -> {
+            int used = usedMap.getOrDefault(o.flashSaleId(), 0);
+            Integer userRem = o.maxPerUser() != null ? Math.max(0, o.maxPerUser() - used) : null;
+            return new PublicOffer(
+                    o.flashSaleId(), o.serviceId(), o.serviceOptionId(), o.serviceName(), o.serviceImage(),
+                    o.originalPrice(), o.salePrice(), o.actualDiscountAmount(), o.actualDiscountPercent(),
+                    o.startsAt(), o.endsAt(), o.remainingQuota(), o.availability(), o.currency(),
+                    o.maxPerUser(), o.totalQuota(), used, userRem);
+        }).toList();
     }
     private PublicOffer offer(FlashSale s, Map<UUID, FlashSaleStore.Option> optionMap,
             Map<UUID, FlashSaleStore.Usage> usageMap, Map<UUID, FlashSaleCampaign> campaigns) {
@@ -496,7 +532,13 @@ public class FlashSaleService implements FlashSaleBookingPort {
     }
     @Override public void lockOffers(List<UUID> ids) {
         // Canonical UUID string order matches PostgreSQL ORDER BY id for campaign operations.
-        ids.stream().distinct().sorted(Comparator.comparing(UUID::toString)).forEach(id -> store.sale(id, true));
+        ids.stream().distinct().sorted(Comparator.comparing(UUID::toString)).forEach(id -> {
+            try {
+                store.sale(id, true);
+            } catch (FlashSaleException exception) {
+                throw exception.forBookingItem(id, null);
+            }
+        });
     }
     @Override public UUID replay(UUID customer,String key,String fingerprint) {
         key(key); var old=store.lockRequest(customer,key);

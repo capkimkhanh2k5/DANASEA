@@ -93,6 +93,13 @@ public class AdminRefundController {
         return ResponseEntity.ok(response);
     }
 
+    @PostMapping("/{id}/verify-original-payment")
+    public ResponseEntity<RefundDetailResponse> verifyOriginalPayment(@PathVariable("id") UUID refundId) {
+        UUID actorId = SecurityUtils.getCurrentUserId()
+                .orElseThrow(() -> new AccessDeniedException("An authenticated administrator is required."));
+        return ResponseEntity.ok(RefundDetailResponse.fromEntity(refundProcessingService.verifyOriginalPayment(refundId, actorId)));
+    }
+
     @PostMapping("/{id}/manual-completion")
     public ResponseEntity<RefundDetailResponse> completeManualRefund(@PathVariable("id") UUID refundId,
             @Valid @RequestBody ManualRefundCompletionRequest request) {

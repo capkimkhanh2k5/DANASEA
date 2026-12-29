@@ -481,8 +481,18 @@ public class OpenMeteoApiClientAdversarialTest {
             // 2. getMarineByCoordinates when API fails -> returns null
             WeatherInfoDto.MarineData marineData = adapter.getMarineByCoordinates(16.0544, 108.2022);
             assertNull(marineData);
+            mockServer.verify();
+            assertNull(cacheManager.getCache("openMeteoWeather").get("16.05:108.20"));
+            assertNull(cacheManager.getCache("openMeteoMarine").get("16.05:108.20"));
 
-            // 3. getTimeWindowForecast when both fail -> returns TimeWindowForecast with all nulls
+            // 3. Failed responses are not cached. The window request retries both providers.
+            mockServer.reset();
+            mockServer.expect(requestTo(containsString("/v1/forecast")))
+                    .andExpect(method(HttpMethod.GET))
+                    .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+            mockServer.expect(requestTo(containsString("/v1/marine")))
+                    .andExpect(method(HttpMethod.GET))
+                    .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
             WeatherInfoDto.TimeWindowForecast windowForecast = adapter.getTimeWindowForecast(
                     16.0544, 108.2022,
                     LocalDate.now().plusDays(1),
@@ -497,6 +507,7 @@ public class OpenMeteoApiClientAdversarialTest {
             assertNull(windowForecast.getMinVisibility());
             assertNull(windowForecast.getSevereWeatherCode());
             assertEquals(0.0, windowForecast.getTotalPrecipitation());
+            mockServer.verify();
         }
 
         @Test

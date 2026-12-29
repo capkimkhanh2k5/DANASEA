@@ -25,12 +25,17 @@ public interface JpaSafetyRuleEvaluationRepository
 
     List<SafetyRuleEvaluationJpaEntity> findByStatusIn(List<String> statuses);
 
+    List<SafetyRuleEvaluationJpaEntity> findByStatusInOrderByEvaluatedAtDesc(List<String> statuses);
+
     Optional<SafetyRuleEvaluationJpaEntity> findTopBySlotIdOrderByEvaluatedAtDesc(UUID slotId);
 
     Optional<SafetyRuleEvaluationJpaEntity> findTopBySlotIdAndStatusInOrderByEvaluatedAtDesc(
             UUID slotId, List<String> statuses);
 
     List<SafetyRuleEvaluationJpaEntity> findBySlotId(UUID slotId);
+
+    @Query("SELECT e.slotId FROM SafetyRuleEvaluationJpaEntity e WHERE e.id = :id")
+    Optional<UUID> findSlotIdByEvaluationId(@Param("id") UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM SafetyRuleEvaluationJpaEntity e WHERE e.id = :id")

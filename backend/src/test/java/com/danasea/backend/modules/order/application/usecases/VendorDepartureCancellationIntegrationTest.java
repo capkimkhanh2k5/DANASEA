@@ -21,17 +21,22 @@ import com.danasea.backend.modules.order.infrastructure.persistence.entities.Sub
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaRefundRepository;
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderDisruptionRepository;
 import com.danasea.backend.modules.service.domain.models.SlotStatus;
+import com.danasea.backend.modules.weather.infrastructure.persistence.entities.SafetyRuleEvaluationJpaEntity;
+import com.danasea.backend.modules.weather.infrastructure.persistence.repositories.JpaSafetyRuleEvaluationRepository;
 import io.github.bucket4j.redis.lettuce.cas.LettuceBasedProxyManager;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import java.time.temporal.ChronoUnit;
 import org.springframework.web.server.ResponseStatusException;
@@ -45,6 +50,7 @@ class VendorDepartureCancellationIntegrationTest extends BaseE2ETest {
     @Autowired JpaRefundRepository refunds;
     @Autowired OrderPaymentService payments;
     @Autowired PaymentWebhookSigner signer;
+    @Autowired JpaSafetyRuleEvaluationRepository weatherEvaluations;
 
     @Test
     void cancellationIsOwnedAndRegistersOneDecisionEvenWhenProcessedAgain() throws Exception {
@@ -147,8 +153,9 @@ class VendorDepartureCancellationIntegrationTest extends BaseE2ETest {
         });
     }
 
-    @Test
-    void customerCannotCreateAnOrderFromAStillLiveHoldOnACancelledDeparture() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void customerCannotCreateAnOrderFromAStillLiveHoldOnACancelledDeparture(boolean weather) throws Exception {
         var slot = slotA2TomorrowEarly;
         var booking = new BookingJpaEntity();
         booking.setCustomerId(customerUser.getId());
@@ -159,17 +166,20 @@ class VendorDepartureCancellationIntegrationTest extends BaseE2ETest {
                 .serviceId(serviceA2.getId()).vendorId(vendorProfileA.getId()).quantity(1)
                 .price(booking.getTotalAmount()).bookingDate(slot.getDate()).bookingTime(slot.getStartTime()).build());
         bookings.saveAndFlush(booking);
-        cancellations.cancel(vendorUserA.getId(), serviceA2.getId(), slot.getId(), "Engine failure");
+        cancelDeparture(slot.getId(), weather);
+        assertThat(serviceSlotRepository.findById(slot.getId()).orElseThrow().getStatus()).isEqualTo(SlotStatus.CANCELLED);
 
         mockMvc.perform(post("/api/orders").header("Authorization", "Bearer " + customerToken)
                         .header("Idempotency-Key", "cancelled-departure-order-001")
                         .contentType("application/json").content("{\"bookingId\":\"" + booking.getId() + "\"}"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(weather ? "DEPARTURE_CANCELLED_FOR_WEATHER" : "BOOKING_NOT_ELIGIBLE_FOR_ORDER"));
         assertThat(masterOrderRepository.findByBookingId(booking.getId())).isEmpty();
     }
 
-    @Test
-    void liveMixedCheckoutKeepsUnaffectedDepartureAndRefundsOnlyTheCancelledPart() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void liveMixedCheckoutKeepsUnaffectedDepartureAndRefundsOnlyTheCancelledPart(boolean weather) throws Exception {
         var affectedSlot = slotA2TomorrowEarly;
         var unaffectedSlot = slotB1TomorrowLate;
         var booking = new BookingJpaEntity();
@@ -215,8 +225,7 @@ class VendorDepartureCancellationIntegrationTest extends BaseE2ETest {
         payment.setAmount(unpaidOrder.getTotalAmount());
         payment.setStatus(PaymentStatus.PENDING);
         paymentRepository.saveAndFlush(payment);
-        cancellations.cancel(vendorUserA.getId(), serviceA2.getId(), affectedSlot.getId(), "Engine failure");
-        cancellations.process();
+        cancelDeparture(affectedSlot.getId(), weather);
         assertThat(bookings.findById(booking.getId()).orElseThrow().getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
         var payload = """
                 {"eventId":"partial-capture-001","paymentId":"%s","providerTransactionId":"capture-002",
@@ -232,7 +241,30 @@ class VendorDepartureCancellationIntegrationTest extends BaseE2ETest {
         assertThat(serviceSlotRepository.findById(unaffectedSlot.getId()).orElseThrow().getBookedCount())
                 .isEqualTo(unaffectedSlot.getBookedCount() + 1);
         assertThat(refunds.findBySubOrderId(unpaidSubOrder.getId())).singleElement()
-                .satisfies(refund -> assertThat(refund.getAmount()).isEqualByComparingTo(affectedItem.getPrice()));
+                .satisfies(refund -> {
+                    assertThat(refund.getAmount()).isEqualByComparingTo(affectedItem.getPrice());
+                    assertThat(refund.getReason()).isEqualTo(weather ? RefundReason.WEATHER : RefundReason.VENDOR_FAULT);
+                });
         assertThat(refunds.findBySubOrderId(otherSubOrder.getId())).isEmpty();
+    }
+
+    private void cancelDeparture(java.util.UUID slotId, boolean weather) throws Exception {
+        if (!weather) {
+            cancellations.cancel(vendorUserA.getId(), serviceA2.getId(), slotId, "Engine failure");
+            cancellations.process();
+            return;
+        }
+        var alert = new SafetyRuleEvaluationJpaEntity();
+        alert.setSlotId(slotId);
+        alert.setServiceId(serviceA2.getId());
+        alert.setAlertLevel("RED");
+        alert.setStatus("AWAITING_ADMIN_RESOLUTION");
+        alert.setIsSafe(false);
+        alert.setEvaluatedAt(OffsetDateTime.now());
+        alert = weatherEvaluations.saveAndFlush(alert);
+        mockMvc.perform(post("/api/admin/weather-alerts/" + alert.getId() + "/resolve")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType("application/json").content("{\"action\":\"CANCEL_AND_REFUND\"}"))
+                .andExpect(status().isOk());
     }
 }

@@ -15,6 +15,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import com.danasea.backend.modules.communication.domain.models.EmailDeliveryMode;
+import com.danasea.backend.modules.communication.domain.models.TransactionalEmailType;
 import com.danasea.backend.modules.order.domain.models.PaymentProvider;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.models.RefundStatus;
@@ -52,7 +54,29 @@ public interface JpaRefundRepository extends JpaRepository<RefundJpaEntity, UUID
     List<RefundJpaEntity> findForAutomaticProcessing(@Param("status") RefundStatus status,
             @Param("maxRetryCount") int maxRetryCount, @Param("manualReviewMarker") String manualReviewMarker);
 
-    List<RefundJpaEntity> findByStatusAndCreatedAtLessThanOrderByCreatedAtAsc(RefundStatus status, OffsetDateTime threshold);
+    @Query("""
+            SELECT r FROM RefundJpaEntity r
+            WHERE r.status = :status AND r.createdAt < :threshold
+              AND NOT EXISTS (SELECT d.id FROM TransactionalEmailDeliveryJpaEntity d
+                  WHERE d.type = :type AND d.mode = :mode AND d.recipientKey = :recipientKey
+                    AND d.businessKey = CONCAT('refund:', CAST(r.id AS String), ':overdue'))
+            ORDER BY r.createdAt ASC
+            """)
+    List<RefundJpaEntity> findOverdueWithoutAlert(@Param("status") RefundStatus status,
+            @Param("threshold") OffsetDateTime threshold, @Param("type") TransactionalEmailType type,
+            @Param("mode") EmailDeliveryMode mode, @Param("recipientKey") String recipientKey);
+
+    @Query("""
+            SELECT r.id FROM RefundJpaEntity r
+            WHERE r.status = :status AND r.reason = :reason AND r.retryCount = :retryCount
+              AND LOCATE(CONCAT(:contextMarker, ':'), r.lastError) = 1
+              AND r.gatewayRequestedAt IS NULL AND r.providerRefundId IS NULL
+              AND (r.nextAttemptAt IS NULL OR r.nextAttemptAt <= :now)
+            ORDER BY r.createdAt ASC, r.id ASC
+            """)
+    List<UUID> findExhaustedRefundsForContextRecovery(@Param("status") RefundStatus status,
+            @Param("reason") RefundReason reason, @Param("retryCount") int retryCount,
+            @Param("contextMarker") String contextMarker, @Param("now") OffsetDateTime now, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM RefundJpaEntity r WHERE r.id = :id")

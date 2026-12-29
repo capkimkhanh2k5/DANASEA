@@ -9,7 +9,9 @@ import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { toast } from "../../../store/useToastStore";
 import { bookingService } from "../../../services/bookingService";
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
+import { fetchRegularCartPrice } from "../../../services/regularCartPrice";
 import type { BookingDetailResponse } from "../../../types/booking";
+import type { PublicFlashSaleOfferDto } from "../../../types/service";
 import {
   doesHoldMatchCartItems,
   matchHoldItemsToCart,
@@ -17,6 +19,7 @@ import {
 import { formatDisplayCode } from "../../../utils/displayCode";
 import { extractErrorMessage } from "../../../utils/errorHandler";
 import { FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
+import { getFlashSaleQuantityLimit } from "../../../utils/servicePromotion";
 import {
   ShoppingCart,
   Trash2,
@@ -37,7 +40,7 @@ export function Cart() {
   const location = useLocation();
   const { language } = useLanguageStore();
   const isEn = language === 'en';
-  const { isAuthenticated, accessToken } = useAuthStore();
+  const { isAuthenticated, accessToken, user } = useAuthStore();
   const { items, removeItem, removeExpiredItems, updateQuantity } = useCartStore();
 
   const [activeHolds, setActiveHolds] = useState<BookingDetailResponse[]>([]);
@@ -185,19 +188,19 @@ export function Cart() {
     [items, activeHolds]
   );
 
+  const cartMetadataKey = `${language}:${user?.id ?? 'guest'}:${cartServiceIdsKey}`;
   const [localizedServicesState, setLocalizedServicesState] = useState<{
     key: string;
-    services: Record<string, { name: string; thumbnailUrl?: string; address?: string }>;
+    services: Record<string, { name: string; thumbnailUrl?: string; address?: string; flashSales?: PublicFlashSaleOfferDto[] }>;
   }>({ key: '', services: {} });
 
   useEffect(() => {
     if (!cartServiceIdsKey) return;
     let active = true;
-    const targetKey = `${language}:${cartServiceIdsKey}`;
     const ids = cartServiceIdsKey.split(',');
 
     async function loadLocalizedServiceMetadata() {
-      const nextServices: Record<string, { name: string; thumbnailUrl?: string; address?: string }> = {};
+      const nextServices: Record<string, { name: string; thumbnailUrl?: string; address?: string; flashSales?: PublicFlashSaleOfferDto[] }> = {};
       for (let i = 0; active && i < ids.length; i += 50) {
         const batch = ids.slice(i, i + 50);
         const page = await serviceCatalogService.getServices({ ids: batch, size: batch.length }).catch(() => null);
@@ -207,12 +210,13 @@ export function Cart() {
               name: (isEn && svc.nameEn) || svc.name,
               thumbnailUrl: svc.primaryImageUrl,
               address: svc.address,
+              flashSales: svc.flashSales,
             };
           }
         }
       }
       if (active) {
-        setLocalizedServicesState({ key: targetKey, services: nextServices });
+        setLocalizedServicesState({ key: cartMetadataKey, services: nextServices });
       }
     }
 
@@ -220,12 +224,37 @@ export function Cart() {
     return () => {
       active = false;
     };
-  }, [cartServiceIdsKey, language, isEn]);
+  }, [cartServiceIdsKey, cartMetadataKey, isEn]);
 
   const localizedServices =
-    localizedServicesState.key === `${language}:${cartServiceIdsKey}`
+    localizedServicesState.key === cartMetadataKey
       ? localizedServicesState.services
       : {};
+
+  const flashSaleCartCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of validItems) {
+      if (item.flashSaleId) {
+        counts[item.flashSaleId] = (counts[item.flashSaleId] ?? 0) + item.quantity;
+      }
+    }
+    return counts;
+  }, [validItems]);
+
+  const switchCartItemToRegularPrice = useCallback(
+    async (item: CartItem) => {
+      if (!item.flashSaleId) return;
+      const { activeScope, applyRegularPrices } = useCartStore.getState();
+      try {
+        const unitPrice = await fetchRegularCartPrice(item);
+        applyRegularPrices(activeScope, new Map([[item.id, { flashSaleId: item.flashSaleId, unitPrice }]]));
+        toast.success(isEn ? 'Switched item to regular price.' : 'Đã chuyển mục này sang áp dụng giá gốc.');
+      } catch {
+        toast.error(isEn ? 'Could not verify the regular price. Please try again.' : 'Chưa xác minh được giá gốc. Vui lòng thử lại.');
+      }
+    },
+    [isEn]
+  );
 
   const handleCheckout = () => {
     if (items.length === 0 || hasExpiredItems || hasBlockingActiveHold) return;
@@ -247,6 +276,19 @@ export function Cart() {
     const vendor = item.vendorName || (isEn ? 'Partner' : 'Đối tác');
     const dateStr = item.selectedDate || item.date || '';
     const timeStr = item.timeSlot || (isEn ? 'Not specified' : 'Chưa cập nhật');
+    const matchedFlashOffer = item.flashSaleId
+      ? serviceMeta?.flashSales?.find((fs) => fs.flashSaleId === item.flashSaleId)
+      : undefined;
+    const totalSaleQtyInCart = item.flashSaleId ? (flashSaleCartCounts[item.flashSaleId] ?? item.quantity) : 0;
+    const flashSaleLimit = matchedFlashOffer ? getFlashSaleQuantityLimit(matchedFlashOffer) : null;
+    const flashSaleQtyForItem = flashSaleLimit == null
+      ? null
+      : Math.max(0, flashSaleLimit - (totalSaleQtyInCart - item.quantity));
+    const flashSaleLimitReached = Boolean(item.flashSaleId && (
+      flashSaleLimit == null || totalSaleQtyInCart >= flashSaleLimit
+    ));
+    const showFlashSaleWarning =
+      !lockedByHold && !isExpired && flashSaleQtyForItem != null && item.quantity > flashSaleQtyForItem;
 
     return (
       <article
@@ -318,6 +360,38 @@ export function Cart() {
             </div>
           </div>
 
+          {showFlashSaleWarning && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="font-medium leading-snug">
+                {flashSaleLimit === 0
+                  ? (isEn
+                      ? 'No Flash Sale quota is available for this item. Switch to regular price to continue.'
+                      : 'Mục này đã hết suất Flash Sale có thể áp dụng. Vui lòng chuyển sang giá gốc để tiếp tục.')
+                  : (isEn
+                      ? `Your cart exceeds the available Flash Sale quota (${flashSaleLimit}). Reduce quantity or switch to regular price.`
+                      : `Tổng số lượng trong giỏ vượt quá ${flashSaleLimit} suất Flash Sale có thể áp dụng. Hãy giảm số lượng hoặc chuyển sang giá gốc.`)}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {flashSaleQtyForItem != null && flashSaleQtyForItem > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => updateQuantity(item.id, flashSaleQtyForItem)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-semibold text-amber-900 hover:bg-amber-100/70 transition-colors cursor-pointer"
+                  >
+                    {isEn ? `Set ${flashSaleQtyForItem}` : `Giảm còn ${flashSaleQtyForItem}`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void switchCartItemToRegularPrice(item)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  {isEn ? 'Switch to regular price' : 'Chuyển sang giá gốc'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Footer Controls: Quantity & Price */}
           <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-3">
@@ -327,6 +401,7 @@ export function Cart() {
                   type="button"
                   onClick={() => updateQuantity(item.id, item.quantity - 1)}
                   disabled={lockedByHold || isExpired || item.quantity <= 1}
+                  aria-label={isEn ? 'Decrease quantity' : 'Giảm số lượng'}
                   title={lockedByHold ? (isEn ? "Cancel hold to edit quantity" : "Hủy giữ chỗ để sửa số lượng") : undefined}
                   className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
@@ -342,11 +417,17 @@ export function Cart() {
                   disabled={
                     lockedByHold ||
                     isExpired ||
+                    flashSaleLimitReached ||
                     (typeof item.maxCapacity === 'number' &&
                       item.maxCapacity > 0 &&
                       item.quantity >= item.maxCapacity)
                   }
-                  title={lockedByHold ? (isEn ? "Cancel hold to edit quantity" : "Hủy giữ chỗ để sửa số lượng") : undefined}
+                  aria-label={isEn ? 'Increase quantity' : 'Tăng số lượng'}
+                  title={lockedByHold
+                    ? (isEn ? 'Cancel hold to edit quantity' : 'Hủy giữ chỗ để sửa số lượng')
+                    : flashSaleLimitReached
+                    ? (isEn ? 'No additional Flash Sale quota available' : 'Không còn suất Flash Sale để tăng số lượng')
+                    : undefined}
                   className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />

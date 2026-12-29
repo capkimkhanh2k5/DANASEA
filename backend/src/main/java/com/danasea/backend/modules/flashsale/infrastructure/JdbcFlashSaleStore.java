@@ -252,6 +252,32 @@ public class JdbcFlashSaleStore implements FlashSaleStore {
                 Integer.class, saleId, customerId);
         return count != null ? count : 0;
     }
+    @Override public Map<UUID, Integer> usageByCustomerForSales(Collection<UUID> saleIds, UUID customerId) {
+        if (saleIds == null || saleIds.isEmpty() || customerId == null) return Map.of();
+        UUID[] ids = saleIds.stream().filter(java.util.Objects::nonNull).distinct().toArray(UUID[]::new);
+        if (ids.length == 0) return Map.of();
+        Map<UUID, Integer> result = new HashMap<>();
+        for (UUID id : ids) {
+            result.put(id, 0);
+        }
+        db.query("""
+            SELECT flash_sale_id, coalesce(sum(quantity), 0) AS used_qty
+            FROM flash_sale_allocations
+            WHERE flash_sale_id = ANY(?) AND customer_id = ? AND state <> 'RELEASED'
+            GROUP BY flash_sale_id
+            """,
+                ps -> {
+                    ps.setArray(1, ps.getConnection().createArrayOf("uuid", ids));
+                    ps.setObject(2, customerId);
+                },
+                rs -> {
+                    UUID saleId = uuid(rs, "flash_sale_id");
+                    if (saleId != null) {
+                        result.put(saleId, rs.getInt("used_qty"));
+                    }
+                });
+        return result;
+    }
     @Override public void allocate(UUID sale,UUID booking,UUID item,String pricing,Snapshot s) {
         allocate(sale, booking, item, null, pricing, s);
     }

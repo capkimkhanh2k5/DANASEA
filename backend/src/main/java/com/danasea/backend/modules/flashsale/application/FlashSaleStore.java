@@ -6,6 +6,7 @@ import com.danasea.backend.modules.flashsale.domain.FlashSalePricing.Policy;
 import com.danasea.backend.modules.flashsale.domain.FlashSalePricing.Snapshot;
 import java.math.BigDecimal;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -54,6 +55,16 @@ public interface FlashSaleStore {
     Usage usage(UUID id);
     default Map<UUID, Usage> usagesBySaleIds(Collection<UUID> saleIds) { return Map.of(); }
     default int usageByCustomer(UUID saleId, UUID customerId) { return 0; }
+    default Map<UUID, Integer> usageByCustomerForSales(Collection<UUID> saleIds, UUID customerId) {
+        if (saleIds == null || saleIds.isEmpty() || customerId == null) return Map.of();
+        Map<UUID, Integer> result = new HashMap<>();
+        for (UUID saleId : saleIds) {
+            if (saleId != null) {
+                result.put(saleId, usageByCustomer(saleId, customerId));
+            }
+        }
+        return result;
+    }
     void allocate(UUID saleId, UUID bookingId, UUID itemId, String pricingUnit, Snapshot snapshot);
     default void allocate(UUID saleId, UUID bookingId, UUID itemId, UUID customerId, String pricingUnit, Snapshot snapshot) {
         allocate(saleId, bookingId, itemId, pricingUnit, snapshot);

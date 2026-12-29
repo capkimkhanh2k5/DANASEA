@@ -11,8 +11,7 @@ public record UpdateServiceSlotRequest(
 
         Integer capacity,
 
-        @Valid
-        List<CreateSlotUnitRequest> units,
+        List<@Valid CreateSlotUnitRequest> units,
 
         List<UUID> optionIds
 ) {

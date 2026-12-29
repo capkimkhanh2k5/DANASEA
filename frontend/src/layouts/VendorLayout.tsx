@@ -4,6 +4,7 @@ import { useAuthHydrated } from "../hooks/useAuthHydrated";
 import { createPortal } from "react-dom";
 import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { notificationService } from "../services/notificationService";
+import { communicationService, type MessageItem } from "../services/communicationService";
 import { realtimeService } from "../services/realtimeService";
 import { vendorProfileService } from "../services/vendorProfileService";
 import { logoutSession } from "../services/sessionService";
@@ -172,6 +173,11 @@ export function VendorLayout() {
   const [selectedNoti, setSelectedNoti] = useState<NotificationResponse | null>(null);
   const [notifications, setNotifications] = useState<NotificationResponse[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const pathnameRef = useRef(location.pathname);
+  useEffect(() => {
+    pathnameRef.current = location.pathname;
+  }, [location.pathname]);
   const [notificationStatus, setNotificationStatus] = useState<"loading" | "ready" | "error">("loading");
   const [isMarkingAll, setIsMarkingAll] = useState(false);
   const notificationLoad = useRef<Promise<void> | null>(null);
@@ -252,7 +258,20 @@ export function VendorLayout() {
   };
 
   const handleNotificationClick = async (noti: NotificationResponse) => {
+    const isChatNotif =
+      noti.type?.toUpperCase() === "NEW_CHAT_MESSAGE" ||
+      noti.relatedEntityType?.toUpperCase() === "CONVERSATION";
     setIsNotiOpen(false);
+    if (isChatNotif) {
+      setSelectedNoti(null);
+      const convId = noti.relatedEntityId?.trim();
+      navigate(
+        convId
+          ? { pathname: "/vendor/messages", search: `?convId=${encodeURIComponent(convId)}` }
+          : "/vendor/messages"
+      );
+      return;
+    }
     setSelectedNoti(noti);
     if (noti.isRead || isMarkingAll || pendingReads.current.has(noti.id)) return;
     pendingReads.current.add(noti.id);
@@ -276,12 +295,26 @@ export function VendorLayout() {
 
     const unsubCreated = realtimeService.subscribe<NotificationResponse>("notification.created", (incoming) => {
       if (!incoming?.id) return;
+      const isChatNotif =
+        incoming.type?.toUpperCase() === "NEW_CHAT_MESSAGE" ||
+        incoming.relatedEntityType?.toUpperCase() === "CONVERSATION";
       notificationRevision.current++;
       setNotifications((prev) => {
-        if (prev.some((n) => n.id === incoming.id)) return prev;
+        const idx = prev.findIndex((n) => n.id === incoming.id);
+        if (idx !== -1) {
+          return [incoming, ...prev.filter((n) => n.id !== incoming.id)];
+        }
         return [incoming, ...prev];
       });
-      if (!incoming.isRead) {
+      if (isChatNotif) {
+        void notificationService.getUnreadCount().then((count) => {
+          notificationRevision.current++;
+          setUnreadCount(count);
+        });
+        if (pathnameRef.current !== "/vendor/messages") {
+          toast.info(`${incoming.title}: ${incoming.body}`);
+        }
+      } else if (!incoming.isRead) {
         setUnreadCount((prev) => prev + 1);
       }
     });
@@ -318,10 +351,38 @@ export function VendorLayout() {
       void loadNotifications();
     });
 
+    const refreshUnreadChats = () => {
+      communicationService
+        .getConversations(0, 50)
+        .then((res) => {
+          const total = (res.content ?? []).reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0);
+          setUnreadChatCount(total);
+        })
+        .catch(() => {});
+    };
+    refreshUnreadChats();
+
+    const unsubChatMsg = realtimeService.subscribe<MessageItem>("chat.message", (msg) => {
+      const currentUserId = useAuthStore.getState().user?.id;
+      if (msg && msg.senderId && currentUserId && msg.senderId !== currentUserId) {
+        refreshUnreadChats();
+      }
+    });
+    const unsubChatConnected = realtimeService.subscribe("connected", () => {
+      refreshUnreadChats();
+    });
+    const onVendorMessagesRead = () => {
+      refreshUnreadChats();
+    };
+    window.addEventListener("danasea:vendor-messages-read", onVendorMessagesRead);
+
     return () => {
       unsubCreated();
       unsubRead();
       unsubConnected();
+      unsubChatMsg();
+      unsubChatConnected();
+      window.removeEventListener("danasea:vendor-messages-read", onVendorMessagesRead);
     };
   }, [isAuthorizedVendor, loadNotifications]);
 
@@ -364,6 +425,7 @@ export function VendorLayout() {
   const selectedTarget = selectedNoti ? getNotificationTarget(selectedNoti) : null;
   const selectedEntityId = selectedNoti?.relatedEntityId?.trim();
   const isOrderNotification = selectedTarget?.path === "/vendor/orders";
+  const isChatNotification = selectedTarget?.path === "/vendor/messages";
   const openRelatedEntity = () => {
     if (!selectedTarget || !selectedEntityId) return;
     setSelectedNoti(null);
@@ -373,6 +435,11 @@ export function VendorLayout() {
       params.delete("masterOrderId");
       params.set(selectedTarget.orderParam, selectedEntityId);
       navigate({ pathname: selectedTarget.path, search: params.toString() });
+    } else if (isChatNotification) {
+      navigate({
+        pathname: "/vendor/messages",
+        search: `?convId=${encodeURIComponent(selectedEntityId)}`,
+      });
     } else {
       navigate(selectedTarget.path);
     }
@@ -497,25 +564,42 @@ export function VendorLayout() {
                       }`
                     }
                   >
-                    {({ isActive }) => (
-                      <>
-                        <item.icon
-                          className={`w-5 h-5 shrink-0 transition-colors ${
-                            isActive ? "text-white" : "text-slate-500 group-hover:text-slate-900"
-                          }`}
-                          strokeWidth={1.75}
-                        />
-                        <span
-                          className={`truncate whitespace-nowrap transition-all duration-200 ${
-                            isExpanded
-                              ? "opacity-100 max-w-[180px] ml-3"
-                              : "opacity-0 max-w-0 ml-0 overflow-hidden"
-                          }`}
-                        >
-                          {item.label}
-                        </span>
-                      </>
-                    )}
+                    {({ isActive }) => {
+                      const showChatBadge = item.to === "/vendor/messages" && unreadChatCount > 0;
+                      return (
+                        <>
+                          <div className="relative shrink-0 flex items-center justify-center">
+                            <item.icon
+                              className={`w-5 h-5 shrink-0 transition-colors ${
+                                isActive ? "text-white" : "text-slate-500 group-hover:text-slate-900"
+                              }`}
+                              strokeWidth={1.75}
+                            />
+                            {showChatBadge && !isExpanded && (
+                              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
+                            )}
+                          </div>
+                          <span
+                            className={`truncate whitespace-nowrap transition-all duration-200 ${
+                              isExpanded
+                                ? "opacity-100 max-w-[180px] ml-3"
+                                : "opacity-0 max-w-0 ml-0 overflow-hidden"
+                            }`}
+                          >
+                            {item.label}
+                          </span>
+                          {isExpanded && showChatBadge && (
+                            <span
+                              className={`ml-auto px-1.5 py-0.5 rounded-full text-[10px] font-bold font-mono tabular-nums ${
+                                isActive ? "bg-white/20 text-white" : "bg-rose-100 text-rose-700"
+                              }`}
+                            >
+                              {unreadChatCount > 99 ? "99+" : unreadChatCount}
+                            </span>
+                          )}
+                        </>
+                      );
+                    }}
                   </NavLink>
                 ))}
               </div>

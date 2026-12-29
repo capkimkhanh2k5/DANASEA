@@ -15,7 +15,12 @@ import { getAdminOrderError } from '../../../services/adminOrderService';
 import '../../../components/admin/admin.css';
 import '../../../components/admin/adminInteractions.css';
 
-type AlertFilter = 'all' | 'AWAITING_ADMIN_RESOLUTION' | 'MONITORING_YELLOW';
+type AlertFilter = 'all' | 'AWAITING_ADMIN_RESOLUTION' | 'MONITORING_YELLOW' | 'resolved';
+
+function isResolvedAlertStatus(status?: string | null): boolean {
+  if (!status) return false;
+  return status.startsWith('RESOLVED_') || status === 'AUTO_CANCELLED_FOR_SAFETY';
+}
 
 function getAlertTone(level?: string | null): 'rose' | 'amber' | 'teal' | 'neutral' {
   if (level === 'RED') return 'rose';
@@ -25,8 +30,8 @@ function getAlertTone(level?: string | null): 'rose' | 'amber' | 'teal' | 'neutr
 }
 
 function getAlertLabel(level?: string | null): string {
-  if (level === 'RED') return 'Nguy hiểm mức đỏ';
-  if (level === 'YELLOW') return 'Cảnh báo vàng';
+  if (level === 'RED') return 'Đỏ';
+  if (level === 'YELLOW') return 'Vàng';
   if (level === 'GREEN') return 'An toàn';
   return level || 'Chưa xác định';
 }
@@ -36,7 +41,16 @@ function getStatusLabel(status: string): string {
   if (status === 'MONITORING_YELLOW') return 'Đang theo dõi';
   if (status === 'RESOLVED_CANCEL_AND_REFUND') return 'Đã hủy & hoàn tiền';
   if (status === 'RESOLVED_DISMISSED') return 'Đã bỏ qua';
+  if (status === 'AUTO_CANCELLED_FOR_SAFETY') return 'Tự hủy vì an toàn';
+  if (status === 'RESOLVED_SAFE') return 'Đã an toàn';
   return status;
+}
+
+function getStatusTone(status: string): 'rose' | 'amber' | 'teal' | 'neutral' {
+  if (status === 'AWAITING_ADMIN_RESOLUTION') return 'rose';
+  if (status === 'MONITORING_YELLOW') return 'amber';
+  if (status === 'RESOLVED_SAFE') return 'teal';
+  return 'neutral';
 }
 
 export function AdminWeatherAlerts() {
@@ -55,7 +69,7 @@ export function AdminWeatherAlerts() {
     setLoading(true);
     setErrorMessage(null);
     try {
-      const list = await adminWeatherAlertService.listAlerts();
+      const list = await adminWeatherAlertService.listAlerts(true);
       setAlerts(list);
     } catch (err) {
       setAlerts([]);
@@ -69,13 +83,24 @@ export function AdminWeatherAlerts() {
     void loadAlerts();
   }, [loadAlerts]);
 
-  const filtered = useMemo(() => {
-    if (filter === 'all') return alerts;
-    return alerts.filter((a) => a.status === filter);
-  }, [alerts, filter]);
+  const activeAlerts = useMemo(
+    () => alerts.filter((a) => !isResolvedAlertStatus(a.status)),
+    [alerts],
+  );
+  const resolvedAlerts = useMemo(
+    () => alerts.filter((a) => isResolvedAlertStatus(a.status)),
+    [alerts],
+  );
 
-  const awaitingCount = alerts.filter((a) => a.status === 'AWAITING_ADMIN_RESOLUTION').length;
-  const yellowCount = alerts.filter((a) => a.status === 'MONITORING_YELLOW').length;
+  const filtered = useMemo(() => {
+    if (filter === 'all') return activeAlerts;
+    if (filter === 'resolved') return resolvedAlerts;
+    return activeAlerts.filter((a) => a.status === filter);
+  }, [activeAlerts, resolvedAlerts, filter]);
+
+  const awaitingCount = activeAlerts.filter((a) => a.status === 'AWAITING_ADMIN_RESOLUTION').length;
+  const yellowCount = activeAlerts.filter((a) => a.status === 'MONITORING_YELLOW').length;
+  const resolvedCount = resolvedAlerts.length;
 
   const openResolveModal = (alert: AdminWeatherAlert) => {
     setResolvingAlert(alert);
@@ -113,9 +138,10 @@ export function AdminWeatherAlerts() {
         value={filter}
         onChange={(next) => setFilter(next as AlertFilter)}
         items={[
-          { value: 'all', label: 'Tất cả', count: alerts.length },
+          { value: 'all', label: 'Đang mở', count: activeAlerts.length },
           { value: 'AWAITING_ADMIN_RESOLUTION', label: 'Cần quyết định', count: awaitingCount },
           { value: 'MONITORING_YELLOW', label: 'Theo dõi vàng', count: yellowCount },
+          { value: 'resolved', label: 'Lịch sử đã xử lý', count: resolvedCount },
         ]}
       />
 
@@ -146,8 +172,16 @@ export function AdminWeatherAlerts() {
         <div className="admin-card">
           <AdminState
             kind="empty"
-            title="Không có cảnh báo thời tiết cần xử lý"
-            description="Hiện không ghi nhận ca chạy nào có chỉ số biển vượt ngưỡng cảnh báo."
+            title={
+              filter === 'resolved'
+                ? 'Chưa có lịch sử cảnh báo đã xử lý'
+                : 'Không có cảnh báo thời tiết cần xử lý'
+            }
+            description={
+              filter === 'resolved'
+                ? 'Các cảnh báo thời tiết đã hủy, bỏ qua, tự hủy hoặc trở lại an toàn sẽ hiển thị tại đây.'
+                : 'Hiện không ghi nhận ca chạy nào có chỉ số biển vượt ngưỡng cảnh báo.'
+            }
           />
         </div>
       ) : (
@@ -168,7 +202,7 @@ export function AdminWeatherAlerts() {
               <tbody>
                 {filtered.map((item) => (
                   <tr key={item.id}>
-                    <td>
+                    <td style={{ minWidth: 230 }}>
                       <strong>{item.serviceName}</strong>
                       <small style={{ display: 'block', color: '#64748b' }}>
                         {item.slotDate} {item.slotTime}
@@ -180,14 +214,17 @@ export function AdminWeatherAlerts() {
                       </AdminBadge>
                     </td>
                     <td>
-                      <AdminBadge tone={item.status === 'AWAITING_ADMIN_RESOLUTION' ? 'rose' : 'amber'}>
+                      <AdminBadge tone={getStatusTone(item.status)}>
                         {getStatusLabel(item.status)}
                       </AdminBadge>
                     </td>
-                    <td style={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>
-                      {item.peakWaveHeightM != null ? `Sóng ${item.peakWaveHeightM}m` : '—'}
-                      {item.peakWindSpeedKmh != null ? ` · Gió ${item.peakWindSpeedKmh} km/h` : ''}
-                      {item.peakWindGustKmh != null ? ` · Giật ${item.peakWindGustKmh} km/h` : ''}
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12, whiteSpace: 'nowrap' }}>
+                        {item.peakWaveHeightM != null && <span>Sóng: {item.peakWaveHeightM}m</span>}
+                        {item.peakWindSpeedKmh != null && <span>Gió: {item.peakWindSpeedKmh} km/h</span>}
+                        {item.peakWindGustKmh != null && <span>Giật: {item.peakWindGustKmh} km/h</span>}
+                        {item.peakWaveHeightM == null && item.peakWindSpeedKmh == null && item.peakWindGustKmh == null && <span>—</span>}
+                      </div>
                     </td>
                     <td><strong>{item.affectedBookingsCount}</strong> khách</td>
                     <td style={{ maxWidth: 280 }}>
@@ -196,9 +233,13 @@ export function AdminWeatherAlerts() {
                       </p>
                     </td>
                     <td>
-                      <AdminButton variant="primary" onClick={() => openResolveModal(item)}>
-                        <ShieldAlert size={14} aria-hidden="true" /> Xử lý
-                      </AdminButton>
+                      {isResolvedAlertStatus(item.status) ? (
+                        <span style={{ fontSize: 12, color: '#64748b', whiteSpace: 'nowrap' }}>Đã đóng</span>
+                      ) : (
+                        <AdminButton variant="primary" onClick={() => openResolveModal(item)}>
+                          <ShieldAlert size={14} aria-hidden="true" /> Xử lý
+                        </AdminButton>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -232,9 +273,12 @@ export function AdminWeatherAlerts() {
         {resolvingAlert && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="admin-detail-note">
-              {resolvingAlert.warningMessage || 'Cảnh báo thời tiết biển cho ca hoạt động này.'}
-              <br />
-              Số lượt đặt đang hoạt động bị ảnh hưởng: <strong>{resolvingAlert.affectedBookingsCount}</strong>
+              <p style={{ margin: 0, lineHeight: 1.55 }}>
+                {resolvingAlert.warningMessage || 'Cảnh báo thời tiết biển cho ca hoạt động này.'}
+              </p>
+              <p style={{ margin: '6px 0 0', lineHeight: 1.5 }}>
+                Số lượt đặt đang hoạt động bị ảnh hưởng: <strong>{resolvingAlert.affectedBookingsCount}</strong>
+              </p>
             </div>
 
             <label className="admin-field">

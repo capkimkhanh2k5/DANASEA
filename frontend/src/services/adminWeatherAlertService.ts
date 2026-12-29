@@ -35,8 +35,10 @@ export interface ResolveWeatherAlertResponse {
 }
 
 export const adminWeatherAlertService = {
-  async listAlerts(): Promise<AdminWeatherAlert[]> {
-    const response = await apiClient.get<AdminWeatherAlert[]>('/admin/weather-alerts');
+  async listAlerts(includeResolved = false): Promise<AdminWeatherAlert[]> {
+    const response = await apiClient.get<AdminWeatherAlert[]>('/admin/weather-alerts', {
+      params: includeResolved ? { includeResolved: true } : undefined,
+    });
     return response.data || [];
   },
 

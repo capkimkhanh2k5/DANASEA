@@ -5,6 +5,7 @@ import { apiClient } from '../../services/apiClient';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useLanguageStore } from '../../store/useLanguageStore';
 import { MarkdownText } from '../../components/common/MarkdownText';
+import { NotFoundPage } from './NotFoundPage';
 
 interface KnowledgeDocument {
   title: string;
@@ -64,6 +65,9 @@ export function KnowledgeDocumentPage({ role }: { role: 'vendor' | 'admin' }) {
   }
   const { doc, errorKind } = result;
   if (!doc) {
+    if (errorKind === 'not_found') {
+      return <NotFoundPage portal={role} resource="document" />;
+    }
     if (errorKind === 'network') {
       return (
         <div role="alert" className="p-6 space-y-3 text-sm text-slate-700">

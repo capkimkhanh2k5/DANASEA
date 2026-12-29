@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveServicePromotion, resolveBestFlashSale } from '../servicePromotion.ts';
+import { getFlashSaleQuantityLimit, resolveServicePromotion, resolveBestFlashSale } from '../servicePromotion.ts';
+
+test('limits Flash Sale quantity to the available quota and the customer allowance', () => {
+  const available = { availability: 'AVAILABLE', remainingQuota: 9, maxPerUser: 1 };
+  assert.equal(getFlashSaleQuantityLimit(available), 1);
+  assert.equal(getFlashSaleQuantityLimit({ ...available, maxPerUser: 5, userRemaining: 2 }), 2);
+  assert.equal(getFlashSaleQuantityLimit({ ...available, maxPerUser: 5, remainingQuota: 2 }), 2);
+  assert.equal(getFlashSaleQuantityLimit({ ...available, maxPerUser: null }), 9);
+  assert.equal(getFlashSaleQuantityLimit({ ...available, userRemaining: 0 }), 0);
+  assert.equal(getFlashSaleQuantityLimit({ ...available, availability: 'SOLD_OUT' }), 0);
+});
 
 test('returns base price when no promotions exist', () => {
   const result = resolveServicePromotion({ price: 650000 });
@@ -137,4 +147,39 @@ test('ignores sold-out Flash Sale offers and matches optionId when specified', (
 
   assert.equal(resolveBestFlashSale(offers, 'opt-1'), null);
   assert.equal(resolveBestFlashSale(offers, 'opt-2')?.flashSaleId, 'fs-live');
+});
+
+test('falls back to regular price and marks flashSaleUserExhausted when userRemaining is 0', () => {
+  const result = resolveServicePromotion({
+    price: 650000,
+    optionId: 'opt-1',
+    flashSales: [
+      {
+        flashSaleId: 'fs-exhausted',
+        serviceId: 'svc-1',
+        serviceOptionId: 'opt-1',
+        serviceName: 'Mô tô nước',
+        originalPrice: 650000,
+        salePrice: 500000,
+        actualDiscountAmount: 150000,
+        actualDiscountPercent: 23.08,
+        startsAt: '2026-11-01T00:00:00Z',
+        endsAt: '2026-11-30T23:59:59Z',
+        remainingQuota: 10,
+        maxPerUser: 2,
+        userUsed: 2,
+        userRemaining: 0,
+        availability: 'AVAILABLE',
+        currency: 'VND',
+      },
+    ],
+  });
+
+  assert.equal(result.hasFlashSale, false);
+  assert.equal(result.flashSale, null);
+  assert.equal(result.effectivePrice, 650000);
+  assert.equal(result.strikethroughPrice, null);
+  assert.equal(result.flashSaleUserExhausted, true);
+  assert.equal(result.flashSaleUserRemaining, 0);
+  assert.equal(result.exhaustedFlashSale?.flashSaleId, 'fs-exhausted');
 });

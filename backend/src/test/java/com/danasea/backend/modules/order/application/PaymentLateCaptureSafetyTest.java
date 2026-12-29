@@ -11,6 +11,7 @@ import com.danasea.backend.modules.order.domain.models.PaymentStatus;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.models.RefundStatus;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
+import com.danasea.backend.modules.order.domain.ports.PaymentCaptureResult;
 import com.danasea.backend.modules.order.domain.ports.PaymentGatewayPort;
 import com.danasea.backend.modules.order.domain.services.RefundPolicyEngine;
 import com.danasea.backend.modules.order.infrastructure.adapters.PaymentGatewayRegistry;
@@ -33,8 +34,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.web.client.ResourceAccessException;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -60,6 +64,7 @@ class PaymentLateCaptureSafetyTest {
     @Mock private PaymentGatewayRegistry gatewayRegistry;
     @Mock private PaymentGatewayPort payosAdapter;
     @Mock private PaymentGatewayPort zaloPayAdapter;
+    @Mock private PlatformTransactionManager transactionManager;
 
     private OrderPaymentService service;
     private ObjectMapper objectMapper;
@@ -79,13 +84,14 @@ class PaymentLateCaptureSafetyTest {
                 null,
                 confirmBookingUseCase,
                 objectMapper,
-                createPaymentIntentUseCase
+                createPaymentIntentUseCase,
+                null, null, transactionManager, null
         );
         service.setPaymentGatewayRegistry(gatewayRegistry);
     }
 
     @Test
-    @DisplayName("payOS late webhook for locally expired order records payment success, voids booking, and creates SYSTEM_FAULT refund")
+    @DisplayName("payOS webhook after the final pending query records payment and queues a refund once")
     void testPayOSLateCaptureRefundUnfulfilled() {
         UUID customerId = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();
@@ -99,7 +105,10 @@ class PaymentLateCaptureSafetyTest {
         payment.setPayosOrderCode(orderCode);
         payment.setAmount(new BigDecimal("500000.00"));
         payment.setStatus(PaymentStatus.PENDING);
-        payment.setAttemptState(PaymentAttemptState.PENDING);
+        payment.setAttemptState(PaymentAttemptState.CREATING);
+        payment.setExpiresAt(OffsetDateTime.now().minusMinutes(5));
+        payment.setReconciliationAttempts(OrderPaymentService.MAX_AUTO_RECONCILIATION_ATTEMPTS - 1);
+        payment.setReconciliationNextAttemptAt(OffsetDateTime.now().minusSeconds(1));
 
         MasterOrderJpaEntity masterOrder = new MasterOrderJpaEntity();
         masterOrder.setId(orderId);
@@ -119,6 +128,9 @@ class PaymentLateCaptureSafetyTest {
 
         when(gatewayRegistry.getAdapter(PaymentProvider.PAYOS)).thenReturn(payosAdapter);
         when(payosAdapter.verifyWebhookSignature(any(), any())).thenReturn(true);
+        when(paymentRepository.findByIdForUpdate(payment.getId())).thenReturn(Optional.of(payment));
+        when(payosAdapter.queryPayment(PaymentProvider.PAYOS, Long.toString(orderCode), null))
+                .thenReturn(new PaymentCaptureResult(false, null, null, "VND", "PENDING", "Still pending"));
 
         when(paymentRepository.findByPayosOrderCodeForUpdate(orderCode)).thenReturn(Optional.of(payment));
         when(masterOrderRepository.findByIdForUpdate(orderId)).thenReturn(Optional.of(masterOrder));
@@ -140,15 +152,20 @@ class PaymentLateCaptureSafetyTest {
                 }
                 """;
 
-        Map<String, Object> response = service.processPayOSWebhook(rawPayload, "valid_sig");
+        assertThat(service.reconcilePayment(payment.getId())).isFalse();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(payment.getLastError()).startsWith("RECONCILIATION_MANUAL_REVIEW_REQUIRED:");
+        assertThat(payment.getReconciliationNextAttemptAt()).isNull();
 
+        Map<String, Object> response = service.processPayOSWebhook(rawPayload, "valid_sig");
         assertThat(response.get("code")).isEqualTo("00");
+        assertThat(service.processPayOSWebhook(rawPayload, "valid_sig").get("code")).isEqualTo("00");
 
         // 1. Payment row must be marked SUCCESS and canonical
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
         assertThat(payment.getIsCanonical()).isTrue();
         assertThat(payment.getAttemptState()).isEqualTo(PaymentAttemptState.COMPLETED);
-        verify(paymentRepository).save(payment);
+        assertThat(payment.getLastError()).isNull();
 
         // 2. SubOrder must be CANCELLED with SYSTEM_FAULT
         assertThat(subOrder.getStatus()).isEqualTo(SubOrderStatus.CANCELLED);
@@ -172,7 +189,7 @@ class PaymentLateCaptureSafetyTest {
     }
 
     @Test
-    @DisplayName("ZaloPay late callback for locally expired order records payment success and creates SYSTEM_FAULT refund")
+    @DisplayName("ZaloPay callback after the final query times out records payment and queues a refund once")
     void testZaloPayLateCaptureRefundUnfulfilled() {
         UUID customerId = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();
@@ -186,6 +203,10 @@ class PaymentLateCaptureSafetyTest {
         payment.setProviderOrderId(appTransId);
         payment.setAmount(new BigDecimal("750000.00"));
         payment.setStatus(PaymentStatus.PENDING);
+        payment.setAttemptState(PaymentAttemptState.CREATING);
+        payment.setExpiresAt(OffsetDateTime.now().minusMinutes(5));
+        payment.setReconciliationAttempts(OrderPaymentService.MAX_AUTO_RECONCILIATION_ATTEMPTS - 1);
+        payment.setReconciliationNextAttemptAt(OffsetDateTime.now().minusSeconds(1));
 
         MasterOrderJpaEntity masterOrder = new MasterOrderJpaEntity();
         masterOrder.setId(orderId);
@@ -204,6 +225,9 @@ class PaymentLateCaptureSafetyTest {
 
         when(gatewayRegistry.getAdapter(PaymentProvider.ZALOPAY)).thenReturn(zaloPayAdapter);
         when(zaloPayAdapter.verifyWebhookSignature(any(), any())).thenReturn(true);
+        when(paymentRepository.findByIdForUpdate(payment.getId())).thenReturn(Optional.of(payment));
+        when(zaloPayAdapter.queryPayment(PaymentProvider.ZALOPAY, appTransId, null))
+                .thenThrow(new ResourceAccessException("Read timed out"));
 
         when(paymentRepository.findByProviderAndProviderOrderIdForUpdate(PaymentProvider.ZALOPAY, appTransId))
                 .thenReturn(Optional.of(payment));
@@ -217,9 +241,14 @@ class PaymentLateCaptureSafetyTest {
                 }
                 """;
 
-        Map<String, Object> response = service.processZaloPayCallback(rawPayload);
+        assertThat(service.reconcilePayment(payment.getId())).isFalse();
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(payment.getLastError()).startsWith("RECONCILIATION_MANUAL_REVIEW_REQUIRED:");
+        assertThat(payment.getReconciliationNextAttemptAt()).isNull();
 
+        Map<String, Object> response = service.processZaloPayCallback(rawPayload);
         assertThat(response.get("return_code")).isEqualTo(1);
+        assertThat(service.processZaloPayCallback(rawPayload).get("return_code")).isEqualTo(1);
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
         assertThat(payment.getIsCanonical()).isTrue();
 

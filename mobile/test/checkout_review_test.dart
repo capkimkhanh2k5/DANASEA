@@ -78,6 +78,39 @@ class _Bookings extends BookingRepository {
   );
 }
 
+class _FlashSaleBookings extends _Bookings {
+  final requests = <List<Map<String, dynamic>>>[];
+
+  @override
+  Future<BookingHold> holdItems(
+    List<Map<String, dynamic>> items, {
+    String? idempotencyKey,
+  }) async {
+    requests.add(items);
+    if (requests.length == 1) {
+      throw AuthFailure('Flash Sale limit exceeded', 409, {
+        'code': 'FLASH_SALE_USER_LIMIT_EXCEEDED',
+        'flashSaleId': 'exhausted',
+        'slotId': items.singleWhere((item) => item['flashSaleId'] == 'exhausted')['slotId'],
+      });
+    }
+    return super.holdItems(items, idempotencyKey: idempotencyKey);
+  }
+}
+
+class _FlashSaleCatalog extends CatalogRepository {
+  @override
+  Future<ServiceModel> summary(String id) async =>
+      CatalogRepository.serviceFromJson({
+        'id': id,
+        'name': 'Boat',
+        'price': 1000000,
+        'options': [
+          {'id': 'opt', 'name': 'Private', 'status': 'ACTIVE', 'price': 1100000},
+        ],
+      });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late List<CartItemData> items;
@@ -111,6 +144,100 @@ void main() {
     items = cart.items.toList();
   });
   tearDown(() => CartManager.instance.clear());
+
+  testWidgets('editing a Flash Sale package at regular price keeps the selected price', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(500, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final day = DateTime.now().add(const Duration(days: 1));
+    final service = CatalogRepository.serviceFromJson({
+      'id': 'boat', 'name': 'Boat', 'price': 650000,
+      'options': [{'id': 'opt', 'name': 'Private', 'status': 'ACTIVE'}],
+      'flashSales': [{
+        'flashSaleId': 'sale', 'serviceOptionId': 'opt', 'originalPrice': 650000,
+        'salePrice': 624000, 'remainingQuota': 9, 'maxPerUser': 1, 'userRemaining': 1,
+      }],
+      'slots': [{
+        'slotId': 'slot', 'optionId': 'opt', 'price': 650000,
+        'startTime': '09:00', 'endTime': '10:00',
+        'date': day.toIso8601String().split('T').first, 'pricingUnit': 'PER_PACKAGE',
+        'maxPaxPerPackage': 2, 'availableCapacity': 3, 'bookable': true,
+      }],
+    });
+    final cart = CartManager.instance..clear();
+    cart.addItem(
+      service: service, slot: service.catalogSlots.single, quantity: 1, packageCount: 1,
+      optionId: 'opt', flashSaleId: 'sale', unitPrice: 624000, originalUnitPrice: 650000,
+    );
+    await tester.pumpWidget(MaterialApp(home: CartScreen(bookingRepository: _Bookings())));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    final regular = find.text('Book more at regular price');
+    await tester.ensureVisible(regular);
+    await tester.tap(regular);
+    await tester.pumpAndSettle();
+    final plus = find.byIcon(Icons.add_rounded).first;
+    await tester.ensureVisible(plus);
+    await tester.tap(plus);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1.300.000'), findsWidgets);
+    await tester.tap(find.text('Update booking'));
+    await tester.pumpAndSettle();
+    final item = cart.items.single;
+    expect(item.units, 2);
+    expect(item.flashSaleId, isNull);
+    expect(item.originalUnitPrice, isNull);
+    expect(item.unitPrice, 650000);
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1.300.000'), findsWidgets);
+  });
+
+  testWidgets('flash sale recovery changes only the affected line', (tester) async {
+    final profile = AuthSession.instance.profile;
+    addTearDown(() => AuthSession.instance.profile = profile);
+    AuthSession.instance.profile = {'id': 'test'};
+    await tester.binding.setSurfaceSize(const Size(900, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final first = items.single
+      ..flashSaleId = 'exhausted'
+      ..unitPrice = 950000
+      ..originalUnitPrice = 1000000;
+    final second = CartItemData(
+      id: 'other-item',
+      service: first.service,
+      slot: ServiceSlotModel(
+        id: 'other-slot',
+        optionId: 'opt',
+        serviceId: first.service.id,
+        date: first.slot.date,
+        startTime: '15:00',
+        endTime: '16:00',
+        capacity: 5,
+      ),
+      quantity: 1,
+      optionId: 'opt',
+      flashSaleId: 'valid',
+      unitPrice: 900000,
+    );
+    final bookings = _FlashSaleBookings();
+    await tester.pumpWidget(MaterialApp(home: CheckoutScreen(
+      selectedItems: [first, second],
+      bookingRepository: bookings,
+      catalogRepository: _FlashSaleCatalog(),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue at regular price'));
+    await tester.pumpAndSettle();
+
+    expect(bookings.requests.length, 2);
+    final retried = {for (final row in bookings.requests.last) row['slotId']: row};
+    expect(retried[first.slot.id]?['flashSaleId'], isNull);
+    expect(first.unitPrice, 1100000);
+    expect(retried[second.slot.id]?['flashSaleId'], 'valid');
+    expect(second.unitPrice, 900000);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   test(
     'same checkout reuses server deadline and total, including concurrent taps',
