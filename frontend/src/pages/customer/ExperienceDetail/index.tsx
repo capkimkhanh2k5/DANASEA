@@ -1611,7 +1611,11 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                           {language === 'en'
                             ? `${activePromotion.flashSale.remainingQuota} deals left`
                             : `Còn ${activePromotion.flashSale.remainingQuota} suất`}
-                          {activePromotion.flashSale.maxPerUser != null
+                          {activePromotion.flashSale.userRemaining != null
+                            ? (language === 'en'
+                              ? ` · You left: ${activePromotion.flashSale.userRemaining}`
+                              : ` · Bạn còn ${activePromotion.flashSale.userRemaining} suất`)
+                            : activePromotion.flashSale.maxPerUser != null
                             ? (language === 'en'
                               ? ` · Max ${activePromotion.flashSale.maxPerUser}/guest`
                               : ` · Tối đa ${activePromotion.flashSale.maxPerUser}/khách`)
@@ -1623,7 +1627,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       <span className="text-3xl font-black text-[#991b1b] tabular-nums tracking-tight">
                         {unitPrice.toLocaleString('vi-VN')}₫
                       </span>
-                      {activePromotion.strikethroughPrice && activePromotion.strikethroughPrice > unitPrice && (
+                      {activePromotion.hasFlashSale && activePromotion.strikethroughPrice && activePromotion.strikethroughPrice > unitPrice && (
                         <span className="text-sm text-slate-400 line-through tabular-nums font-medium">
                           {activePromotion.strikethroughPrice.toLocaleString('vi-VN')}₫
                         </span>
@@ -1632,6 +1636,13 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                         {selectedOption?.pricingUnit === 'PER_PACKAGE' ? '/ gói' : '/ người'}
                       </span>
                     </div>
+                    {activePromotion.flashSaleUserExhausted && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200/90 text-xs text-amber-900 font-medium">
+                        {language === 'en'
+                          ? 'You have used all your Flash Sale quota for this package — regular price applies.'
+                          : 'Bạn đã dùng hết lượt ưu đãi Flash Sale cho gói này — hệ thống tự động áp dụng giá thường.'}
+                      </div>
+                    )}
                     {activePromotion.bestVendorVoucher && (
                       <div className="p-2.5 rounded-xl bg-amber-50/90 border border-amber-200/90 flex flex-col gap-1">
                         <div className="flex items-center justify-between gap-2">

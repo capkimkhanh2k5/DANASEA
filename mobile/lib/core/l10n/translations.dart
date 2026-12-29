@@ -1986,4 +1986,23 @@ const englishTranslations = <String, String>{
       "The discount value exceeds the provider's receivable limit for this Flash Sale order.",
   "Mã giảm giá không thể giảm 100% giá trị đơn hàng về 0 đ.":
       "Discount codes cannot reduce the payable total to 0 VND.",
+  "Bạn đã dùng hết lượt ưu đãi Flash Sale cho gói dịch vụ này. Bạn có thể tiếp tục đặt với giá gốc.":
+      "You have used all your Flash Sale quota for this package. You can continue booking at the regular price.",
+  "Ưu đãi Flash Sale đã hết suất. Bạn có thể tiếp tục đặt dịch vụ này với giá gốc.":
+      "This Flash Sale is sold out. You can continue booking this service at the regular price.",
+  "Ưu đãi Flash Sale không còn áp dụng hoặc giá vừa cập nhật. Bạn có thể tiếp tục đặt với giá gốc.":
+      "This Flash Sale offer is no longer available or its price has changed. You can continue booking at the regular price.",
+  "Tiếp tục đặt với giá gốc": "Continue at regular price",
+  "Mở cuộc trò chuyện": "Open conversation",
+  "Đặt nhiều hơn với giá gốc": "Book more at regular price",
+  "Đang áp dụng giá gốc (không giới hạn Flash Sale)": "Using regular price (no Flash Sale limit)",
+  "Dùng Flash Sale": "Use Flash Sale",
+  "Bạn đã dùng hết lượt Flash Sale cho gói này — áp dụng giá thường.":
+      "You have used all your Flash Sale quota for this package — regular price applies.",
+  "Đã hết lượt Flash Sale cá nhân • Áp dụng giá thường":
+      "Personal Flash Sale quota used • Regular price applies",
+  "Flash Sale • Còn {0} suất • Bạn còn {1} suất":
+      "Flash Sale • {0} left • {1} left for you",
+  "Flash Sale -{0}% • Còn {1} suất (bạn còn {2})":
+      "Flash Sale -{0}% • {1} left ({2} left for you)",
 };

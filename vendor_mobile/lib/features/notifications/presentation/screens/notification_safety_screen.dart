@@ -1,4 +1,6 @@
 import 'package:vendor_mobile/core/widgets/app_dialog.dart';
+import '../../../chat/presentation/screens/chat_conversation_screen.dart';
+import '../../../chat/presentation/screens/chat_list_screen.dart';
 import '../../../slots/presentation/screens/slot_calendar_screen.dart';
 import 'package:vendor_mobile/core/widgets/feedback_dialog.dart';
 import 'package:vendor_mobile/core/l10n/app_localizations.dart';
@@ -128,10 +130,21 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
   Widget build(BuildContext context) {
     final weather = _db.weather;
     final notifications = _db.notifications.where((n) {
+      final upper = n.type.toUpperCase();
       if (_selectedFilter == 'all') return true;
-      if (_selectedFilter == 'sea_safety') return n.type == 'WEATHER_WARNING';
-      if (_selectedFilter == 'order') return n.type == 'NEW_ORDER' || n.type == 'DISPUTE';
-      if (_selectedFilter == 'system') return n.type == 'SYSTEM';
+      if (_selectedFilter == 'sea_safety') {
+        return upper.contains('WEATHER') || upper == 'AUTO_CANCELLED_FOR_SAFETY';
+      }
+      if (_selectedFilter == 'order') {
+        return upper == 'NEW_ORDER' ||
+            upper == 'NEW_BOOKING_ORDER' ||
+            upper == 'DISPUTE' ||
+            upper == 'NEW_CHAT_MESSAGE' ||
+            (n.relatedEntityType ?? '').toUpperCase() == 'CONVERSATION';
+      }
+      if (_selectedFilter == 'system') {
+        return upper == 'SYSTEM' || upper == 'SYSTEM_ALERT';
+      }
       return true;
     }).toList();
 
@@ -459,18 +472,61 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
     );
   }
 
+  Future<void> _openChatNotification(NotificationModel notif) async {
+    if (!notif.isRead) {
+      await _markRead(notif.notificationId);
+    }
+    if (!mounted) return;
+    final convId = notif.relatedEntityId?.trim();
+    if (convId != null && convId.isNotEmpty) {
+      if (_db.conversations.isEmpty) {
+        try {
+          await VendorChatRepository().getConversations();
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      final matched = _db.conversations.where((c) => c.id == convId).firstOrNull;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatConversationScreen(
+            conversationId: convId,
+            customerName: matched?.customerName ?? 'Khách hàng',
+            subOrderCode: matched?.subOrderCode ?? '',
+            subOrderId: matched?.subOrderId,
+          ),
+        ),
+      );
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const ChatListScreen()),
+      );
+    }
+    if (!mounted) return;
+    await Future.wait([
+      _notifRepo.getNotifications().catchError((_) => _db.notifications),
+      VendorChatRepository().getConversations().catchError((_) => _db.conversations),
+    ]);
+  }
+
   Widget _buildNotificationItem(NotificationModel notif) {
-    final (icon, iconColor) = switch (notif.type) {
-      'WEATHER_WARNING' => (Icons.warning_rounded, AppColors.iconWarning),
-      'NEW_ORDER' => (Icons.shopping_bag_rounded, AppColors.secondary),
+    final upperType = notif.type.toUpperCase();
+    final isChat = upperType == 'NEW_CHAT_MESSAGE' ||
+        (notif.relatedEntityType ?? '').toUpperCase() == 'CONVERSATION';
+    final (icon, iconColor) = switch (upperType) {
+      _ when isChat => (Icons.chat_bubble_rounded, AppColors.secondary),
+      'WEATHER_WARNING' || 'WEATHER_ALERT' || 'WEATHER_EARLY_WARNING' || 'AUTO_CANCELLED_FOR_SAFETY' =>
+        (Icons.warning_rounded, AppColors.iconWarning),
+      'NEW_ORDER' || 'NEW_BOOKING_ORDER' => (Icons.shopping_bag_rounded, AppColors.secondary),
       'DISPUTE' => (Icons.feedback_rounded, AppColors.secondary),
       'REFUND_STATUS' => (Icons.account_balance_wallet_rounded, AppColors.secondary),
-      'SYSTEM' => (Icons.info_rounded, AppColors.tertiary),
+      'SYSTEM' || 'SYSTEM_ALERT' => (Icons.info_rounded, AppColors.tertiary),
       _ => (Icons.notifications_rounded, AppColors.tertiary),
     };
 
     return InkWell(
-      onTap: notif.isRead ? null : () => _markRead(notif.notificationId),
+      onTap: isChat
+          ? () => _openChatNotification(notif)
+          : (notif.isRead ? null : () => _markRead(notif.notificationId)),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Row(

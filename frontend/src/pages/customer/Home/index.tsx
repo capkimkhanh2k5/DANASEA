@@ -125,6 +125,9 @@ export function Home() {
               startsAt: activeMatchedFs.startTime,
               endsAt: activeMatchedFs.endTime,
               remainingQuota: activeMatchedFs.remainingQuota,
+              maxPerUser: activeMatchedFs.maxPerUser ?? null,
+              userUsed: activeMatchedFs.userUsed ?? null,
+              userRemaining: activeMatchedFs.userRemaining ?? null,
               availability: 'AVAILABLE' as const,
               currency: 'VND',
             }]

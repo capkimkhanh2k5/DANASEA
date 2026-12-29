@@ -106,5 +106,28 @@ describe('notificationLocalization bidirectional VI <-> EN', () => {
       resolveNotificationTargetUrl({ type: 'PAYMENT_SUCCESS', relatedEntityType: 'ORDER', relatedEntityId: null }),
       '/profile/orders'
     );
+    assert.equal(
+      resolveNotificationTargetUrl({ type: 'NEW_CHAT_MESSAGE', relatedEntityType: 'CONVERSATION', relatedEntityId: uuid }),
+      `/inbox?tab=messages&convId=${uuid}`
+    );
+  });
+
+  it('localizes NEW_CHAT_MESSAGE titles and attachment body between VI and EN', () => {
+    assert.equal(
+      localizeNotificationTitle('Tin nhắn mới từ Kajin Vina', 'en'),
+      'New message from Kajin Vina'
+    );
+    assert.equal(
+      localizeNotificationTitle('New message from Kajin Vina', 'vi'),
+      'Tin nhắn mới từ Kajin Vina'
+    );
+    assert.equal(
+      localizeNotificationBody('[Đã gửi một tệp đính kèm]', 'en'),
+      '[Sent an attachment]'
+    );
+    assert.equal(
+      localizeNotificationBody('[Sent an attachment]', 'vi'),
+      '[Đã gửi một tệp đính kèm]'
+    );
   });
 });

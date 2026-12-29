@@ -25,6 +25,8 @@ public interface JpaSafetyRuleEvaluationRepository
 
     List<SafetyRuleEvaluationJpaEntity> findByStatusIn(List<String> statuses);
 
+    List<SafetyRuleEvaluationJpaEntity> findByStatusInOrderByEvaluatedAtDesc(List<String> statuses);
+
     Optional<SafetyRuleEvaluationJpaEntity> findTopBySlotIdOrderByEvaluatedAtDesc(UUID slotId);
 
     Optional<SafetyRuleEvaluationJpaEntity> findTopBySlotIdAndStatusInOrderByEvaluatedAtDesc(

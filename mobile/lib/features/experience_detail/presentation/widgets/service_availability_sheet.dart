@@ -61,6 +61,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   int _packages = 1;
   int get _units => _selectedSlot?.pricingUnit == 'PER_PACKAGE' ? _packages : _quantity;
   bool _allowSplit = false;
+  bool _useRegularPriceOverride = false;
 
   bool _refreshing = false;
   bool _holding = false;
@@ -96,6 +97,9 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     final cart = CartManager.instance;
     final capacity = cart.remainingFor(widget.service.id, slot.id,
         slot.availableCapacity ?? 0, editingId: widget.editingId);
+    if (_useRegularPriceOverride) {
+      return capacity * slot.guestsPerUnit;
+    }
     final sale = ServicePromotionHelper.resolveOptionFlashSale(widget.service.flashSales,
         slot.optionId ?? _optionId ?? widget.service.options.firstOrNull?.id);
     return cart.availableUnits(capacity, sale, editingId: widget.editingId) * slot.guestsPerUnit;
@@ -270,7 +274,12 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
         optionId: optId,
         overrideBasePrice: slot.price?.round(),
       );
-      final flashSaleId = promo.bestFlashSale?.flashSaleId;
+      final useRegular = _useRegularPriceOverride || promo.flashSaleUserExhausted;
+      final flashSaleId = useRegular ? null : promo.bestFlashSale?.flashSaleId;
+      final effectivePrice = useRegular ? promo.basePrice : promo.effectivePrice;
+      final originalPrice = useRegular
+          ? promo.basePrice
+          : (promo.strikethroughPrice ?? promo.basePrice);
       if (!mounted) return;
       Navigator.of(context).pop();
       Navigator.of(context).push(
@@ -296,8 +305,8 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                 optionId: optId,
                 allowSplit: _allowSplit,
                 flashSaleId: flashSaleId,
-                unitPrice: promo.effectivePrice,
-                originalUnitPrice: promo.strikethroughPrice ?? promo.basePrice,
+                unitPrice: effectivePrice,
+                originalUnitPrice: originalPrice,
               ),
             ],
           ),
@@ -339,7 +348,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       optionId: optId,
       overrideBasePrice: slot.price?.round(),
     );
-
+    final useRegular = _useRegularPriceOverride || promo.flashSaleUserExhausted;
     final added = CartManager.instance.addItem(
       service: widget.service,
       slot: slot,
@@ -347,9 +356,9 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       packageCount: _packages,
       optionId: optId,
       allowSplit: _allowSplit,
-      flashSaleId: promo.bestFlashSale?.flashSaleId,
-      unitPrice: promo.effectivePrice,
-      originalUnitPrice: promo.strikethroughPrice ?? promo.basePrice,
+      flashSaleId: useRegular ? null : promo.bestFlashSale?.flashSaleId,
+      unitPrice: useRegular ? promo.basePrice : promo.effectivePrice,
+      originalUnitPrice: useRegular ? promo.basePrice : (promo.strikethroughPrice ?? promo.basePrice),
     );
 
     if(!added){
@@ -825,6 +834,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                         setState(() {
                           _optionId = opt.id;
                           _selectedSlot = null;
+                          _useRegularPriceOverride = false;
                         });
                         _refresh();
                       },
@@ -957,6 +967,18 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     final slot = _selectedSlot;
     final limit = slot == null ? 0 : _remaining(slot);
     final maxCapacity = slot?.pricingUnit == 'PER_PACKAGE' ? _packages * slot!.guestsPerUnit : limit;
+    final optId = slot?.optionId ?? _optionId ?? widget.service.options.firstOrNull?.id;
+    final sale = ServicePromotionHelper.resolveOptionFlashSale(widget.service.flashSales, optId);
+    final slotCap = slot == null
+        ? 0
+        : CartManager.instance.remainingFor(
+            widget.service.id,
+            slot.id,
+            slot.availableCapacity ?? 0,
+            editingId: widget.editingId,
+          );
+    final canSwitchRegularPrice =
+        slot != null && sale != null && sale.purchaseLimit < slotCap;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1068,6 +1090,51 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
               ),
             ],
           ),
+
+          // Tùy chọn chuyển sang giá gốc khi muốn đặt nhiều hơn giới hạn Flash Sale
+          if (canSwitchRegularPrice) ...[
+            const SizedBox(height: 10),
+            if (!_useRegularPriceOverride)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, 28),
+                  ),
+                  onPressed: () => setState(() => _useRegularPriceOverride = true),
+                  child: const LocalizedText(
+                    'Đặt nhiều hơn với giá gốc',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              )
+            else
+              Row(
+                children: [
+                  const Expanded(
+                    child: LocalizedText(
+                      'Đang áp dụng giá gốc (không giới hạn Flash Sale)',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 28),
+                    ),
+                    onPressed: () => setState(() {
+                      _useRegularPriceOverride = false;
+                      _select(_selectedSlot);
+                    }),
+                    child: const LocalizedText(
+                      'Dùng Flash Sale',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+          ],
 
           // Tùy chọn chia nhóm (chỉ hiện khi đi nhóm từ 2 người trở lên)
           if (_quantity > 1 && slot?.pricingUnit != 'PER_PACKAGE') ...[
@@ -1380,7 +1447,10 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
       optionId: optId,
       overrideBasePrice: slot?.price?.round(),
     );
-    final totalPrice = promo.effectivePrice * _units;
+    final useRegular = _useRegularPriceOverride || promo.flashSaleUserExhausted;
+    final unitPrice = useRegular ? promo.basePrice : promo.effectivePrice;
+    final totalPrice = unitPrice * _units;
+    final strikePrice = useRegular ? null : promo.strikethroughPrice;
     if (widget.isCartEdit) return _editTotal(slot, totalPrice);
 
     return Container(
@@ -1422,10 +1492,10 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                                 fontWeight: FontWeight.w800,
                               ).copyWith(fontSize: 20),
                             ),
-                            if (promo.strikethroughPrice != null) ...[
+                            if (strikePrice != null) ...[
                               const SizedBox(width: 6),
                               Text(
-                                _formatPrice(promo.strikethroughPrice! * _units),
+                                _formatPrice(strikePrice * _units),
                                 style: AppTypography.bodySm(
                                   color: AppColors.outline,
                                 ).copyWith(
@@ -1435,11 +1505,23 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                             ],
                           ],
                         ),
-                        if (promo.hasFlashSale)
+                        if (promo.flashSaleUserExhausted)
                           Padding(
                             padding: const EdgeInsets.only(top: 2),
                             child: LocalizedText(
-                              'Flash Sale -${promo.discountPercent}% • Còn ${promo.bestFlashSale!.remainingQuota} suất',
+                              'Đã hết lượt Flash Sale cá nhân • Áp dụng giá thường',
+                              style: AppTypography.labelSm(
+                                color: AppColors.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ).copyWith(fontSize: 10.5),
+                            ),
+                          )
+                        else if (!useRegular && promo.hasFlashSale)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: LocalizedText(
+                              'Flash Sale -${promo.discountPercent}% • Còn ${promo.bestFlashSale!.remainingQuota} suất'
+                              '${promo.bestFlashSale!.userRemaining != null ? ' (bạn còn ${promo.bestFlashSale!.userRemaining})' : ''}',
                               style: AppTypography.labelSm(
                                 color: const Color(0xFFB91C1C),
                                 fontWeight: FontWeight.w700,

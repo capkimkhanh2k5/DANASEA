@@ -10,8 +10,14 @@ import com.danasea.backend.modules.service.infrastructure.persistence.entities.S
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceRepository;
 import com.danasea.backend.modules.service.infrastructure.persistence.repositories.JpaServiceSlotRepository;
 import com.danasea.backend.modules.weather.application.services.WeatherBookingCancellationService;
+import com.danasea.backend.modules.weather.application.services.WeatherSafetyMessageRenderer;
+import com.danasea.backend.modules.weather.domain.services.WeatherRuleEngine;
 import com.danasea.backend.modules.weather.infrastructure.persistence.entities.SafetyRuleEvaluationJpaEntity;
 import com.danasea.backend.modules.weather.infrastructure.persistence.repositories.JpaSafetyRuleEvaluationRepository;
+import com.danasea.backend.shared.i18n.SupportedLanguage;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +37,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @Slf4j
@@ -39,9 +46,15 @@ import org.springframework.web.bind.annotation.RestController;
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminWeatherAlertController {
 
+    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder().build();
+    private static final WeatherSafetyMessageRenderer DEFAULT_SAFETY_RENDERER =
+            new WeatherSafetyMessageRenderer();
+
     private final JpaSafetyRuleEvaluationRepository evaluationRepository;
     @Autowired
     private WeatherBookingCancellationService weatherCancellation;
+    @Autowired(required = false)
+    private WeatherSafetyMessageRenderer weatherSafetyMessageRenderer;
 
     private final JpaSubOrderRepository subOrderRepository;
     private final JpaRefundRepository refundRepository;
@@ -123,10 +136,32 @@ public class AdminWeatherAlertController {
     public record ResolveAlertRequest(String action, String resolutionNote) {
     }
 
-    @GetMapping
+    private static final List<String> ACTIVE_STATUSES =
+            List.of("AWAITING_ADMIN_RESOLUTION", "MONITORING_YELLOW");
+    private static final List<String> ALL_STATUSES = List.of(
+            "AWAITING_ADMIN_RESOLUTION",
+            "MONITORING_YELLOW",
+            "RESOLVED_CANCEL_AND_REFUND",
+            "RESOLVED_DISMISSED",
+            "AUTO_CANCELLED_FOR_SAFETY",
+            "RESOLVED_SAFE");
+
     public ResponseEntity<List<WeatherAlertResponse>> getActiveWeatherAlerts() {
-        List<SafetyRuleEvaluationJpaEntity> alerts = evaluationRepository.findByStatusIn(
-                List.of("AWAITING_ADMIN_RESOLUTION", "MONITORING_YELLOW"));
+        return getActiveWeatherAlerts(false);
+    }
+
+    @GetMapping
+    public ResponseEntity<List<WeatherAlertResponse>> getActiveWeatherAlerts(
+            @RequestParam(name = "includeResolved", defaultValue = "false") boolean includeResolved) {
+        List<SafetyRuleEvaluationJpaEntity> alerts;
+        if (includeResolved) {
+            alerts = evaluationRepository.findByStatusInOrderByEvaluatedAtDesc(ALL_STATUSES);
+            if (alerts == null || alerts.isEmpty()) {
+                alerts = evaluationRepository.findByStatusIn(ALL_STATUSES);
+            }
+        } else {
+            alerts = evaluationRepository.findByStatusIn(ACTIVE_STATUSES);
+        }
         alerts = alerts == null ? List.of() : alerts;
 
         Map<UUID, ServiceJpaEntity> services =
@@ -177,7 +212,7 @@ public class AdminWeatherAlertController {
                     .isSafe(alert.getIsSafe())
                     .status(alert.getStatus())
                     .alertLevel(alert.getAlertLevel())
-                    .warningMessage(alert.getWarningMessage())
+                    .warningMessage(localizeWarningMessage(alert))
                     .evaluatedAt(alert.getEvaluatedAt())
                     .affectedBookingsCount(bookedCount)
                     .peakWaveHeightM(alert.getPeakWaveHeightM())
@@ -213,22 +248,23 @@ public class AdminWeatherAlertController {
             return ResponseEntity.ok(Map.of(
                     "status", alert.getStatus(),
                     "evaluationId", evaluationId,
-                    "message", "Weather alert was already resolved."));
+                    "message", "Cảnh báo thời tiết này đã được xử lý trước đó."));
         }
         int refundedCount = 0;
+        String cleanNote = request.resolutionNote() != null ? request.resolutionNote().trim() : "";
+        String noteSuffix = cleanNote.isEmpty() ? "" : " Ghi chú: " + cleanNote;
 
         if ("CANCEL_AND_REFUND".equals(action)) {
             if (alert.getSlotId() != null) {
                 for (var subOrder : subOrderRepository.findBySlotId(alert.getSlotId())) {
                     if (weatherCancellation.cancel(subOrder.getId(), alert.getSlotId(), evaluationId)) refundedCount++;
                 }
+                slotRepository.closeForWeather(alert.getSlotId());
             }
 
             // Mark alert as resolved
             alert.setStatus("RESOLVED_CANCEL_AND_REFUND");
-            alert.setWarningMessage(
-                    "[ADMIN RESOLVED] Canceled and refunded 100% due to bad weather. Note: "
-                            + request.resolutionNote());
+            alert.setWarningMessage("Đã hủy ca chạy và hoàn tiền 100% do thời tiết xấu." + noteSuffix);
             evaluationRepository.save(alert);
 
             log.info("Admin resolved weather alert {}: CANCEL_AND_REFUND for {} sub-orders.", evaluationId,
@@ -238,18 +274,96 @@ public class AdminWeatherAlertController {
                     "evaluationId", evaluationId,
                     "refundedOrdersCount", refundedCount,
                     "refundRequestsCount", refundedCount,
-                    "message", "Orders were cancelled and full refund requests are pending provider processing."));
+                    "message", "Đã hủy các đơn bị ảnh hưởng và tạo yêu cầu hoàn tiền 100% chờ đối tác xử lý."));
         } else {
             // Dismiss alert: Tách trạng thái xử lý khỏi đánh giá an toàn, KHÔNG đặt isSafe=true
             alert.setStatus("RESOLVED_DISMISSED");
-            alert.setWarningMessage("[ADMIN RESOLVED] Alert dismissed by admin without certifying meteorological safety. Note: "
-                    + request.resolutionNote());
+            alert.setWarningMessage("Admin đã bỏ qua cảnh báo (giữ nguyên trạng thái đánh giá khí tượng)." + noteSuffix);
             evaluationRepository.save(alert);
 
             return ResponseEntity.ok(Map.of(
                     "status", "RESOLVED_DISMISSED",
                     "evaluationId", evaluationId,
-                    "message", "Alert was dismissed by admin. Meteorological safety status is preserved."));
+                    "message", "Đã bỏ qua cảnh báo. Trạng thái đánh giá khí tượng gốc vẫn được giữ nguyên."));
+        }
+    }
+
+    private String localizeWarningMessage(SafetyRuleEvaluationJpaEntity alert) {
+        if (alert == null) {
+            return "";
+        }
+        String raw = alert.getWarningMessage();
+        if (raw != null && raw.startsWith("[ADMIN RESOLVED]")) {
+            String note = "";
+            int noteIdx = raw.indexOf("Note:");
+            if (noteIdx >= 0) {
+                String extracted = raw.substring(noteIdx + "Note:".length()).trim();
+                if (!extracted.isEmpty() && !"null".equalsIgnoreCase(extracted)) {
+                    note = extracted;
+                }
+            }
+            String noteSuffix = note.isEmpty() ? "" : " Ghi chú: " + note;
+            if (raw.contains("Canceled and refunded")
+                    || "RESOLVED_CANCEL_AND_REFUND".equals(alert.getStatus())) {
+                return "Đã hủy ca chạy và hoàn tiền 100% do thời tiết xấu." + noteSuffix;
+            }
+            return "Admin đã bỏ qua cảnh báo (giữ nguyên trạng thái đánh giá khí tượng)." + noteSuffix;
+        }
+        if (alert.getStatus() != null
+                && (alert.getStatus().startsWith("RESOLVED_") || "AUTO_CANCELLED_FOR_SAFETY".equals(alert.getStatus()))
+                && raw != null
+                && !raw.isBlank()
+                && !raw.startsWith("DANGER ALERT:")
+                && !raw.startsWith("CAUTION ALERT:")) {
+            return raw;
+        }
+        List<WeatherRuleEngine.SafetyFinding> findings = parseFindings(alert.getFindingsJson());
+        if (!findings.isEmpty()) {
+            try {
+                WeatherRuleEngine.SafetyEvaluationResult evalResult =
+                        WeatherRuleEngine.SafetyEvaluationResult.builder()
+                                .isSafe(!Boolean.FALSE.equals(alert.getIsSafe()))
+                                .alertLevel(alert.getAlertLevel())
+                                .warningMessage(raw)
+                                .findings(findings)
+                                .build();
+                WeatherSafetyMessageRenderer renderer = weatherSafetyMessageRenderer != null
+                        ? weatherSafetyMessageRenderer
+                        : DEFAULT_SAFETY_RENDERER;
+                String rendered = renderer.render(evalResult, SupportedLanguage.VI);
+                if (rendered != null && !rendered.isBlank()) {
+                    return rendered;
+                }
+            } catch (Exception ex) {
+                log.debug("Could not localize weather alert findings for {}: {}", alert.getId(), ex.getMessage());
+            }
+        }
+        return raw != null ? raw : "";
+    }
+
+    private List<WeatherRuleEngine.SafetyFinding> parseFindings(String findingsJson) {
+        if (findingsJson == null || findingsJson.isBlank() || "[]".equals(findingsJson.trim())) {
+            return List.of();
+        }
+        try {
+            List<Map<String, Object>> rawList = OBJECT_MAPPER.readValue(
+                    findingsJson, new TypeReference<>() {});
+            if (rawList == null || rawList.isEmpty()) {
+                return List.of();
+            }
+            return rawList.stream()
+                    .filter(item -> item != null && item.get("code") != null)
+                    .map(item -> {
+                        String code = String.valueOf(item.get("code")).trim();
+                        Object rawArgs = item.get("args");
+                        Object[] args = rawArgs instanceof List<?> argList ? argList.toArray() : new Object[0];
+                        return new WeatherRuleEngine.SafetyFinding(code, args);
+                    })
+                    .filter(f -> !f.code().isEmpty())
+                    .toList();
+        } catch (Exception ex) {
+            log.debug("Failed to parse weather findings JSON: {}", ex.getMessage());
+            return List.of();
         }
     }
 }

@@ -22,6 +22,9 @@ export interface ResolvedServicePromotion {
   hasFlashSale: boolean;
   flashSale: PublicFlashSaleOfferDto | null;
   flashSalePercent: number;
+  flashSaleUserExhausted: boolean;
+  flashSaleUserRemaining: number | null;
+  exhaustedFlashSale: PublicFlashSaleOfferDto | null;
   bestVendorVoucher: ResolvedVendorVoucher | null;
   hasAnyPromotion: boolean;
 }
@@ -40,12 +43,28 @@ function isAvailableFlashSale(offer: PublicFlashSaleOfferDto | null | undefined)
   return Number(offer.salePrice) > 0 && Number(offer.originalPrice) > Number(offer.salePrice);
 }
 
+function isUserQuotaExhausted(offer: PublicFlashSaleOfferDto | null | undefined): boolean {
+  return offer?.userRemaining != null && offer.userRemaining <= 0;
+}
+
+function pickBestOffer(pool: PublicFlashSaleOfferDto[]): PublicFlashSaleOfferDto {
+  return pool.reduce((best, curr) => {
+    if (curr.salePrice !== best.salePrice) {
+      return curr.salePrice < best.salePrice ? curr : best;
+    }
+    return curr.actualDiscountPercent > best.actualDiscountPercent ? curr : best;
+  });
+}
+
 export function resolveBestFlashSale(
   flashSales?: PublicFlashSaleOfferDto[] | null,
   optionId?: string | null
 ): PublicFlashSaleOfferDto | null {
   if (!flashSales || flashSales.length === 0) return null;
-  const available = flashSales.filter(isAvailableFlashSale);
+  const available = flashSales.filter(
+    (offer): offer is PublicFlashSaleOfferDto =>
+      isAvailableFlashSale(offer) && !isUserQuotaExhausted(offer)
+  );
   if (available.length === 0) return null;
 
   const pool = optionId
@@ -53,12 +72,26 @@ export function resolveBestFlashSale(
     : available;
   if (pool.length === 0) return null;
 
-  return pool.reduce((best, curr) => {
-    if (curr.salePrice !== best.salePrice) {
-      return curr.salePrice < best.salePrice ? curr : best;
-    }
-    return curr.actualDiscountPercent > best.actualDiscountPercent ? curr : best;
-  });
+  return pickBestOffer(pool);
+}
+
+function resolveExhaustedFlashSale(
+  flashSales?: PublicFlashSaleOfferDto[] | null,
+  optionId?: string | null
+): PublicFlashSaleOfferDto | null {
+  if (!flashSales || flashSales.length === 0) return null;
+  const exhausted = flashSales.filter(
+    (offer): offer is PublicFlashSaleOfferDto =>
+      isAvailableFlashSale(offer) && isUserQuotaExhausted(offer)
+  );
+  if (exhausted.length === 0) return null;
+
+  const pool = optionId
+    ? exhausted.filter((offer) => offer.serviceOptionId === optionId)
+    : exhausted;
+  if (pool.length === 0) return null;
+
+  return pickBestOffer(pool);
 }
 
 function evaluateVendorVoucher(
@@ -122,6 +155,13 @@ export function resolveServicePromotion(input: {
 }): ResolvedServicePromotion {
   const basePrice = Math.max(0, Number(input.price) || 0);
   const bestFlashSale = resolveBestFlashSale(input.flashSales, input.optionId);
+  const exhaustedFlashSale = bestFlashSale
+    ? null
+    : resolveExhaustedFlashSale(input.flashSales, input.optionId);
+  const flashSaleUserExhausted = exhaustedFlashSale !== null;
+  const flashSaleUserRemaining = bestFlashSale
+    ? (bestFlashSale.userRemaining ?? bestFlashSale.maxPerUser ?? null)
+    : (flashSaleUserExhausted ? 0 : null);
 
   const hasFlashSale = bestFlashSale !== null;
   const effectivePrice = hasFlashSale
@@ -170,6 +210,9 @@ export function resolveServicePromotion(input: {
     hasFlashSale,
     flashSale: bestFlashSale,
     flashSalePercent,
+    flashSaleUserExhausted,
+    flashSaleUserRemaining,
+    exhaustedFlashSale,
     bestVendorVoucher,
     hasAnyPromotion: hasFlashSale || bestVendorVoucher !== null,
   };

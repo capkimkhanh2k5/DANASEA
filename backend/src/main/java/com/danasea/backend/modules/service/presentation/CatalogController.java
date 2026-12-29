@@ -144,8 +144,9 @@ public class CatalogController {
         long total = searchServicesUseCase.count(criteria);
 
         List<UUID> serviceIds = results.stream().map(ServiceSummaryResult::getId).toList();
+        UUID currentUserId = SecurityUtils.getCurrentUserId().orElse(null);
         List<PublicOffer> offers = (flashSale != null && !serviceIds.isEmpty())
-                ? flashSale.activeForServices(serviceIds)
+                ? flashSale.activeForServices(serviceIds, currentUserId)
                 : List.of();
         List<DiscountCodeJpaEntity> activeVendorCodes = discountCodeRepository != null
                 ? discountCodeRepository.findActivePublicVendorDiscounts(OffsetDateTime.now())
@@ -374,7 +375,7 @@ public class CatalogController {
     ) {
         UUID userId = SecurityUtils.getCurrentUserId().orElse(null);
         ServiceDetailResult result = getServiceDetailUseCase.execute(id, userId, sessionId);
-        return ResponseEntity.ok(toServiceDetailResponse(result));
+        return ResponseEntity.ok(toServiceDetailResponse(result, userId));
     }
 
     @GetMapping("/by-slug/{slug}")
@@ -384,17 +385,17 @@ public class CatalogController {
     ) {
         UUID userId = SecurityUtils.getCurrentUserId().orElse(null);
         ServiceDetailResult result = getServiceDetailUseCase.executeByIdOrSlug(slug, userId, sessionId);
-        return ResponseEntity.ok(toServiceDetailResponse(result));
+        return ResponseEntity.ok(toServiceDetailResponse(result, userId));
     }
 
-    private ServiceDetailResponse toServiceDetailResponse(ServiceDetailResult result) {
+    private ServiceDetailResponse toServiceDetailResponse(ServiceDetailResult result, UUID userId) {
         final UUID serviceId = result.getId();
         List<DiscountCodeJpaEntity> activeVendorCodes = discountCodeRepository != null
                 ? discountCodeRepository.findActivePublicVendorDiscounts(OffsetDateTime.now())
                 : List.of();
 
         return ServiceDetailResponse.builder()
-                .flashSales(flashSale != null ? flashSale.activeForServices(List.of(serviceId)) : List.of())
+                .flashSales(flashSale != null ? flashSale.activeForServices(List.of(serviceId), userId) : List.of())
                 .vendorPromotions(matchingVendorPromotions(result.getVendorId(), serviceId, activeVendorCodes))
                 .id(result.getId())
                 .name(result.getName())

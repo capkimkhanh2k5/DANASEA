@@ -15,6 +15,8 @@ export interface PublicFlashSaleOfferDto {
   remainingQuota: number;
   totalQuota?: number;
   maxPerUser?: number | null;
+  userUsed?: number | null;
+  userRemaining?: number | null;
   availability: string;
   currency: string;
 }

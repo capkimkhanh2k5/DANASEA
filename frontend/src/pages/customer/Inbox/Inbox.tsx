@@ -152,6 +152,12 @@ export function Inbox() {
     }
   }, [isAuthenticated, loadConversations]);
 
+  useEffect(() => {
+    if (convIdQuery && conversations.some((c) => c.id === convIdQuery)) {
+      setActiveConvId(convIdQuery);
+    }
+  }, [convIdQuery, conversations]);
+
   // Load messages for active conversation (supports incremental delta via afterSequence)
   const loadMessages = useCallback(async (convId: string, incremental = false) => {
     try {

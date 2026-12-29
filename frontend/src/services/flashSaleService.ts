@@ -15,6 +15,8 @@ export interface ActiveFlashSaleBackendPayload {
   remainingQuota: number;
   totalQuota?: number;
   maxPerUser?: number | null;
+  userUsed?: number | null;
+  userRemaining?: number | null;
   availability: string;
   currency: string;
 }
@@ -35,6 +37,8 @@ export interface ActiveFlashSaleItem {
   stockAllocated: number;
   stockSold: number;
   maxPerUser?: number | null;
+  userUsed?: number | null;
+  userRemaining?: number | null;
   startTime: string;
   endTime: string;
   imageUrl?: string;
@@ -65,6 +69,8 @@ export const flashSaleService = {
         stockAllocated: totalQuota,
         stockSold,
         maxPerUser: item.maxPerUser ?? null,
+        userUsed: item.userUsed ?? null,
+        userRemaining: item.userRemaining ?? null,
         startTime: item.startsAt,
         endTime: item.endsAt,
         imageUrl: item.serviceImage,

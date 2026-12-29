@@ -273,10 +273,24 @@ class FlashSaleServicePolicyTest {
         when(store.enabledSales()).thenReturn(List.of(enabledLimited));
         when(store.usage(saleId)).thenReturn(FlashSaleStore.Usage.empty());
         when(store.usageByCustomer(saleId, customerId)).thenReturn(1);
+        when(store.usageByCustomerForSales(any(), eq(customerId))).thenReturn(java.util.Map.of(saleId, 1));
+        when(store.enabledSalesByServiceIds(any())).thenReturn(java.util.Map.of(serviceId, List.of(enabledLimited)));
 
         var offers = service.active();
         assertThat(offers).hasSize(1);
         assertThat(offers.get(0).maxPerUser()).isEqualTo(2);
+        assertThat(offers.get(0).userRemaining()).isNull();
+
+        var customerOffers = service.activeForCustomer(customerId);
+        assertThat(customerOffers).hasSize(1);
+        assertThat(customerOffers.get(0).userUsed()).isEqualTo(1);
+        assertThat(customerOffers.get(0).userRemaining()).isEqualTo(1);
+
+        when(store.usageByCustomerForSales(any(), eq(customerId))).thenReturn(java.util.Map.of(saleId, 2));
+        var exhaustedOffers = service.activeForServices(List.of(serviceId), customerId);
+        assertThat(exhaustedOffers).hasSize(1);
+        assertThat(exhaustedOffers.get(0).userUsed()).isEqualTo(2);
+        assertThat(exhaustedOffers.get(0).userRemaining()).isEqualTo(0);
 
         // Requesting 2 when already used 1 (1 + 2 > 2) fails with FLASH_SALE_USER_LIMIT_EXCEEDED
         assertThatThrownBy(() -> service.reserve(

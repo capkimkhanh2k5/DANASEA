@@ -2333,6 +2333,8 @@ class VendorNotificationRepository with _StoreScope implements IVendorNotificati
           type: item['type']?.toString() ?? 'SYSTEM_ALERT',
           title: item['title']?.toString() ?? '',
           body: item['body']?.toString() ?? item['message']?.toString() ?? '',
+          relatedEntityType: item['relatedEntityType']?.toString(),
+          relatedEntityId: item['relatedEntityId']?.toString(),
           status: item['isRead'] == true || item['read'] == true
               ? 'READ'
               : item['status']?.toString() ?? 'SENT',

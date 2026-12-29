@@ -1,15 +1,24 @@
 package com.danasea.backend.modules.communication.application.usecases;
 
+import com.danasea.backend.modules.account.application.api.AccountInternalApi;
+import com.danasea.backend.modules.account.domain.models.User;
 import com.danasea.backend.modules.communication.application.dtos.CreateConversationRequest;
 import com.danasea.backend.modules.communication.application.dtos.CreateOrGetConversationResult;
 import com.danasea.backend.modules.communication.application.dtos.MessageResponse;
+import com.danasea.backend.modules.communication.application.dtos.NotificationCommand;
 import com.danasea.backend.modules.communication.application.dtos.SendMessageRequest;
+import com.danasea.backend.modules.communication.application.realtime.RealtimeNotificationEvent;
+import com.danasea.backend.modules.communication.application.realtime.RealtimeNotificationReadEvent;
 import com.danasea.backend.modules.communication.domain.exceptions.ConversationNotFoundException;
 import com.danasea.backend.modules.communication.domain.exceptions.UnauthorizedChatAccessException;
+import com.danasea.backend.modules.communication.domain.models.NotificationChannel;
+import com.danasea.backend.modules.communication.domain.models.NotificationStatus;
 import com.danasea.backend.modules.communication.infrastructure.persistence.entities.ConversationJpaEntity;
 import com.danasea.backend.modules.communication.infrastructure.persistence.entities.MessageJpaEntity;
+import com.danasea.backend.modules.communication.infrastructure.persistence.entities.NotificationJpaEntity;
 import com.danasea.backend.modules.communication.infrastructure.persistence.repositories.JpaConversationRepository;
 import com.danasea.backend.modules.communication.infrastructure.persistence.repositories.JpaMessageRepository;
+import com.danasea.backend.modules.communication.infrastructure.persistence.repositories.JpaNotificationRepository;
 import com.danasea.backend.modules.order.domain.exceptions.OrderNotFoundException;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.MasterOrderJpaEntity;
 import com.danasea.backend.modules.order.infrastructure.persistence.entities.SubOrderJpaEntity;
@@ -17,6 +26,7 @@ import com.danasea.backend.modules.order.infrastructure.persistence.repositories
 import com.danasea.backend.modules.order.infrastructure.persistence.repositories.JpaSubOrderRepository;
 import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
 import com.danasea.backend.modules.vendor.domain.models.Vendor;
+import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -24,10 +34,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -468,6 +480,188 @@ class CommunicationUseCaseTest {
 
             assertThatThrownBy(() -> sendMessageUseCase.execute(conversationId, request, otherUserId))
                     .isInstanceOf(UnauthorizedChatAccessException.class);
+        }
+
+        @Test
+        @DisplayName("Sending chat message creates NEW_CHAT_MESSAGE notification and coalesces within 2 minutes")
+        void sendingChatMessage_createsAndCoalescesNotification() {
+            SendNotificationUseCase sendNotificationUseCase = mock(SendNotificationUseCase.class);
+            JpaNotificationRepository notificationRepository = mock(JpaNotificationRepository.class);
+            AccountInternalApi accountInternalApi = mock(AccountInternalApi.class);
+            ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+
+            ReflectionTestUtils.setField(sendMessageUseCase, "sendNotificationUseCase", sendNotificationUseCase);
+            ReflectionTestUtils.setField(sendMessageUseCase, "notificationRepository", notificationRepository);
+            ReflectionTestUtils.setField(sendMessageUseCase, "accountInternalApi", accountInternalApi);
+            ReflectionTestUtils.setField(sendMessageUseCase, "eventPublisher", publisher);
+
+            Vendor vendor = new Vendor();
+            vendor.setId(vendorId);
+            vendor.setUserId(vendorUserId);
+            vendor.setBusinessName("Kajin Vina");
+
+            User customer = new User();
+            customer.setId(customerId);
+            customer.setFullName("Nguyen Van A");
+
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
+            when(vendorInternalApi.findByUserId(customerId)).thenReturn(Optional.empty());
+            when(vendorInternalApi.findById(vendorId)).thenReturn(Optional.of(vendor));
+            when(accountInternalApi.findUserById(customerId)).thenReturn(Optional.of(customer));
+
+            MessageJpaEntity savedMsg1 = MessageJpaEntity.builder()
+                    .conversationId(conversationId)
+                    .senderId(customerId)
+                    .content("Cho minh hoi lich khoi hanh")
+                    .isRead(false)
+                    .build();
+            savedMsg1.setId(UUID.randomUUID());
+            savedMsg1.setCreatedAt(OffsetDateTime.now());
+            when(messageRepository.saveAndFlush(any(MessageJpaEntity.class))).thenReturn(savedMsg1);
+            when(notificationRepository.findFirstByUserIdAndTypeAndRelatedEntityTypeAndRelatedEntityIdAndIsReadFalseOrderByCreatedAtDesc(
+                    vendorUserId, "NEW_CHAT_MESSAGE", "CONVERSATION", conversationId))
+                    .thenReturn(Optional.empty());
+
+            sendMessageUseCase.execute(conversationId, new SendMessageRequest("Cho minh hoi lich khoi hanh", null), customerId);
+
+            verify(sendNotificationUseCase).execute(argThat((NotificationCommand cmd) ->
+                    vendorUserId.equals(cmd.recipientId())
+                            && "NEW_CHAT_MESSAGE".equals(cmd.type())
+                            && NotificationChannel.IN_APP == cmd.channel()
+                            && "CONVERSATION".equals(cmd.relatedEntityType())
+                            && conversationId.equals(cmd.relatedEntityId())));
+
+            // Second message within 2 minutes updates existing unread notification in-place
+            NotificationJpaEntity recentUnread = new NotificationJpaEntity();
+            recentUnread.setId(UUID.randomUUID());
+            recentUnread.setUserId(vendorUserId);
+            recentUnread.setType("NEW_CHAT_MESSAGE");
+            recentUnread.setChannel(NotificationChannel.IN_APP);
+            recentUnread.setStatus(NotificationStatus.SENT);
+            recentUnread.setRelatedEntityType("CONVERSATION");
+            recentUnread.setRelatedEntityId(conversationId);
+            recentUnread.setLocale("vi");
+            recentUnread.setSentAt(OffsetDateTime.now().minusSeconds(30));
+            recentUnread.setIsRead(false);
+
+            when(notificationRepository.findFirstByUserIdAndTypeAndRelatedEntityTypeAndRelatedEntityIdAndIsReadFalseOrderByCreatedAtDesc(
+                    vendorUserId, "NEW_CHAT_MESSAGE", "CONVERSATION", conversationId))
+                    .thenReturn(Optional.of(recentUnread));
+            when(notificationRepository.save(any(NotificationJpaEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            sendMessageUseCase.execute(conversationId, new SendMessageRequest("Co can mang theo do boi khong?", null), customerId);
+
+            verify(sendNotificationUseCase, times(1)).execute(any(NotificationCommand.class));
+            verify(notificationRepository).save(recentUnread);
+            verify(publisher).publishEvent(any(RealtimeNotificationEvent.class));
+        }
+
+        @Test
+        @DisplayName("Coalescing chat notification uses recipient EN locale and English fallback when message service is absent")
+        void sendingChatMessage_coalescingUsesRecipientEnglishLocaleAndFallback() {
+            SendNotificationUseCase sendNotificationUseCase = mock(SendNotificationUseCase.class);
+            JpaNotificationRepository notificationRepository = mock(JpaNotificationRepository.class);
+            AccountInternalApi accountInternalApi = mock(AccountInternalApi.class);
+            ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+
+            ReflectionTestUtils.setField(sendMessageUseCase, "sendNotificationUseCase", sendNotificationUseCase);
+            ReflectionTestUtils.setField(sendMessageUseCase, "notificationRepository", notificationRepository);
+            ReflectionTestUtils.setField(sendMessageUseCase, "accountInternalApi", accountInternalApi);
+            ReflectionTestUtils.setField(sendMessageUseCase, "eventPublisher", publisher);
+
+            Vendor vendor = new Vendor();
+            vendor.setId(vendorId);
+            vendor.setUserId(vendorUserId);
+            vendor.setBusinessName("Kajin Vina");
+
+            User customer = new User();
+            customer.setId(customerId);
+            customer.setFullName("Nguyen Van A");
+
+            User englishVendorUser = new User();
+            englishVendorUser.setId(vendorUserId);
+            englishVendorUser.setLocale("en");
+
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
+            when(vendorInternalApi.findByUserId(customerId)).thenReturn(Optional.empty());
+            when(vendorInternalApi.findById(vendorId)).thenReturn(Optional.of(vendor));
+            when(accountInternalApi.findUserById(customerId)).thenReturn(Optional.of(customer));
+            when(accountInternalApi.findUserById(vendorUserId)).thenReturn(Optional.of(englishVendorUser));
+
+            MessageJpaEntity attachmentMsg = MessageJpaEntity.builder()
+                    .conversationId(conversationId)
+                    .senderId(customerId)
+                    .content("[Đính kèm file]")
+                    .attachmentUrl("https://example.com/a.jpg")
+                    .isRead(false)
+                    .build();
+            attachmentMsg.setId(UUID.randomUUID());
+            attachmentMsg.setCreatedAt(OffsetDateTime.now());
+            when(messageRepository.saveAndFlush(any(MessageJpaEntity.class))).thenReturn(attachmentMsg);
+            when(notificationRepository.save(any(NotificationJpaEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            NotificationJpaEntity staleViUnread = new NotificationJpaEntity();
+            staleViUnread.setId(UUID.randomUUID());
+            staleViUnread.setUserId(vendorUserId);
+            staleViUnread.setType("NEW_CHAT_MESSAGE");
+            staleViUnread.setChannel(NotificationChannel.IN_APP);
+            staleViUnread.setStatus(NotificationStatus.SENT);
+            staleViUnread.setRelatedEntityType("CONVERSATION");
+            staleViUnread.setRelatedEntityId(conversationId);
+            staleViUnread.setLocale("vi");
+            staleViUnread.setSentAt(OffsetDateTime.now().minusSeconds(20));
+            staleViUnread.setIsRead(false);
+
+            when(notificationRepository.findFirstByUserIdAndTypeAndRelatedEntityTypeAndRelatedEntityIdAndIsReadFalseOrderByCreatedAtDesc(
+                    vendorUserId, "NEW_CHAT_MESSAGE", "CONVERSATION", conversationId))
+                    .thenReturn(Optional.of(staleViUnread));
+
+            // 1) Fallback path without LocalizedMessageService
+            ReflectionTestUtils.setField(sendMessageUseCase, "localizedMessageService", null);
+            sendMessageUseCase.execute(conversationId, new SendMessageRequest("[Đính kèm file]", "https://example.com/a.jpg"), customerId);
+
+            assertThat(staleViUnread.getLocale()).isEqualTo("en");
+            assertThat(staleViUnread.getTitle()).isEqualTo("New message from Nguyen Van A");
+            assertThat(staleViUnread.getBody()).isEqualTo("[Sent an attachment]");
+
+            // 2) Full LocalizedMessageService path
+            ReflectionTestUtils.setField(sendMessageUseCase, "localizedMessageService", LocalizedMessageService.standalone());
+            staleViUnread.setLocale("vi");
+            sendMessageUseCase.execute(conversationId, new SendMessageRequest("[Đính kèm file]", "https://example.com/a.jpg"), customerId);
+
+            assertThat(staleViUnread.getLocale()).isEqualTo("en");
+            assertThat(staleViUnread.getTitle()).isEqualTo("New message from Nguyen Van A");
+            assertThat(staleViUnread.getBody()).isEqualTo("[Sent an attachment]");
+        }
+
+        @Test
+        @DisplayName("MarkMessagesAsReadUseCase marks unread NEW_CHAT_MESSAGE notifications read and emits SSE read event")
+        void markMessagesAsRead_marksChatNotificationsRead() {
+            JpaNotificationRepository notificationRepository = mock(JpaNotificationRepository.class);
+            ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+            ReflectionTestUtils.setField(markMessagesAsReadUseCase, "notificationRepository", notificationRepository);
+            ReflectionTestUtils.setField(markMessagesAsReadUseCase, "eventPublisher", publisher);
+
+            NotificationJpaEntity chatNotif = new NotificationJpaEntity();
+            chatNotif.setId(UUID.randomUUID());
+            chatNotif.setUserId(customerId);
+            chatNotif.setType("NEW_CHAT_MESSAGE");
+            chatNotif.setRelatedEntityType("CONVERSATION");
+            chatNotif.setRelatedEntityId(conversationId);
+            chatNotif.setIsRead(false);
+
+            when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+            when(vendorInternalApi.findByUserId(customerId)).thenReturn(Optional.empty());
+            when(notificationRepository.findByUserIdAndTypeAndRelatedEntityTypeAndRelatedEntityIdAndIsReadFalse(
+                    customerId, "NEW_CHAT_MESSAGE", "CONVERSATION", conversationId))
+                    .thenReturn(List.of(chatNotif));
+
+            markMessagesAsReadUseCase.execute(conversationId, customerId);
+
+            assertThat(chatNotif.isRead()).isTrue();
+            assertThat(chatNotif.getReadAt()).isNotNull();
+            verify(notificationRepository).saveAll(List.of(chatNotif));
+            verify(publisher).publishEvent(new RealtimeNotificationReadEvent(customerId, chatNotif.getId(), false));
         }
     }
 }

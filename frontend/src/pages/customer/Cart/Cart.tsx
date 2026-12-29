@@ -10,6 +10,7 @@ import { toast } from "../../../store/useToastStore";
 import { bookingService } from "../../../services/bookingService";
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
 import type { BookingDetailResponse } from "../../../types/booking";
+import type { PublicFlashSaleOfferDto } from "../../../types/service";
 import {
   doesHoldMatchCartItems,
   matchHoldItemsToCart,
@@ -38,7 +39,7 @@ export function Cart() {
   const { language } = useLanguageStore();
   const isEn = language === 'en';
   const { isAuthenticated, accessToken } = useAuthStore();
-  const { items, removeItem, removeExpiredItems, updateQuantity } = useCartStore();
+  const { items, removeItem, removeExpiredItems, updateQuantity, updateCartItem } = useCartStore();
 
   const [activeHolds, setActiveHolds] = useState<BookingDetailResponse[]>([]);
   const [cancellingHoldId, setCancellingHoldId] = useState<string | null>(null);
@@ -187,7 +188,7 @@ export function Cart() {
 
   const [localizedServicesState, setLocalizedServicesState] = useState<{
     key: string;
-    services: Record<string, { name: string; thumbnailUrl?: string; address?: string }>;
+    services: Record<string, { name: string; thumbnailUrl?: string; address?: string; price?: number; flashSales?: PublicFlashSaleOfferDto[] }>;
   }>({ key: '', services: {} });
 
   useEffect(() => {
@@ -197,7 +198,7 @@ export function Cart() {
     const ids = cartServiceIdsKey.split(',');
 
     async function loadLocalizedServiceMetadata() {
-      const nextServices: Record<string, { name: string; thumbnailUrl?: string; address?: string }> = {};
+      const nextServices: Record<string, { name: string; thumbnailUrl?: string; address?: string; price?: number; flashSales?: PublicFlashSaleOfferDto[] }> = {};
       for (let i = 0; active && i < ids.length; i += 50) {
         const batch = ids.slice(i, i + 50);
         const page = await serviceCatalogService.getServices({ ids: batch, size: batch.length }).catch(() => null);
@@ -207,6 +208,8 @@ export function Cart() {
               name: (isEn && svc.nameEn) || svc.name,
               thumbnailUrl: svc.primaryImageUrl,
               address: svc.address,
+              price: svc.price,
+              flashSales: svc.flashSales,
             };
           }
         }
@@ -226,6 +229,47 @@ export function Cart() {
     localizedServicesState.key === `${language}:${cartServiceIdsKey}`
       ? localizedServicesState.services
       : {};
+
+  const flashSaleCartCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of validItems) {
+      if (item.flashSaleId) {
+        counts[item.flashSaleId] = (counts[item.flashSaleId] ?? 0) + item.quantity;
+      }
+    }
+    return counts;
+  }, [validItems]);
+
+  const switchCartItemToRegularPrice = useCallback(
+    async (item: CartItem, fallbackPrice?: number) => {
+      let regularPrice =
+        item.originalUnitPrice && item.originalUnitPrice > item.unitPrice
+          ? item.originalUnitPrice
+          : fallbackPrice;
+      if (!regularPrice || regularPrice <= item.unitPrice) {
+        try {
+          const detail = await serviceCatalogService.getServiceDetail(item.serviceId);
+          const matchedOpt = item.optionId
+            ? detail.options?.find((opt) => opt.id === item.optionId)
+            : detail.options?.[0];
+          regularPrice = matchedOpt?.price ?? detail.price ?? item.unitPrice;
+        } catch {
+          regularPrice = regularPrice ?? item.unitPrice;
+        }
+      }
+      updateCartItem(item.id, {
+        flashSaleId: undefined,
+        unitPrice: regularPrice ?? item.unitPrice,
+        originalUnitPrice: undefined,
+      });
+      toast.success(
+        isEn
+          ? 'Switched item to regular price.'
+          : 'Đã chuyển mục này sang áp dụng giá gốc.'
+      );
+    },
+    [isEn, updateCartItem]
+  );
 
   const handleCheckout = () => {
     if (items.length === 0 || hasExpiredItems || hasBlockingActiveHold) return;
@@ -247,6 +291,31 @@ export function Cart() {
     const vendor = item.vendorName || (isEn ? 'Partner' : 'Đối tác');
     const dateStr = item.selectedDate || item.date || '';
     const timeStr = item.timeSlot || (isEn ? 'Not specified' : 'Chưa cập nhật');
+    const matchedFlashOffer = item.flashSaleId
+      ? serviceMeta?.flashSales?.find((fs) => fs.flashSaleId === item.flashSaleId)
+      : undefined;
+    const totalSaleQtyInCart = item.flashSaleId ? (flashSaleCartCounts[item.flashSaleId] ?? item.quantity) : 0;
+    const personalFlashLimit = matchedFlashOffer
+      ? (matchedFlashOffer.userRemaining ?? matchedFlashOffer.maxPerUser ?? null)
+      : null;
+    const isFlashUserExhausted = Boolean(
+      item.flashSaleId && matchedFlashOffer?.userRemaining != null && matchedFlashOffer.userRemaining <= 0
+    );
+    const isFlashUserLimitExceeded = Boolean(
+      item.flashSaleId &&
+        !isFlashUserExhausted &&
+        personalFlashLimit != null &&
+        totalSaleQtyInCart > personalFlashLimit
+    );
+    const isFlashSaleSoldOut = Boolean(
+      item.flashSaleId &&
+        matchedFlashOffer &&
+        (matchedFlashOffer.remainingQuota <= 0 || matchedFlashOffer.availability !== 'AVAILABLE')
+    );
+    const showFlashSaleWarning =
+      !lockedByHold && !isExpired && (isFlashUserExhausted || isFlashUserLimitExceeded || isFlashSaleSoldOut);
+    const fallbackRegularPrice =
+      matchedFlashOffer?.originalPrice ?? serviceMeta?.price ?? item.originalUnitPrice;
 
     return (
       <article
@@ -317,6 +386,42 @@ export function Cart() {
               <span className="truncate">{location}</span>
             </div>
           </div>
+
+          {showFlashSaleWarning && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="font-medium leading-snug">
+                {isFlashUserExhausted
+                  ? (isEn
+                      ? 'You have used all Flash Sale quota for this package. Switch to regular price to proceed.'
+                      : 'Bạn đã hết lượt ưu đãi Flash Sale cho gói này. Vui lòng chuyển sang giá gốc để đặt tiếp.')
+                  : isFlashSaleSoldOut
+                  ? (isEn
+                      ? 'Flash Sale quota has just sold out. Switch to regular price to continue.'
+                      : 'Suất ưu đãi Flash Sale vừa hết. Vui lòng chuyển sang giá gốc để tiếp tục.')
+                  : (isEn
+                      ? `Your cart exceeds the Flash Sale limit (${personalFlashLimit}/guest). Reduce quantity or switch to regular price.`
+                      : `Tổng số lượng trong giỏ vượt quá giới hạn Flash Sale (${personalFlashLimit} suất/khách). Hãy giảm số lượng hoặc chuyển sang giá gốc.`)}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isFlashUserLimitExceeded && personalFlashLimit != null && personalFlashLimit > 0 && item.quantity > personalFlashLimit && (
+                  <button
+                    type="button"
+                    onClick={() => updateQuantity(item.id, personalFlashLimit)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-semibold text-amber-900 hover:bg-amber-100/70 transition-colors cursor-pointer"
+                  >
+                    {isEn ? `Set ${personalFlashLimit}` : `Giảm còn ${personalFlashLimit}`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void switchCartItemToRegularPrice(item, fallbackRegularPrice)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  {isEn ? 'Switch to regular price' : 'Chuyển sang giá gốc'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Footer Controls: Quantity & Price */}
           <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3 flex-wrap">

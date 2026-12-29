@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { 
   MessageSquare, 
   Send, 
@@ -61,8 +61,10 @@ function getCustomerInitials(label: string): string {
 
 export function VendorMessages() {
   const { user } = useAuthStore();
+  const [searchParams] = useSearchParams();
+  const convIdQuery = searchParams.get('convId');
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
-  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [activeConvId, setActiveConvId] = useState<string | null>(() => convIdQuery);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [inputMessage, setInputMessage] = useState('');
   const [loading, setLoading] = useState(true);
@@ -108,7 +110,12 @@ export function VendorMessages() {
 
       const items = convRes.content || [];
       setConversations(items);
-      setActiveConvId((prev) => prev ?? (items.length > 0 ? items[0].id : null));
+      setActiveConvId((prev) => {
+        if (convIdQuery && items.some((i) => i.id === convIdQuery)) {
+          return convIdQuery;
+        }
+        return prev ?? (items.length > 0 ? items[0].id : null);
+      });
 
       const neededMasterIds = new Set(
         items
@@ -192,7 +199,13 @@ export function VendorMessages() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [convIdQuery]);
+
+  useEffect(() => {
+    if (convIdQuery && conversations.some((c) => c.id === convIdQuery)) {
+      setActiveConvId(convIdQuery);
+    }
+  }, [convIdQuery, conversations]);
 
   useEffect(() => {
     void loadConversations(false);
@@ -258,6 +271,10 @@ export function VendorMessages() {
             (max, m) => Math.max(max, Number(m.sequence) || 0),
             lastSequenceRef.current
           );
+          setConversations((prev) =>
+            prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+          );
+          window.dispatchEvent(new CustomEvent('danasea:vendor-messages-read'));
         }
         return;
       }
@@ -275,6 +292,10 @@ export function VendorMessages() {
       }
       if (activeConvIdRef.current !== convId) return;
       setMessages(collected);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+      );
+      window.dispatchEvent(new CustomEvent('danasea:vendor-messages-read'));
       lastSequenceRef.current = collected.reduce(
         (max, m) => Math.max(max, Number(m.sequence) || 0),
         0

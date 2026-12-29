@@ -77,6 +77,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final Map<PaymentProvider, String> _idempotencyKeys =
       <PaymentProvider, String>{};
   String? _error;
+  bool _isFlashSaleHoldError = false;
   Timer? _countdownTimer;
   Duration _holdRemaining = Duration.zero;
 
@@ -219,11 +220,70 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
+  static const _flashSaleErrorCodes = <String>{
+    'FLASH_SALE_USER_LIMIT_EXCEEDED',
+    'FLASH_SALE_QUOTA_EXHAUSTED',
+    'FLASH_SALE_BUDGET_EXHAUSTED',
+    'FLASH_SALE_UNAVAILABLE',
+    'FLASH_SALE_PRICE_CHANGED',
+    'FLASH_SALE_OPTION_MISMATCH',
+    'FLASH_SALE_INELIGIBLE_OPTION',
+  };
+
+  String? _extractHoldErrorCode(AuthFailure e) {
+    final raw = (e.payload?['code'] ?? e.payload?['errorCode'] ?? '').toString().trim().toUpperCase();
+    if (_flashSaleErrorCodes.contains(raw)) return raw;
+    final upperMsg = e.message.toUpperCase();
+    for (final code in _flashSaleErrorCodes) {
+      if (upperMsg.contains(code)) return code;
+    }
+    return raw.isNotEmpty ? raw : null;
+  }
+
+  String _friendlyFlashSaleHoldMessage(String code) {
+    switch (code) {
+      case 'FLASH_SALE_USER_LIMIT_EXCEEDED':
+        return 'Bạn đã dùng hết lượt ưu đãi Flash Sale cho gói dịch vụ này. Bạn có thể tiếp tục đặt với giá gốc.';
+      case 'FLASH_SALE_QUOTA_EXHAUSTED':
+      case 'FLASH_SALE_BUDGET_EXHAUSTED':
+        return 'Ưu đãi Flash Sale đã hết suất. Bạn có thể tiếp tục đặt dịch vụ này với giá gốc.';
+      default:
+        return 'Ưu đãi Flash Sale không còn áp dụng hoặc giá vừa cập nhật. Bạn có thể tiếp tục đặt với giá gốc.';
+    }
+  }
+
+  Future<void> _continueWithRegularPrice() async {
+    if (_loadingOrder) return;
+    for (final item in widget.selectedItems) {
+      if (item.flashSaleId == null || item.flashSaleId!.isEmpty) continue;
+      final slotPrice = item.service.catalogSlots
+          .where((s) => s.id == item.slot.id)
+          .firstOrNull
+          ?.price
+          ?.round();
+      final regularPrice =
+          (item.originalUnitPrice != null && item.originalUnitPrice! > item.effectiveUnitPrice)
+              ? item.originalUnitPrice!
+              : (slotPrice ?? item.service.basePrice);
+      item.flashSaleId = null;
+      item.unitPrice = regularPrice;
+      item.originalUnitPrice = null;
+    }
+    CartManager.instance.saveChanges();
+    setState(() {
+      _isFlashSaleHoldError = false;
+      _error = null;
+      _cartHold = null;
+    });
+    await _startCheckout();
+  }
+
   Future<void> _startCheckout() async {
     if (_loadingOrder || !_needsHold) return;
     setState(() {
       _loadingOrder = true;
       _error = null;
+      _isFlashSaleHoldError = false;
     });
     try {
       if (_customer.isEmpty || _customer != AuthSession.instance.profile?['id']?.toString()) {
@@ -244,7 +304,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
       _initHoldCountdown();
     } on AuthFailure catch (e) {
-      if (mounted) _error = e.message;
+      if (mounted) {
+        final code = _extractHoldErrorCode(e);
+        if (code != null && _flashSaleErrorCodes.contains(code)) {
+          _isFlashSaleHoldError = true;
+          _error = _friendlyFlashSaleHoldMessage(code);
+        } else {
+          _error = e.message;
+        }
+      }
     } catch (_) {
       if (mounted) _error = 'Chưa thể xác minh giữ chỗ. Vui lòng thử lại sau.';
     } finally {
@@ -1156,9 +1224,26 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         color: AppColors.errorContainer,
                         borderRadius: AppShapes.radiusDefault,
                       ),
-                      child: LocalizedText(
-                        _error!,
-                        style: AppTypography.bodySm(color: AppColors.error),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          LocalizedText(
+                            _error!,
+                            style: AppTypography.bodySm(color: AppColors.error),
+                          ),
+                          if (_isFlashSaleHoldError && _needsHold) ...[
+                            const SizedBox(height: 10),
+                            ElevatedButton(
+                              onPressed: _loadingOrder ? null : _continueWithRegularPrice,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.secondary,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                              ),
+                              child: const LocalizedText('Tiếp tục đặt với giá gốc'),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ],

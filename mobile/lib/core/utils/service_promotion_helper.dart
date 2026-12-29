@@ -6,6 +6,8 @@ class ServicePromotionSummary {
   final int? strikethroughPrice;
   final int? discountPercent;
   final FlashSaleModel? bestFlashSale;
+  final bool flashSaleUserExhausted;
+  final FlashSaleModel? exhaustedFlashSale;
   final PublicVendorPromotionModel? bestVendorVoucher;
   final int? estimatedAfterVoucherPrice;
   final String? voucherBadgeLabel;
@@ -17,6 +19,8 @@ class ServicePromotionSummary {
     this.strikethroughPrice,
     this.discountPercent,
     this.bestFlashSale,
+    this.flashSaleUserExhausted = false,
+    this.exhaustedFlashSale,
     this.bestVendorVoucher,
     this.estimatedAfterVoucherPrice,
     this.voucherBadgeLabel,
@@ -38,7 +42,8 @@ class ServicePromotionHelper {
     final active = flashSales.where(
       (fs) =>
           fs.remainingQuota > 0 &&
-          fs.availability.toUpperCase() == 'AVAILABLE',
+          fs.availability.toUpperCase() == 'AVAILABLE' &&
+          !fs.isUserLimitExhausted,
     );
     if (optionId != null && optionId.trim().isNotEmpty) {
       final exact = active.where((fs) => fs.serviceOptionId == optionId);
@@ -52,6 +57,27 @@ class ServicePromotionHelper {
     return active.reduce((a, b) => a.salePrice <= b.salePrice ? a : b);
   }
 
+  static FlashSaleModel? _resolveExhaustedFlashSale(
+    List<FlashSaleModel> flashSales,
+    String? optionId,
+  ) {
+    final exhausted = flashSales.where(
+      (fs) =>
+          fs.remainingQuota > 0 &&
+          fs.availability.toUpperCase() == 'AVAILABLE' &&
+          fs.isUserLimitExhausted,
+    );
+    if (optionId != null && optionId.trim().isNotEmpty) {
+      final exact = exhausted.where((fs) => fs.serviceOptionId == optionId);
+      if (exact.isNotEmpty) {
+        return exact.reduce((a, b) => a.salePrice <= b.salePrice ? a : b);
+      }
+      return null;
+    }
+    if (exhausted.isEmpty) return null;
+    return exhausted.reduce((a, b) => a.salePrice <= b.salePrice ? a : b);
+  }
+
   static ServicePromotionSummary summarize(
     ServiceModel service, {
     String? optionId,
@@ -62,6 +88,10 @@ class ServicePromotionHelper {
     final hasExplicitOption = optionId != null && optionId.trim().isNotEmpty;
     final FlashSaleModel? bestFs =
         resolveOptionFlashSale(service.flashSales, optionId);
+    final FlashSaleModel? exhaustedFs = bestFs == null
+        ? _resolveExhaustedFlashSale(service.flashSales, optionId)
+        : null;
+    final bool flashSaleUserExhausted = exhaustedFs != null;
 
     int effectivePrice = basePrice;
     int? strikethroughPrice;
@@ -135,6 +165,8 @@ class ServicePromotionHelper {
       strikethroughPrice: strikethroughPrice,
       discountPercent: discountPercent,
       bestFlashSale: bestFs,
+      flashSaleUserExhausted: flashSaleUserExhausted,
+      exhaustedFlashSale: exhaustedFs,
       bestVendorVoucher: bestVoucher,
       estimatedAfterVoucherPrice: bestAfterVoucher,
       voucherBadgeLabel: voucherBadgeLabel,

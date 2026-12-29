@@ -457,4 +457,57 @@ void main() {
       CartManager.instance.items.clear();
     },
   );
+
+  test('FlashSaleModel respects userRemaining and ServicePromotionHelper falls back to regular price when exhausted', () {
+    final sale = FlashSaleModel.fromJson({
+      'flashSaleId': 'fs-limited',
+      'serviceId': 'srv-1',
+      'serviceOptionId': 'opt-1',
+      'originalPrice': 650000,
+      'salePrice': 500000,
+      'actualDiscountPercent': 23.0,
+      'remainingQuota': 10,
+      'maxPerUser': 3,
+      'userUsed': 2,
+      'userRemaining': 1,
+      'availability': 'AVAILABLE',
+      'currency': 'VND',
+    });
+    expect(sale.userUsed, 2);
+    expect(sale.userRemaining, 1);
+    expect(sale.purchaseLimit, 1);
+    expect(sale.isUserLimitExhausted, isFalse);
+
+    final exhaustedService = CatalogRepository.serviceFromJson({
+      'id': 'srv-1',
+      'name': 'Mô tô nước',
+      'price': 650000,
+      'options': [
+        {'id': 'opt-1', 'name': 'Standard', 'status': 'ACTIVE'},
+      ],
+      'flashSales': [
+        {
+          'flashSaleId': 'fs-limited',
+          'serviceId': 'srv-1',
+          'serviceOptionId': 'opt-1',
+          'originalPrice': 650000,
+          'salePrice': 500000,
+          'actualDiscountPercent': 23.0,
+          'remainingQuota': 10,
+          'maxPerUser': 2,
+          'userUsed': 2,
+          'userRemaining': 0,
+          'availability': 'AVAILABLE',
+          'currency': 'VND',
+        },
+      ],
+    });
+
+    final summary = ServicePromotionHelper.summarize(exhaustedService, optionId: 'opt-1');
+    expect(summary.hasFlashSale, isFalse);
+    expect(summary.bestFlashSale, isNull);
+    expect(summary.flashSaleUserExhausted, isTrue);
+    expect(summary.effectivePrice, 650000);
+    expect(summary.strikethroughPrice, isNull);
+  });
 }

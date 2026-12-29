@@ -138,3 +138,38 @@ test('ignores sold-out Flash Sale offers and matches optionId when specified', (
   assert.equal(resolveBestFlashSale(offers, 'opt-1'), null);
   assert.equal(resolveBestFlashSale(offers, 'opt-2')?.flashSaleId, 'fs-live');
 });
+
+test('falls back to regular price and marks flashSaleUserExhausted when userRemaining is 0', () => {
+  const result = resolveServicePromotion({
+    price: 650000,
+    optionId: 'opt-1',
+    flashSales: [
+      {
+        flashSaleId: 'fs-exhausted',
+        serviceId: 'svc-1',
+        serviceOptionId: 'opt-1',
+        serviceName: 'Mô tô nước',
+        originalPrice: 650000,
+        salePrice: 500000,
+        actualDiscountAmount: 150000,
+        actualDiscountPercent: 23.08,
+        startsAt: '2026-11-01T00:00:00Z',
+        endsAt: '2026-11-30T23:59:59Z',
+        remainingQuota: 10,
+        maxPerUser: 2,
+        userUsed: 2,
+        userRemaining: 0,
+        availability: 'AVAILABLE',
+        currency: 'VND',
+      },
+    ],
+  });
+
+  assert.equal(result.hasFlashSale, false);
+  assert.equal(result.flashSale, null);
+  assert.equal(result.effectivePrice, 650000);
+  assert.equal(result.strikethroughPrice, null);
+  assert.equal(result.flashSaleUserExhausted, true);
+  assert.equal(result.flashSaleUserRemaining, 0);
+  assert.equal(result.exhaustedFlashSale?.flashSaleId, 'fs-exhausted');
+});

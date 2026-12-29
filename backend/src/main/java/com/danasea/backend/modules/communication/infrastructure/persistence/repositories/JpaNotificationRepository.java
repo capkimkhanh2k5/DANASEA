@@ -24,6 +24,12 @@ public interface JpaNotificationRepository extends JpaRepository<NotificationJpa
 
     Optional<NotificationJpaEntity> findByIdempotencyKey(String key);
 
+    Optional<NotificationJpaEntity> findFirstByUserIdAndTypeAndRelatedEntityTypeAndRelatedEntityIdAndIsReadFalseOrderByCreatedAtDesc(
+            UUID userId, String type, String relatedEntityType, UUID relatedEntityId);
+
+    List<NotificationJpaEntity> findByUserIdAndTypeAndRelatedEntityTypeAndRelatedEntityIdAndIsReadFalse(
+            UUID userId, String type, String relatedEntityType, UUID relatedEntityId);
+
     @Modifying(flushAutomatically = true)
     @Query(value = """
             INSERT INTO notifications (id, user_id, type, channel, title, body, locale,

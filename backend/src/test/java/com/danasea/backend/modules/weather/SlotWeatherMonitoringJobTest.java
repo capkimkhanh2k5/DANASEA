@@ -7,6 +7,8 @@ import static org.mockito.Mockito.*;
 
 import com.danasea.backend.modules.communication.application.dtos.NotificationCommand;
 import com.danasea.backend.modules.communication.application.usecases.SendNotificationUseCase;
+import com.danasea.backend.modules.vendor.application.api.VendorInternalApi;
+import com.danasea.backend.modules.vendor.domain.models.Vendor;
 import com.danasea.backend.modules.order.domain.models.RefundReason;
 import com.danasea.backend.modules.order.domain.models.RefundStatus;
 import com.danasea.backend.modules.order.domain.models.SubOrderStatus;
@@ -39,6 +41,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -554,6 +557,123 @@ class SlotWeatherMonitoringJobTest {
             verify(subOrderRepository, never()).saveAndFlush(any());
             verify(refundRepository, never()).saveAndFlush(any());
             verify(sendNotificationUseCase, never()).execute(any(NotificationCommand.class));
+        }
+    }
+
+    @Nested
+    @DisplayName("4. Monitoring Horizon 3h-23h, Resolved Guard & Vendor User Resolution")
+    class HorizonAndGuardTests {
+
+        @Test
+        @DisplayName("monitorUpcomingSlots: Evaluates booked slot at T+16h inside 3h-23h gap")
+        void monitorUpcomingSlots_evaluatesSlotIn3hTo23hGap() {
+            LocalDateTime now = LocalDateTime.of(2026, 12, 29, 16, 0);
+            LocalDateTime slotStart = now.plusHours(16);
+            slot.setDate(slotStart.toLocalDate());
+            slot.setStartTime(slotStart.toLocalTime());
+            slot.setEndTime(slotStart.plusHours(1).toLocalTime());
+            slot.setBookedCount(2);
+
+            when(slotRepository.findByDateBetween(any(), any())).thenReturn(List.of(slot));
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(service));
+            when(categoryRepository.findById(categoryId)).thenReturn(Optional.of(category));
+
+            WeatherInfoDto.TimeWindowForecast yellowForecast = WeatherInfoDto.TimeWindowForecast.builder()
+                    .sourceFetchedAt(Instant.now())
+                    .validUntil(Instant.now().plusSeconds(1800))
+                    .peakWaveHeight(0.6)
+                    .peakWindSpeed(10.0)
+                    .peakWindGust(12.0)
+                    .peakOceanCurrent(0.1)
+                    .minVisibility(5000.0)
+                    .severeWeatherCode(0)
+                    .build();
+            when(weatherProviderPort.getTimeWindowForecast(anyDouble(), anyDouble(), any(), any(), any()))
+                    .thenReturn(yellowForecast);
+
+            assertTrue(job.isSlotWithinMonitoringHorizon(slot, now));
+            assertFalse(job.isSlotInSlidingWindow(slot, now));
+
+            job.monitorUpcomingSlots(now);
+
+            verify(evaluationRepository).save(argThat(e ->
+                    "MONITORING_YELLOW".equals(e.getStatus()) && "YELLOW".equals(e.getAlertLevel())));
+        }
+
+        @Test
+        @DisplayName("evaluateAndAlertSlot: Does not re-open RESOLVED_CANCEL_AND_REFUND or same-level RESOLVED_DISMISSED")
+        void evaluateAndAlertSlot_skipsResolvedAndDismissedSameSeverity() {
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(service));
+            when(categoryRepository.findById(categoryId)).thenReturn(Optional.of(category));
+
+            WeatherInfoDto.TimeWindowForecast redForecast = WeatherInfoDto.TimeWindowForecast.builder()
+                    .sourceFetchedAt(Instant.now())
+                    .validUntil(Instant.now().plusSeconds(1800))
+                    .peakWaveHeight(1.3)
+                    .peakWindSpeed(25.0)
+                    .peakWindGust(35.0)
+                    .peakOceanCurrent(0.2)
+                    .minVisibility(5000.0)
+                    .severeWeatherCode(0)
+                    .build();
+            when(weatherProviderPort.getTimeWindowForecast(anyDouble(), anyDouble(), any(), any(), any()))
+                    .thenReturn(redForecast);
+
+            SafetyRuleEvaluationJpaEntity cancelled = new SafetyRuleEvaluationJpaEntity();
+            cancelled.setStatus("RESOLVED_CANCEL_AND_REFUND");
+            cancelled.setAlertLevel("RED");
+            cancelled.setIsSafe(false);
+            when(evaluationRepository.findTopBySlotIdOrderByEvaluatedAtDesc(slotId))
+                    .thenReturn(Optional.of(cancelled));
+
+            assertFalse(job.evaluateAndAlertSlot(slot));
+            verify(evaluationRepository, never()).save(any());
+
+            SafetyRuleEvaluationJpaEntity dismissedYellow = new SafetyRuleEvaluationJpaEntity();
+            dismissedYellow.setStatus("RESOLVED_DISMISSED");
+            dismissedYellow.setAlertLevel("YELLOW");
+            dismissedYellow.setIsSafe(true);
+            when(evaluationRepository.findTopBySlotIdOrderByEvaluatedAtDesc(slotId))
+                    .thenReturn(Optional.of(dismissedYellow));
+
+            // Dismissed YELLOW escalating to RED should create a new RED alert
+            assertTrue(job.evaluateAndAlertSlot(slot));
+            verify(evaluationRepository, times(1)).save(argThat(e ->
+                    "AWAITING_ADMIN_RESOLUTION".equals(e.getStatus()) && "RED".equals(e.getAlertLevel())));
+        }
+
+        @Test
+        @DisplayName("evaluateAndAlertSlot: Resolves Vendor userId instead of vendorId when VendorInternalApi is present")
+        void evaluateAndAlertSlot_usesVendorUserIdForNotification() {
+            UUID vendorOwnerUserId = UUID.randomUUID();
+            Vendor vendor = new Vendor();
+            vendor.setId(vendorId);
+            vendor.setUserId(vendorOwnerUserId);
+            VendorInternalApi vendorApi = mock(VendorInternalApi.class);
+            when(vendorApi.findById(vendorId)).thenReturn(Optional.of(vendor));
+            ReflectionTestUtils.setField(job, "vendorInternalApi", vendorApi);
+
+            when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(service));
+            when(categoryRepository.findById(categoryId)).thenReturn(Optional.of(category));
+            when(subOrderRepository.findBySlotId(slotId)).thenReturn(List.of());
+
+            WeatherInfoDto.TimeWindowForecast yellowForecast = WeatherInfoDto.TimeWindowForecast.builder()
+                    .sourceFetchedAt(Instant.now())
+                    .validUntil(Instant.now().plusSeconds(1800))
+                    .peakWaveHeight(0.6)
+                    .peakWindSpeed(10.0)
+                    .peakWindGust(12.0)
+                    .peakOceanCurrent(0.1)
+                    .minVisibility(5000.0)
+                    .severeWeatherCode(0)
+                    .build();
+            when(weatherProviderPort.getTimeWindowForecast(anyDouble(), anyDouble(), any(), any(), any()))
+                    .thenReturn(yellowForecast);
+
+            assertTrue(job.evaluateAndAlertSlot(slot));
+
+            verify(sendNotificationUseCase).execute(
+                    notification(vendorOwnerUserId, "WEATHER_EARLY_WARNING", "SERVICE_SLOT", slotId));
         }
     }
 }

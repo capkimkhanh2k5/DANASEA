@@ -2,12 +2,15 @@ import 'package:mobile/core/widgets/feedback_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile/core/l10n/app_localizations.dart';
 import '../../../../core/auth/auth_session.dart';
+import '../../../../core/data/conversation_repository.dart';
 import '../../../../core/data/notification_repository.dart';
 import '../../../../core/models/danasea_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_shapes.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../../../core/utils/display_code.dart';
+import '../../../chat/presentation/screens/conversations_screen.dart';
+import '../../../chat/presentation/screens/vendor_chat_screen.dart';
 import '../../../orders/presentation/screens/order_detail_screen.dart';
 import '../../../refund_dispute/presentation/screens/refund_tracking_screen.dart';
 
@@ -268,8 +271,41 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
+  Future<void> _openConversationNotification(NotificationModel notif) async {
+    if (!notif.isRead) {
+      await _markAsRead(notif);
+    }
+    if (!mounted) return;
+    final targetConvId = notif.relatedEntityId?.trim();
+    ConversationModel? matched;
+    if (targetConvId != null && targetConvId.isNotEmpty) {
+      try {
+        final convs = await ConversationRepository.instance.listConversations(page: 0, size: 50);
+        matched = convs.where((c) => c.id == targetConvId).firstOrNull;
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    if (matched != null) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => VendorChatScreen(conversation: matched!)),
+      );
+    } else {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const ConversationsScreen()),
+      );
+    }
+    if (mounted) {
+      await _loadNotifications();
+    }
+  }
+
   Widget _buildNotificationCard(BuildContext context, NotificationModel notif) {
     final upperType = notif.type.toUpperCase();
+    final isChatType =
+        upperType == 'NEW_CHAT_MESSAGE' ||
+        (notif.relatedEntityType ?? '').toUpperCase() == 'CONVERSATION';
     final isOrderType =
         upperType.contains('ORDER') ||
         upperType.contains('PAYMENT') ||
@@ -282,6 +318,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         (notif.relatedEntityType ?? '').toLowerCase().contains('refund');
 
     final (icon, iconColor) = switch (upperType) {
+      _ when isChatType => (Icons.chat_bubble_rounded, AppColors.secondary),
       'WEATHER_WARNING' || 'WEATHER_ALERT' =>
         (Icons.warning_rounded, AppColors.iconWarning),
       _ when isWeatherType => (Icons.cloud_rounded, AppColors.secondary),
@@ -296,22 +333,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final String? shortEntityCode;
     if (notif.relatedEntityId != null && notif.relatedEntityId!.isNotEmpty) {
       final typeUpper = (notif.relatedEntityType ?? '').toUpperCase();
-      final prefix = switch (typeUpper) {
-        'SUB_ORDER' || 'SUBORDER' => DisplayCodePrefix.subOrder,
-        'DISPUTE' => DisplayCodePrefix.dispute,
-        'REFUND' => DisplayCodePrefix.refund,
-        'SERVICE' => DisplayCodePrefix.service,
-        'PAYMENT' => DisplayCodePrefix.payment,
-        'ITINERARY' => DisplayCodePrefix.itinerary,
-        _ => DisplayCodePrefix.order,
-      };
-      shortEntityCode = formatDisplayCode(notif.relatedEntityId!, prefix: prefix);
+      if (typeUpper == 'CONVERSATION') {
+        shortEntityCode = null;
+      } else {
+        final prefix = switch (typeUpper) {
+          'SUB_ORDER' || 'SUBORDER' => DisplayCodePrefix.subOrder,
+          'DISPUTE' => DisplayCodePrefix.dispute,
+          'REFUND' => DisplayCodePrefix.refund,
+          'SERVICE' => DisplayCodePrefix.service,
+          'PAYMENT' => DisplayCodePrefix.payment,
+          'ITINERARY' => DisplayCodePrefix.itinerary,
+          _ => DisplayCodePrefix.order,
+        };
+        shortEntityCode = formatDisplayCode(notif.relatedEntityId!, prefix: prefix);
+      }
     } else {
       shortEntityCode = null;
     }
 
     return InkWell(
-      onTap: () => _markAsRead(notif),
+      onTap: isChatType ? () => _openConversationNotification(notif) : () => _markAsRead(notif),
       borderRadius: AppShapes.radiusDefault,
       child: Container(
         padding: const EdgeInsets.all(AppShapes.spaceSm),
@@ -383,6 +424,57 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 ),
               ],
             ),
+            if (isChatType) ...[
+              const SizedBox(height: 10),
+              InkWell(
+                onTap: () => _openConversationNotification(notif),
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.secondary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.chat_bubble_rounded,
+                              size: 20,
+                              color: AppColors.secondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: LocalizedText(
+                                'Mở cuộc trò chuyện',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.labelSm(
+                                  color: AppColors.secondary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: AppColors.tertiary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             if (isOrderType &&
                 notif.relatedEntityId != null &&
                 notif.relatedEntityId!.isNotEmpty) ...[

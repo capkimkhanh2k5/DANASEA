@@ -205,6 +205,33 @@ class AdminWeatherAlertControllerTest {
         assertFalse(alertEntity.getIsSafe());
         assertEquals("RESOLVED_CANCEL_AND_REFUND", alertEntity.getStatus());
         verify(evaluationRepository).save(alertEntity);
+        verify(slotRepository).closeForWeather(slotId);
+    }
+
+    @Test
+    @DisplayName("Admin lấy cả lịch sử cảnh báo đã xử lý khi includeResolved=true")
+    void getActiveWeatherAlerts_includeResolved_returnsHistory() {
+        SafetyRuleEvaluationJpaEntity resolved = new SafetyRuleEvaluationJpaEntity();
+        resolved.setId(UUID.randomUUID());
+        resolved.setServiceId(serviceId);
+        resolved.setSlotId(slotId);
+        resolved.setIsSafe(false);
+        resolved.setStatus("RESOLVED_CANCEL_AND_REFUND");
+        resolved.setAlertLevel("RED");
+        resolved.setWarningMessage("Đã hủy vì bão");
+
+        when(evaluationRepository.findByStatusInOrderByEvaluatedAtDesc(anyList()))
+                .thenReturn(List.of(alertEntity, resolved));
+        when(serviceRepository.findAllById(any())).thenReturn(List.of());
+        when(slotRepository.findAllById(any())).thenReturn(List.of());
+
+        ResponseEntity<List<AdminWeatherAlertController.WeatherAlertResponse>> response =
+                controller.getActiveWeatherAlerts(true);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals(2, response.getBody().size());
+        assertEquals("RESOLVED_CANCEL_AND_REFUND", response.getBody().get(1).getStatus());
     }
 
     @Test
@@ -225,5 +252,46 @@ class AdminWeatherAlertControllerTest {
         verify(evaluationRepository).save(alertEntity);
         verify(subOrderRepository, never()).saveAndFlush(any());
         verify(refundRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("Trả về mô tả cảnh báo tiếng Việt từ findingsJson và thông điệp tiếng Việt khi xử lý")
+    void weatherAlerts_localizedVietnameseMessagesAndNullSafeNotes() {
+        alertEntity.setWarningMessage("DANGER ALERT: Wave height 2.0m exceeds limit");
+        alertEntity.setFindingsJson("[{\"code\":\"wave.red\",\"args\":[1.96,1.2]},{\"code\":\"gust.red\",\"args\":[56.9,38.0]}]");
+
+        SafetyRuleEvaluationJpaEntity legacyResolved = new SafetyRuleEvaluationJpaEntity();
+        legacyResolved.setId(UUID.randomUUID());
+        legacyResolved.setServiceId(serviceId);
+        legacyResolved.setSlotId(slotId);
+        legacyResolved.setIsSafe(false);
+        legacyResolved.setStatus("RESOLVED_DISMISSED");
+        legacyResolved.setAlertLevel("RED");
+        legacyResolved.setWarningMessage("[ADMIN RESOLVED] Alert dismissed by admin without certifying meteorological safety. Note: null");
+
+        when(evaluationRepository.findByStatusInOrderByEvaluatedAtDesc(anyList()))
+                .thenReturn(List.of(alertEntity, legacyResolved));
+        when(serviceRepository.findAllById(any())).thenReturn(List.of());
+        when(slotRepository.findAllById(any())).thenReturn(List.of());
+
+        List<AdminWeatherAlertController.WeatherAlertResponse> list =
+                controller.getActiveWeatherAlerts(true).getBody();
+        assertNotNull(list);
+        assertEquals(2, list.size());
+        assertTrue(list.get(0).getWarningMessage().contains("CẢNH BÁO NGUY HIỂM"));
+        assertTrue(list.get(0).getWarningMessage().contains("Chiều cao sóng"));
+        assertTrue(list.get(0).getWarningMessage().contains("Gió giật"));
+        assertFalse(list.get(0).getWarningMessage().contains("DANGER ALERT"));
+        assertEquals("Admin đã bỏ qua cảnh báo (giữ nguyên trạng thái đánh giá khí tượng).",
+                list.get(1).getWarningMessage());
+
+        when(evaluationRepository.findByIdForUpdate(evaluationId)).thenReturn(Optional.of(alertEntity));
+        ResponseEntity<Map<String, Object>> resolved = controller.resolveAlert(
+                evaluationId, new AdminWeatherAlertController.ResolveAlertRequest("DISMISSED", null));
+        assertEquals("Đã bỏ qua cảnh báo. Trạng thái đánh giá khí tượng gốc vẫn được giữ nguyên.",
+                resolved.getBody().get("message"));
+        assertEquals("Admin đã bỏ qua cảnh báo (giữ nguyên trạng thái đánh giá khí tượng).",
+                alertEntity.getWarningMessage());
+        assertFalse(alertEntity.getWarningMessage().contains("null"));
     }
 }

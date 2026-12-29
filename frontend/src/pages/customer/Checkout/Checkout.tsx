@@ -104,10 +104,21 @@ interface CheckoutPaymentError {
 }
 
 interface HoldErrorDetail {
-  kind: "active_hold" | "insufficient" | "unavailable" | "server";
+  kind: "active_hold" | "insufficient" | "flash_sale" | "unavailable" | "server";
   title: string;
   message: string;
+  flashSaleCode?: string;
 }
+
+const FLASH_SALE_HOLD_CODES = new Set([
+  "FLASH_SALE_USER_LIMIT_EXCEEDED",
+  "FLASH_SALE_QUOTA_EXHAUSTED",
+  "FLASH_SALE_BUDGET_EXHAUSTED",
+  "FLASH_SALE_UNAVAILABLE",
+  "FLASH_SALE_PRICE_CHANGED",
+  "FLASH_SALE_OPTION_MISMATCH",
+  "FLASH_SALE_INELIGIBLE_OPTION",
+]);
 
 function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
   const response = (err as CheckoutPaymentError)?.response;
@@ -123,6 +134,42 @@ function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
       message: isEn
         ? "Each account can only hold one booking at a time. Please return to your Cart to continue payment or cancel the existing hold."
         : "Mỗi tài khoản chỉ được giữ chỗ tối đa 1 lượt cùng lúc. Vui lòng quay lại Giỏ hàng để tiếp tục thanh toán hoặc hủy lượt giữ chỗ cũ.",
+    };
+  }
+  if (FLASH_SALE_HOLD_CODES.has(code)) {
+    if (code === "FLASH_SALE_USER_LIMIT_EXCEEDED") {
+      return {
+        kind: "flash_sale",
+        flashSaleCode: code,
+        title: isEn
+          ? "You have reached your Flash Sale limit"
+          : "Bạn đã dùng hết lượt ưu đãi Flash Sale",
+        message: isEn
+          ? "Your account has reached the maximum Flash Sale quantity allowed for this package. You can continue booking at the regular price or go back to adjust your cart."
+          : "Tài khoản của bạn đã đạt giới hạn suất ưu đãi Flash Sale cho gói dịch vụ này. Bạn có thể tiếp tục đặt với giá gốc hoặc quay lại giỏ hàng để điều chỉnh số lượng.",
+      };
+    }
+    if (code === "FLASH_SALE_QUOTA_EXHAUSTED" || code === "FLASH_SALE_BUDGET_EXHAUSTED") {
+      return {
+        kind: "flash_sale",
+        flashSaleCode: code,
+        title: isEn
+          ? "Flash Sale spots have sold out"
+          : "Ưu đãi Flash Sale đã hết suất",
+        message: isEn
+          ? "All Flash Sale promotional slots have just been claimed. You can continue booking this departure at the regular price."
+          : "Chương trình Flash Sale vừa hết suất ưu đãi. Bạn vẫn có thể tiếp tục đặt suất khởi hành này với giá gốc.",
+      };
+    }
+    return {
+      kind: "flash_sale",
+      flashSaleCode: code,
+      title: isEn
+        ? "Flash Sale promotion is no longer available"
+        : "Ưu đãi Flash Sale không còn áp dụng",
+      message: isEn
+        ? "This Flash Sale offer has ended or its price has changed. You can continue booking at the regular price."
+        : "Chương trình Flash Sale đã kết thúc hoặc giá vừa được cập nhật. Bạn có thể tiếp tục đặt dịch vụ này với giá gốc.",
     };
   }
   if (code === "INSUFFICIENT_INVENTORY" || status === 409) {
@@ -212,6 +259,7 @@ function CheckoutSession() {
   const [bookingHold, setBookingHold] = useState<BookingHoldResponse | null>(null);
   const [bookingLoadFailed, setBookingLoadFailed] = useState<string | null>(null);
   const [holdErrorDetail, setHoldErrorDetail] = useState<HoldErrorDetail | null>(null);
+  const [switchingToRegularPrice, setSwitchingToRegularPrice] = useState(false);
   const [holdServiceNames, setHoldServiceNames] = useState<Record<string, string>>({});
   const [waiverPreviews, setWaiverPreviews] = useState<Array<{ serviceId: string; title: string; content: string }>>([]);
 
@@ -1148,6 +1196,50 @@ function CheckoutSession() {
                         </div>
                         <p className="leading-relaxed pl-6">{detail.message}</p>
                         <div className="flex flex-wrap items-center gap-2 pl-6 pt-1">
+                          {detail.kind === "flash_sale" && !isBookingMode && (
+                            <button
+                              type="button"
+                              disabled={switchingToRegularPrice}
+                              onClick={async () => {
+                                if (switchingToRegularPrice) return;
+                                setSwitchingToRegularPrice(true);
+                                try {
+                                  saveHoldId(holdSessionKey, null);
+                                  const flashItems = cartItems.filter((ci) => Boolean(ci.flashSaleId));
+                                  const store = useCartStore.getState();
+                                  for (const ci of flashItems) {
+                                    let regularPrice =
+                                      ci.originalUnitPrice && ci.originalUnitPrice > ci.unitPrice
+                                        ? ci.originalUnitPrice
+                                        : undefined;
+                                    if (!regularPrice) {
+                                      try {
+                                        const svc = await serviceCatalogService.getServiceDetail(ci.serviceId);
+                                        const opt = ci.optionId
+                                          ? svc.options?.find((o) => o.id === ci.optionId)
+                                          : svc.options?.[0];
+                                        regularPrice = opt?.price ?? svc.price ?? ci.unitPrice;
+                                      } catch {
+                                        regularPrice = ci.unitPrice;
+                                      }
+                                    }
+                                    store.updateCartItem(ci.id, {
+                                      flashSaleId: undefined,
+                                      unitPrice: regularPrice ?? ci.unitPrice,
+                                      originalUnitPrice: undefined,
+                                    });
+                                  }
+                                } finally {
+                                  setSwitchingToRegularPrice(false);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-60 text-xs font-semibold text-white transition-colors cursor-pointer"
+                            >
+                              {switchingToRegularPrice
+                                ? (isEn ? "Switching..." : "Đang chuyển...")
+                                : (isEn ? "Continue at regular price" : "Tiếp tục đặt với giá gốc")}
+                            </button>
+                          )}
                           {detail.kind === "insufficient" && (
                             <Link
                               to="/profile/orders"
@@ -1164,7 +1256,7 @@ function CheckoutSession() {
                               {isEn ? "Back to Cart" : "Quay lại giỏ hàng"}
                             </Link>
                           )}
-                          {!isBookingMode && (
+                          {!isBookingMode && detail.kind !== "flash_sale" && (
                             <button
                               type="button"
                               onClick={() => {
