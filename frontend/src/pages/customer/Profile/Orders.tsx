@@ -940,7 +940,7 @@ export function Orders() {
       if (isExpired) {
         return (
           <span className="px-2.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold tracking-tight">
-            {isEn ? "PAYMENT EXPIRED" : "HẾT HẠN THANH TOÁN"}
+            {isEn ? "PAYMENT EXPIRED" : "HẾT HẠN"}
           </span>
         );
       }

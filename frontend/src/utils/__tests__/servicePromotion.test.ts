@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveServicePromotion, resolveBestFlashSale } from '../servicePromotion.ts';
+import { getFlashSaleQuantityLimit, resolveServicePromotion, resolveBestFlashSale } from '../servicePromotion.ts';
+
+test('limits Flash Sale quantity to the available quota and the customer allowance', () => {
+  const available = { availability: 'AVAILABLE', remainingQuota: 9, maxPerUser: 1 };
+  assert.equal(getFlashSaleQuantityLimit(available), 1);
+  assert.equal(getFlashSaleQuantityLimit({ ...available, maxPerUser: 5, userRemaining: 2 }), 2);
+  assert.equal(getFlashSaleQuantityLimit({ ...available, maxPerUser: 5, remainingQuota: 2 }), 2);
+  assert.equal(getFlashSaleQuantityLimit({ ...available, maxPerUser: null }), 9);
+  assert.equal(getFlashSaleQuantityLimit({ ...available, userRemaining: 0 }), 0);
+  assert.equal(getFlashSaleQuantityLimit({ ...available, availability: 'SOLD_OUT' }), 0);
+});
 
 test('returns base price when no promotions exist', () => {
   const result = resolveServicePromotion({ price: 650000 });

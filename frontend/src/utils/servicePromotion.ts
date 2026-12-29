@@ -29,6 +29,13 @@ export interface ResolvedServicePromotion {
   hasAnyPromotion: boolean;
 }
 
+export function getFlashSaleQuantityLimit(offer: Pick<
+  PublicFlashSaleOfferDto, 'availability' | 'remainingQuota' | 'userRemaining' | 'maxPerUser'
+>): number {
+  if (offer.availability !== 'AVAILABLE') return 0;
+  return Math.max(0, Math.min(offer.remainingQuota, offer.userRemaining ?? offer.maxPerUser ?? Infinity));
+}
+
 function formatCompactVnd(amount: number): string {
   if (amount >= 1000 && amount % 1000 === 0) {
     return `${Math.round(amount / 1000)}K`;

@@ -35,7 +35,7 @@ import {
   Play,
   Flag,
 } from 'lucide-react';
-import { useCartStore } from '../../../store/useCartStore';
+import { isCartItemExpired, useCartStore, type CartItem } from '../../../store/useCartStore';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useLanguageStore } from '../../../store/useLanguageStore';
 import { NotFoundPage } from '../../shared/NotFoundPage';
@@ -53,7 +53,7 @@ import { reviewService, type ReviewResponse } from '../../../services/reviewServ
 import { SEOHead } from '../../../components/common/SEOHead';
 import { CalendarDatePicker } from '../../../components/common/CalendarDatePicker';
 import { getSiteOrigin } from '../../../utils/seo';
-import { resolveBestFlashSale, resolveServicePromotion } from '../../../utils/servicePromotion';
+import { getFlashSaleQuantityLimit, resolveBestFlashSale, resolveServicePromotion } from '../../../utils/servicePromotion';
 import {
   getDetailMainImageUrl,
   getDetailTileImageUrl,
@@ -119,6 +119,7 @@ export function ExperienceDetail() {
 function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const { language } = useLanguageStore();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const customerId = useAuthStore((state) => state.user?.id);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -141,7 +142,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   const [qty, setQty] = useState<number>(1);
   const [participantsCount, setParticipantsCount] = useState<number>(1);
   const [isWaiverChecked, setIsWaiverChecked] = useState<boolean>(false);
-  const [isAdding, setIsAdding] = useState<boolean>(false);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -242,7 +242,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     return () => {
       isMounted = false;
     };
-  }, [id, language, editingCartItem?.optionId, detailRetry]);
+  }, [id, language, editingCartItem?.optionId, detailRetry, customerId]);
 
   // Fetch slots once when service resolves or user changes selected option
   useEffect(() => {
@@ -439,12 +439,12 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
   // Auto-normalize Canonical URL: redirect /experience/* or /tour/<uuid> to /tour/<slug>
   useEffect(() => {
     if (!service) return;
-    const currentPath = window.location.pathname;
+    const currentPath = location.pathname;
     const targetSlug = service.slug || service.id;
     if (targetSlug && (currentPath.startsWith('/experience/') || currentPath !== `/tour/${targetSlug}`)) {
-      navigate(`/tour/${targetSlug}`, { replace: true });
+      navigate({ pathname: `/tour/${targetSlug}`, search: location.search }, { replace: true });
     }
-  }, [service, navigate]);
+  }, [service, navigate, location.pathname, location.search]);
 
   // Schema.org JSON-LD Structured Data
   const jsonLd = useMemo(() => {
@@ -604,9 +604,31 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
       }),
     [baseUnitPrice, service?.flashSales, service?.vendorPromotions, selectedOption?.id]
   );
-  const unitPrice = activePromotion.effectivePrice;
-  const totalPrice = qty * unitPrice;
   const isPerPackage = selectedOption?.pricingUnit === 'PER_PACKAGE';
+  const flashSale = activePromotion.flashSale;
+  const getFlashSaleRemainingForSelection = (items: CartItem[]) => {
+    if (!flashSale) return Infinity;
+    const inCart = items.reduce((count, item) => (
+      item.flashSaleId === flashSale.flashSaleId && item.id !== editingCartItem?.id && !isCartItemExpired(item)
+        ? count + item.quantity
+        : count
+    ), 0);
+    return Math.max(0, getFlashSaleQuantityLimit(flashSale) - inCart);
+  };
+  const flashSaleRemaining = getFlashSaleRemainingForSelection(cartItems);
+  const exceedsFlashSaleLimit = qty > flashSaleRemaining;
+  const flashSaleLimitMessage = (remaining: number) => {
+    if (remaining === 0) {
+      return language === 'en'
+        ? 'Your cart already uses all available Flash Sale quota for this offer.'
+        : 'Giỏ hàng đã dùng hết số suất Flash Sale có thể áp dụng cho ưu đãi này.';
+    }
+    return language === 'en'
+      ? `Only ${remaining} Flash Sale ${isPerPackage ? 'package(s)' : 'spot(s)'} available for this selection. Reduce the quantity to add to your cart.`
+      : `Chỉ có thể áp dụng Flash Sale cho ${remaining} ${isPerPackage ? 'gói' : 'suất'}. Hãy giảm số lượng để thêm vào giỏ hàng.`;
+  };
+  const unitPrice = activePromotion.effectivePrice;
+  const totalPrice = qty * (exceedsFlashSaleLimit ? activePromotion.basePrice : unitPrice);
   const maxPaxPerPackage = isPerPackage ? Math.max(1, selectedOption?.maxPaxPerPackage || 1) : 1;
   const activeSlotCapacity = useMemo(() => {
     if (activeSlot && activeSlot.capacity > 0) return activeSlot.capacity;
@@ -623,15 +645,13 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     : qty;
 
   // Capacity validation & In-Cart Tracking
-  const existingCartItem = useMemo(() => {
-    if (editingCartItem) return null;
-    if (!service || !activeSlot) return null;
-    return cartItems.find(
-      (item) => item.serviceId === service.id && item.slotId === activeSlot.slotId
-    ) || null;
-  }, [cartItems, service, activeSlot, editingCartItem]);
-
-  const inCartQuantity = existingCartItem ? existingCartItem.quantity : 0;
+  const inCartQuantity = activeSlot
+    ? cartItems.reduce((count, item) => (
+      item.slotId === activeSlot.slotId && item.id !== editingCartItem?.id && !isCartItemExpired(item)
+        ? count + item.quantity
+        : count
+    ), 0)
+    : 0;
   const slotCapacity = activeSlot ? activeSlot.availableCapacity : 0;
   const isSoldOut = activeSlot ? activeSlot.availableCapacity <= 0 : false;
   const remainingAddableCapacity = Math.max(0, slotCapacity - inCartQuantity);
@@ -755,8 +775,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
   const handleAddToCart = () => {
     if (!service) return;
-    if (!activeSlot) {
-      toast.warning(language === 'en' ? 'Please select a departure time slot.' : 'Vui lòng chọn khung giờ khởi hành.');
+    if (!activeSlot || isSoldOut) {
+      toast.warning(language === 'en' ? 'This slot is sold out. Please select another slot.' : 'Khung giờ này đã hết chỗ, vui lòng chọn ca khác.');
       return;
     }
     if (isWeatherBlocked) {
@@ -776,64 +796,48 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
       toast.warning(language === 'en' ? `You can only add up to ${remainingAddableCapacity} ticket(s) for this slot.` : `Ca này chỉ còn có thể thêm tối đa ${remainingAddableCapacity} vé.`);
       return;
     }
+    const saleQuantityRemaining = getFlashSaleRemainingForSelection(useCartStore.getState().items);
+    if (qty > saleQuantityRemaining) {
+      toast.warning(flashSaleLimitMessage(saleQuantityRemaining));
+      return;
+    }
     if (service.waiverRequired && !isWaiverChecked) {
       toast.warning(language === 'en' ? 'Please agree to the Safety Terms & Waiver before booking.' : 'Vui lòng đồng ý với Điều khoản an toàn & miễn trừ trách nhiệm trước khi đặt vé.');
       return;
     }
 
-    setIsAdding(true);
-    setTimeout(() => {
-      if (editingCartItem) {
-        updateCartItem(editingCartItem.id, {
-          vendorId: service.vendorId,
-          slotId: activeSlot.slotId,
-          optionId: selectedOption?.id || activeSlot.optionId,
-          optionName: selectedOption?.name,
-          flashSaleId: activePromotion.flashSale?.flashSaleId,
-          originalUnitPrice: activePromotion.strikethroughPrice ?? undefined,
-          quantity: qty,
-          participantsCount: effectiveParticipants,
-          pricingUnit: selectedOption?.pricingUnit,
-          maxPaxPerPackage: selectedOption?.maxPaxPerPackage,
-          unitPrice: unitPrice,
-          serviceName: `${service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
-          serviceNameEn: `${service.nameEn || service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
-          thumbnailUrl: (service.imageUrls && service.imageUrls.length > 0) ? service.imageUrls[0] : FALLBACK_CARD_IMAGE,
-          date: activeSlot.date,
-          timeSlot: `${activeSlot.startTime} - ${activeSlot.endTime}`,
-          selectedDate: activeSlot.date,
-        });
-        setIsAdding(false);
-        navigate('/cart');
-        return;
-      }
-
+    const selection = {
+      vendorId: service.vendorId,
+      slotId: activeSlot.slotId,
+      optionId: selectedOption?.id || activeSlot.optionId,
+      optionName: selectedOption?.name,
+      flashSaleId: flashSale?.flashSaleId,
+      originalUnitPrice: activePromotion.strikethroughPrice ?? undefined,
+      quantity: qty,
+      participantsCount: effectiveParticipants,
+      pricingUnit: selectedOption?.pricingUnit,
+      maxPaxPerPackage: selectedOption?.maxPaxPerPackage,
+      unitPrice,
+      serviceName: `${service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
+      serviceNameEn: `${service.nameEn || service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
+      thumbnailUrl: service.imageUrls?.[0] || FALLBACK_CARD_IMAGE,
+      date: activeSlot.date,
+      timeSlot: `${activeSlot.startTime} - ${activeSlot.endTime}`,
+      selectedDate: activeSlot.date,
+    };
+    if (editingCartItem) {
+      updateCartItem(editingCartItem.id, selection);
+      navigate('/cart');
+    } else {
       addItem({
+        ...selection,
         serviceId: service.id,
-        vendorId: service.vendorId,
-        slotId: activeSlot.slotId,
-        optionId: selectedOption?.id || activeSlot.optionId,
-        optionName: selectedOption?.name,
-        flashSaleId: activePromotion.flashSale?.flashSaleId,
-        originalUnitPrice: activePromotion.strikethroughPrice ?? undefined,
         locationName: service.address || '',
         vendorName: service.businessName || '',
-        quantity: qty,
-        participantsCount: effectiveParticipants,
-        pricingUnit: selectedOption?.pricingUnit,
-        maxPaxPerPackage: selectedOption?.maxPaxPerPackage,
-        unitPrice: unitPrice,
-        serviceName: `${service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
-        serviceNameEn: `${service.nameEn || service.name}${selectedOption ? ` (${selectedOption.name})` : ''}`,
-        thumbnailUrl: (service.imageUrls && service.imageUrls.length > 0) ? service.imageUrls[0] : FALLBACK_CARD_IMAGE,
-        date: activeSlot.date,
-        timeSlot: `${activeSlot.startTime} - ${activeSlot.endTime}`,
-        selectedDate: activeSlot.date,
       });
-      setIsAdding(false);
       setQty(1);
       setParticipantsCount(1);
-    }, 400);
+    }
   };
 
   // 1. Loading State
@@ -1617,7 +1621,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                             : `Còn ${activePromotion.flashSale.remainingQuota} suất`}
                           {activePromotion.flashSale.userRemaining != null
                             ? (language === 'en'
-                              ? ` · You left: ${activePromotion.flashSale.userRemaining}`
+                              ? ` · You have ${activePromotion.flashSale.userRemaining} left`
                               : ` · Bạn còn ${activePromotion.flashSale.userRemaining} suất`)
                             : activePromotion.flashSale.maxPerUser != null
                             ? (language === 'en'
@@ -1647,7 +1651,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                           : 'Bạn đã dùng hết lượt ưu đãi Flash Sale cho gói này — hệ thống tự động áp dụng giá thường.'}
                       </div>
                     )}
-                    {activePromotion.bestVendorVoucher && (
+                    {activePromotion.bestVendorVoucher && !exceedsFlashSaleLimit && (
                       <div className="p-2.5 rounded-xl bg-amber-50/90 border border-amber-200/90 flex flex-col gap-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900">
@@ -2086,11 +2090,18 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     </div>
                   )}
 
-                  <div className="flex items-baseline justify-between">
+                  {exceedsFlashSaleLimit && (
+                    <p id="flash-sale-quantity-warning" role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs font-medium text-amber-950">
+                      {flashSaleLimitMessage(flashSaleRemaining)}
+                    </p>
+                  )}
+                  <div className="flex items-baseline justify-between gap-2">
                     <span className="text-sm font-semibold text-slate-600">
-                      {language === 'en' ? 'Estimated Total:' : 'Tổng tạm tính:'}
+                      {exceedsFlashSaleLimit
+                        ? (language === 'en' ? 'Total at regular price:' : 'Tổng theo giá gốc:')
+                        : (language === 'en' ? 'Estimated Total:' : 'Tổng tạm tính:')}
                     </span>
-                    <span className="text-2xl font-black text-[#991b1b] tabular-nums">
+                    <span className={`text-2xl font-black tabular-nums ${exceedsFlashSaleLimit ? 'text-slate-900' : 'text-[#991b1b]'}`}>
                       {totalPrice.toLocaleString('vi-VN')}₫
                     </span>
                   </div>
@@ -2117,32 +2128,12 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                     <div className="flex flex-col sm:flex-row items-center gap-2">
                       <button
                         type="button"
-                        disabled={isWeatherBlocked || isAdding}
-                        onClick={() => {
-                          if (isWeatherBlocked) {
-                            toast.error(
-                              slotSafety.reason ||
-                                (language === 'en'
-                                  ? 'Booking is temporarily unavailable due to unsafe marine weather.'
-                                  : 'Không thể đặt suất này do điều kiện thời tiết biển không an toàn.')
-                            );
-                            return;
-                          }
-                          if (!activeSlot || isSoldOut) {
-                            toast.warning(language === 'en' ? 'This slot is sold out. Please select another slot.' : 'Khung giờ này đã hết chỗ, vui lòng chọn ca khác.');
-                            return;
-                          }
-                          if (service.waiverRequired && !isWaiverChecked) {
-                            toast.warning(language === 'en' ? 'Please agree to the Safety Terms & Waiver before booking.' : 'Vui lòng tích chọn đồng ý Điều khoản an toàn & miễn trừ trách nhiệm trước khi đặt vé.');
-                            return;
-                          }
-                          handleAddToCart();
-                        }}
+                        disabled={isWeatherBlocked || exceedsFlashSaleLimit}
+                        aria-describedby={exceedsFlashSaleLimit ? 'flash-sale-quantity-warning' : undefined}
+                        onClick={handleAddToCart}
                         className={`flex-1 w-full h-12 rounded-xl font-bold text-sm flex items-center justify-center transition-colors shadow-xs ${
-                          isWeatherBlocked
+                          isWeatherBlocked || exceedsFlashSaleLimit
                             ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
-                            : isAdding
-                            ? 'bg-[#0284c7] text-white scale-98 cursor-pointer'
                             : (!activeSlot || isSoldOut || (service.waiverRequired && !isWaiverChecked))
                             ? 'bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold border border-slate-300 cursor-pointer'
                             : 'bg-[#0284c7] hover:bg-[#0369a1] text-white active:scale-98 cursor-pointer'
@@ -2150,8 +2141,6 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                       >
                         {isWeatherBlocked
                           ? (language === 'en' ? 'Unavailable due to weather' : 'Tạm khóa do thời tiết xấu')
-                          : isAdding
-                          ? (editingCartItem ? (language === 'en' ? 'Updating...' : 'Đang cập nhật...') : (language === 'en' ? 'Adding...' : 'Đang thêm...'))
                           : (editingCartItem 
                               ? (language === 'en' ? 'Update Cart' : 'Cập nhật giỏ hàng') 
                               : (inCartQuantity > 0 ? (language === 'en' ? 'Add More to Cart' : 'Thêm tiếp vào giỏ') : (language === 'en' ? 'Add to Cart' : 'Thêm vào giỏ hàng')))}

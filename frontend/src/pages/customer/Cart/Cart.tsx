@@ -19,6 +19,7 @@ import {
 import { formatDisplayCode } from "../../../utils/displayCode";
 import { extractErrorMessage } from "../../../utils/errorHandler";
 import { FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
+import { getFlashSaleQuantityLimit } from "../../../utils/servicePromotion";
 import {
   ShoppingCart,
   Trash2,
@@ -39,7 +40,7 @@ export function Cart() {
   const location = useLocation();
   const { language } = useLanguageStore();
   const isEn = language === 'en';
-  const { isAuthenticated, accessToken } = useAuthStore();
+  const { isAuthenticated, accessToken, user } = useAuthStore();
   const { items, removeItem, removeExpiredItems, updateQuantity } = useCartStore();
 
   const [activeHolds, setActiveHolds] = useState<BookingDetailResponse[]>([]);
@@ -187,6 +188,7 @@ export function Cart() {
     [items, activeHolds]
   );
 
+  const cartMetadataKey = `${language}:${user?.id ?? 'guest'}:${cartServiceIdsKey}`;
   const [localizedServicesState, setLocalizedServicesState] = useState<{
     key: string;
     services: Record<string, { name: string; thumbnailUrl?: string; address?: string; flashSales?: PublicFlashSaleOfferDto[] }>;
@@ -195,7 +197,6 @@ export function Cart() {
   useEffect(() => {
     if (!cartServiceIdsKey) return;
     let active = true;
-    const targetKey = `${language}:${cartServiceIdsKey}`;
     const ids = cartServiceIdsKey.split(',');
 
     async function loadLocalizedServiceMetadata() {
@@ -215,7 +216,7 @@ export function Cart() {
         }
       }
       if (active) {
-        setLocalizedServicesState({ key: targetKey, services: nextServices });
+        setLocalizedServicesState({ key: cartMetadataKey, services: nextServices });
       }
     }
 
@@ -223,10 +224,10 @@ export function Cart() {
     return () => {
       active = false;
     };
-  }, [cartServiceIdsKey, language, isEn]);
+  }, [cartServiceIdsKey, cartMetadataKey, isEn]);
 
   const localizedServices =
-    localizedServicesState.key === `${language}:${cartServiceIdsKey}`
+    localizedServicesState.key === cartMetadataKey
       ? localizedServicesState.services
       : {};
 
@@ -279,25 +280,15 @@ export function Cart() {
       ? serviceMeta?.flashSales?.find((fs) => fs.flashSaleId === item.flashSaleId)
       : undefined;
     const totalSaleQtyInCart = item.flashSaleId ? (flashSaleCartCounts[item.flashSaleId] ?? item.quantity) : 0;
-    const personalFlashLimit = matchedFlashOffer
-      ? (matchedFlashOffer.userRemaining ?? matchedFlashOffer.maxPerUser ?? null)
-      : null;
-    const isFlashUserExhausted = Boolean(
-      item.flashSaleId && matchedFlashOffer?.userRemaining != null && matchedFlashOffer.userRemaining <= 0
-    );
-    const isFlashUserLimitExceeded = Boolean(
-      item.flashSaleId &&
-        !isFlashUserExhausted &&
-        personalFlashLimit != null &&
-        totalSaleQtyInCart > personalFlashLimit
-    );
-    const isFlashSaleSoldOut = Boolean(
-      item.flashSaleId &&
-        matchedFlashOffer &&
-        (matchedFlashOffer.remainingQuota <= 0 || matchedFlashOffer.availability !== 'AVAILABLE')
-    );
+    const flashSaleLimit = matchedFlashOffer ? getFlashSaleQuantityLimit(matchedFlashOffer) : null;
+    const flashSaleQtyForItem = flashSaleLimit == null
+      ? null
+      : Math.max(0, flashSaleLimit - (totalSaleQtyInCart - item.quantity));
+    const flashSaleLimitReached = Boolean(item.flashSaleId && (
+      flashSaleLimit == null || totalSaleQtyInCart >= flashSaleLimit
+    ));
     const showFlashSaleWarning =
-      !lockedByHold && !isExpired && (isFlashUserExhausted || isFlashUserLimitExceeded || isFlashSaleSoldOut);
+      !lockedByHold && !isExpired && flashSaleQtyForItem != null && item.quantity > flashSaleQtyForItem;
 
     return (
       <article
@@ -372,26 +363,22 @@ export function Cart() {
           {showFlashSaleWarning && (
             <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <span className="font-medium leading-snug">
-                {isFlashUserExhausted
+                {flashSaleLimit === 0
                   ? (isEn
-                      ? 'You have used all Flash Sale quota for this package. Switch to regular price to proceed.'
-                      : 'Bạn đã hết lượt ưu đãi Flash Sale cho gói này. Vui lòng chuyển sang giá gốc để đặt tiếp.')
-                  : isFlashSaleSoldOut
-                  ? (isEn
-                      ? 'Flash Sale quota has just sold out. Switch to regular price to continue.'
-                      : 'Suất ưu đãi Flash Sale vừa hết. Vui lòng chuyển sang giá gốc để tiếp tục.')
+                      ? 'No Flash Sale quota is available for this item. Switch to regular price to continue.'
+                      : 'Mục này đã hết suất Flash Sale có thể áp dụng. Vui lòng chuyển sang giá gốc để tiếp tục.')
                   : (isEn
-                      ? `Your cart exceeds the Flash Sale limit (${personalFlashLimit}/guest). Reduce quantity or switch to regular price.`
-                      : `Tổng số lượng trong giỏ vượt quá giới hạn Flash Sale (${personalFlashLimit} suất/khách). Hãy giảm số lượng hoặc chuyển sang giá gốc.`)}
+                      ? `Your cart exceeds the available Flash Sale quota (${flashSaleLimit}). Reduce quantity or switch to regular price.`
+                      : `Tổng số lượng trong giỏ vượt quá ${flashSaleLimit} suất Flash Sale có thể áp dụng. Hãy giảm số lượng hoặc chuyển sang giá gốc.`)}
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
-                {isFlashUserLimitExceeded && personalFlashLimit != null && personalFlashLimit > 0 && item.quantity > personalFlashLimit && (
+                {flashSaleQtyForItem != null && flashSaleQtyForItem > 0 && (
                   <button
                     type="button"
-                    onClick={() => updateQuantity(item.id, personalFlashLimit)}
+                    onClick={() => updateQuantity(item.id, flashSaleQtyForItem)}
                     className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-semibold text-amber-900 hover:bg-amber-100/70 transition-colors cursor-pointer"
                   >
-                    {isEn ? `Set ${personalFlashLimit}` : `Giảm còn ${personalFlashLimit}`}
+                    {isEn ? `Set ${flashSaleQtyForItem}` : `Giảm còn ${flashSaleQtyForItem}`}
                   </button>
                 )}
                 <button
@@ -414,6 +401,7 @@ export function Cart() {
                   type="button"
                   onClick={() => updateQuantity(item.id, item.quantity - 1)}
                   disabled={lockedByHold || isExpired || item.quantity <= 1}
+                  aria-label={isEn ? 'Decrease quantity' : 'Giảm số lượng'}
                   title={lockedByHold ? (isEn ? "Cancel hold to edit quantity" : "Hủy giữ chỗ để sửa số lượng") : undefined}
                   className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
@@ -429,11 +417,17 @@ export function Cart() {
                   disabled={
                     lockedByHold ||
                     isExpired ||
+                    flashSaleLimitReached ||
                     (typeof item.maxCapacity === 'number' &&
                       item.maxCapacity > 0 &&
                       item.quantity >= item.maxCapacity)
                   }
-                  title={lockedByHold ? (isEn ? "Cancel hold to edit quantity" : "Hủy giữ chỗ để sửa số lượng") : undefined}
+                  aria-label={isEn ? 'Increase quantity' : 'Tăng số lượng'}
+                  title={lockedByHold
+                    ? (isEn ? 'Cancel hold to edit quantity' : 'Hủy giữ chỗ để sửa số lượng')
+                    : flashSaleLimitReached
+                    ? (isEn ? 'No additional Flash Sale quota available' : 'Không còn suất Flash Sale để tăng số lượng')
+                    : undefined}
                   className="w-8 h-8 flex items-center justify-center text-slate-600 hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
