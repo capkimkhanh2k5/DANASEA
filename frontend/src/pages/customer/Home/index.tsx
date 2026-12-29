@@ -76,7 +76,9 @@ export function Home() {
       flashSaleService.getActiveFlashSales(),
       serviceCatalogService.getServices({ size: 100 }),
     ]);
-    if (!isMountedRef.current || epoch !== requestEpochRef.current) return;
+    if (!isMountedRef.current || epoch !== requestEpochRef.current || customerId !== useAuthStore.getState().user?.id) {
+      return;
+    }
     if (flashRes.status === 'fulfilled') {
       setActiveFlashSales(flashRes.value.filter((offer) => getFlashSaleQuantityLimit(offer) > 0));
     } else {
