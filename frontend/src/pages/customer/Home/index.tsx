@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useLanguageStore } from "../../../store/useLanguageStore";
+import { useAuthStore } from "../../../store/useAuthStore";
 
 import type { ActivityCardData, FlashSaleExperience } from "../../../data/customerHomeData";
 
@@ -18,7 +19,7 @@ import type { ActiveFlashSaleItem } from "../../../services/flashSaleService";
 import { Search, ArrowRight, Check, CheckCircle2, ChevronLeft, ChevronRight, SlidersHorizontal, X } from 'lucide-react';
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
 import type { ServiceSummaryDto } from "../../../types/service";
-import { resolveServicePromotion } from "../../../utils/servicePromotion";
+import { getFlashSaleQuantityLimit, resolveServicePromotion } from "../../../utils/servicePromotion";
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import { SEOHead } from "../../../components/common/SEOHead";
 import { getServiceDurationMinutes, formatServiceDuration } from "../../../data/serviceDurations";
@@ -27,6 +28,7 @@ import { buildSearchUrl, getDefaultSearchDateIso, isSearchTimeSlotPast, SEARCH_T
 
 export function Home() {
   const { language, t } = useLanguageStore();
+  const customerId = useAuthStore((state) => state.user?.id);
   const navigate = useNavigate();
 
   // Search Capsule State
@@ -76,7 +78,7 @@ export function Home() {
     ]);
     if (!isMountedRef.current || epoch !== requestEpochRef.current) return;
     if (flashRes.status === 'fulfilled') {
-      setActiveFlashSales(flashRes.value || []);
+      setActiveFlashSales(flashRes.value.filter((offer) => getFlashSaleQuantityLimit(offer) > 0));
     } else {
       setActiveFlashSales([]);
     }
@@ -91,7 +93,7 @@ export function Home() {
           : 'Không thể tải danh sách trải nghiệm biển. Vui lòng thử lại.'
       );
     }
-  }, [language]);
+  }, [language, customerId]);
 
   useEffect(() => {
     void refreshActiveFlashSales();

@@ -26,6 +26,7 @@ class ServiceAvailabilitySheet extends StatefulWidget {
     this.initialAllowSplit = false,
     this.onSaveSplit,
     this.initialUnits = 1,
+    this.initialRegularPrice = false,
     this.initialDate,
     this.initialSlotId,
     this.initialOptionId,
@@ -39,11 +40,19 @@ class ServiceAvailabilitySheet extends StatefulWidget {
   final bool initialAllowSplit;
   final ValueChanged<bool>? onSaveSplit;
   final int initialUnits;
+  final bool initialRegularPrice;
   final DateTime? initialDate;
   final String? initialSlotId;
   final String? initialOptionId;
   final String? editingId;
-  final void Function(CatalogSlot slot, int quantity, int units)? onUpdateCart;
+  final void Function(
+    CatalogSlot slot,
+    int quantity,
+    int units, {
+    required int unitPrice,
+    required String? flashSaleId,
+    required int? originalUnitPrice,
+  })? onUpdateCart;
 
   @override
   State<ServiceAvailabilitySheet> createState() =>
@@ -61,7 +70,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   int _packages = 1;
   int get _units => _selectedSlot?.pricingUnit == 'PER_PACKAGE' ? _packages : _quantity;
   bool _allowSplit = false;
-  bool _useRegularPriceOverride = false;
+  late bool _useRegularPriceOverride;
 
   bool _refreshing = false;
   bool _holding = false;
@@ -70,6 +79,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
   @override
   void initState() {
     super.initState();
+    _useRegularPriceOverride = widget.initialRegularPrice;
     _optionId = widget.initialOptionId ?? widget.service.options.firstOrNull?.id;
     _slots = List.of(widget.service.catalogSlots);
     _quantity = widget.initialQuantity;
@@ -675,7 +685,11 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     );
   }
 
-  Widget _editTotal(CatalogSlot? slot, int total) {
+  Widget _editTotal(CatalogSlot? slot, {
+    required int unitPrice,
+    required String? flashSaleId,
+    required int? originalUnitPrice,
+  }) {
     final valid =
         slot != null &&
         slot.bookable &&
@@ -700,7 +714,7 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                     : 'Tổng tiền · $_quantity khách',
               ),
               Text(
-                valid ? _formatPrice(total) : '—',
+                valid ? _formatPrice(unitPrice * _units) : '—',
                 style: AppTypography.headlineSm(color: AppColors.primary),
               ),
             ],
@@ -716,7 +730,14 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
                           _quantity > 1 &&
                           _allowSplit,
                     );
-                    widget.onUpdateCart?.call(slot, _quantity, _units);
+                    widget.onUpdateCart?.call(
+                      slot,
+                      _quantity,
+                      _units,
+                      unitPrice: unitPrice,
+                      flashSaleId: flashSaleId,
+                      originalUnitPrice: originalUnitPrice,
+                    );
                     Navigator.pop(context);
                   }
                 : null,
@@ -1451,7 +1472,14 @@ class _ServiceAvailabilitySheetState extends State<ServiceAvailabilitySheet> {
     final unitPrice = useRegular ? promo.basePrice : promo.effectivePrice;
     final totalPrice = unitPrice * _units;
     final strikePrice = useRegular ? null : promo.strikethroughPrice;
-    if (widget.isCartEdit) return _editTotal(slot, totalPrice);
+    if (widget.isCartEdit) {
+      return _editTotal(
+        slot,
+        unitPrice: unitPrice,
+        flashSaleId: useRegular ? null : promo.bestFlashSale?.flashSaleId,
+        originalUnitPrice: strikePrice,
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 18),

@@ -503,9 +503,15 @@ public class SlotWeatherMonitoringJob {
         double lng =
                 service.getLongitude() != null ? service.getLongitude().doubleValue() : DEFAULT_LNG;
 
-        WeatherInfoDto.TimeWindowForecast forecast =
-                weatherProviderPort.getTimeWindowForecast(
-                        lat, lng, slot.getDate(), slot.getStartTime(), slot.getEndTime());
+        WeatherInfoDto.TimeWindowForecast forecast;
+        try {
+            forecast = weatherProviderPort.getTimeWindowForecast(
+                    lat, lng, slot.getDate(), slot.getStartTime(), slot.getEndTime());
+        } catch (RuntimeException ex) {
+            // Keep the pending alert intact so monitorSlotState can still enforce its deadline.
+            log.warn("Forecast unavailable for slot {}; retaining existing safety alerts", slot.getId(), ex);
+            return false;
+        }
 
         if (forecast == null
                 || !forecast.isFreshAt(Instant.now())

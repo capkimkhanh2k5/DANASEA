@@ -19486,6 +19486,14 @@
       "V83__customer_interest_onboarding.sql",
       676174961
     ],
+    "84": [
+      "V84__preserve_weather_departure_cancellations.sql",
+      -297487646
+    ],
+    "85": [
+      "V85__allow_localized_notification_titles.sql",
+      2112988029
+    ],
     "9": [
       "V9__order_payment_refund_hardening.sql",
       -1641688590

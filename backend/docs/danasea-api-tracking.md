@@ -657,7 +657,9 @@ Chính sách hiện tại: khách sửa review trong 7 ngày; chưa cung cấp A
 ### Nhắn tin Customer — Vendor
 - [x] POST /api/conversations (tạo hoặc lấy hội thoại theo masterOrderId và vendorId; đơn nhiều vendor phải chọn vendorId)
 - [x] GET /api/conversations (phân trang, tin cuối và unreadCount; size tối đa 100)
+- [x] GET /api/conversations/{id} (lấy hội thoại theo ID cho người tham gia)
 - [x] GET /api/conversations/{id}/messages (phân trang hoặc polling, size mặc định 50/tối đa 100)
+- [x] PATCH /api/conversations/{id}/messages/read (đánh dấu đã đọc các tin nhắn trong messageIds)
 - [x] POST /api/conversations/{id}/messages (gửi tin nhắn, trả createdAt và sequence đã lưu)
 - [x] Chỉ customer của đơn hoặc vendor có sub-order liên quan được tham gia hội thoại.
 - [x] Khóa master order khi tạo và unique customer/vendor/masterOrder chống tạo hội thoại trùng.

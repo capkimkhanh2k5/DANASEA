@@ -668,6 +668,9 @@ def align_schema_defaults(rows, colmap):
             s.setdefault('safety_rebate_amount', 0)
             s.setdefault('safety_rebate_qualified', False)
             s.setdefault('safety_rebate_note', None)
+    if ('service_slots', 'weather_cancelled') in colmap:
+        for slot in rows.get('service_slots', []):
+            slot.setdefault('weather_cancelled', False)
     if ('service_slot_units', 'equipment_blocked') in colmap:
         for unit in rows.get('service_slot_units', []):
             unit.setdefault('equipment_blocked', False)
@@ -1713,10 +1716,17 @@ PROTECTED_LEGACY_REFERENCES = (
 
 def replacement_inventory(session):
     reviewed = json.loads((ROOT / 'expected_database_schema.json').read_text(encoding='utf8'))
-    if not session.query("SELECT to_json(EXISTS(SELECT 1 FROM flyway_schema_history WHERE version='83' AND success))"):
-        preferences = next(table for table in reviewed['schema']['tables']
-                           if table['name'] == 'public.ai_customer_preferences')
+    versions = session.query("SELECT json_agg(version) FROM flyway_schema_history WHERE success AND version IS NOT NULL")
+    tables_by_name = {table['name']: table for table in reviewed['schema']['tables']}
+    if '83' not in versions:
+        preferences = tables_by_name['public.ai_customer_preferences']
         preferences['columns'] = [col for col in preferences['columns'] if col[0] != 'onboarding_pending']
+    if '84' not in versions:
+        slots = tables_by_name['public.service_slots']
+        slots['columns'] = [col for col in slots['columns'] if col[0] != 'weather_cancelled']
+    if '85' not in versions:
+        title = next(col for col in tables_by_name['public.notifications']['columns'] if col[0] == 'title')
+        title[1] = 'character varying(255)'
     actual = session.query(RESET_INVENTORY_SQL)
     require(actual == reviewed['schema'], 'Unreviewed schema/table/column/foreign-key/trigger inventory; replacement blocked')
     tables = reviewed['classification']
@@ -1932,7 +1942,7 @@ def execute_replace(session, base_rows, trans_rows, demo_password):
                              "'failed',(SELECT count(*) FROM public.flyway_schema_history WHERE NOT success))")
     validate_identity(identity, identity['database'])
     flyway_ver = int(identity['flyway'])
-    if flyway_ver in (81, 82, 83):
+    if 81 <= flyway_ver <= 85:
         spec = reviewed['unifiedMigration']
         require(session.query("SELECT to_json(count(*)) FROM flyway_schema_history WHERE success AND version='81'"
                               f" AND checksum={spec['checksum']} AND script={lit(spec['script'])}") == 1,
@@ -1945,7 +1955,7 @@ def execute_replace(session, base_rows, trans_rows, demo_password):
                                       f" AND version={lit(str(version))} AND checksum={int(checksum)} AND script={lit(script)}") == 1,
                         f'Unexpected V{version} migration')
     else:
-        require(flyway_ver == REPLACEMENT_FLYWAY_VERSION, 'Replacement requires reviewed V80, V81, V82 or V83')
+        require(flyway_ver == REPLACEMENT_FLYWAY_VERSION, 'Replacement requires reviewed V80 through V85')
     session.send('CREATE TEMP TABLE demo_reset_keep(table_name text NOT NULL,id uuid NOT NULL,PRIMARY KEY(table_name,id)) ON COMMIT DROP')
     for table in PROTECTED_TABLES:
         if table != 'flyway_schema_history':

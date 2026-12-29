@@ -77,6 +77,26 @@ void main() {
     expect(result.last.orderLabel, isNull);
   });
 
+  test('chat loads the newest message beyond the first 50 and preserves sequence order', () async {
+    Map<String, dynamic> message(int sequence) => {
+      'id': 'm$sequence', 'sequence': sequence, 'conversationId': 'thread',
+      'senderId': 'customer', 'content': 'Message $sequence',
+      'createdAt': '2026-12-26T10:00:00Z',
+    };
+    final session = _Session()..responses.addAll([
+      List.generate(50, (i) => message(i + 1)),
+      [message(51)],
+    ]);
+    addTearDown(() => VendorStore.instance.messages.remove('thread'));
+    final messages = await VendorChatRepository(session: session).getMessages('thread');
+    expect(session.calls, [
+      '/api/conversations/thread/messages?size=50',
+      '/api/conversations/thread/messages?size=50&afterSequence=50',
+    ]);
+    expect(messages.map((m) => m.id), List.generate(51, (i) => 'm${i + 1}'));
+    expect(VendorStore.instance.messages['thread']?.last.content, 'Message 51');
+  });
+
   test('message ownership uses the authenticated user rather than the shop id', () {
     final message=VendorChatRepository.parseMessage('thread',{
       'id':'one','conversationId':'thread','senderId':'OWNER','content':'Hi',

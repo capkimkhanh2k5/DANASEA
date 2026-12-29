@@ -140,6 +140,46 @@ class SlotWeatherMonitoringJobTest {
 
 
     @Test
+    void overdueRedAlertStillCancelsAndRequestsRefundWhenForecastFails() {
+        LocalDateTime now = LocalDateTime.of(2026, 9, 20, 7, 15);
+        slot.setDate(now.toLocalDate());
+        var red = new SafetyRuleEvaluationJpaEntity();
+        red.setId(UUID.randomUUID());
+        red.setSlotId(slotId);
+        red.setIsSafe(false);
+        red.setAlertLevel("RED");
+        red.setStatus("AWAITING_ADMIN_RESOLUTION");
+        var subOrder = new SubOrderJpaEntity();
+        subOrder.setId(UUID.randomUUID());
+        subOrder.setSlotId(slotId);
+        subOrder.setMasterOrderId(masterOrderId);
+        subOrder.setStatus(SubOrderStatus.CONFIRMED);
+        subOrder.setSubtotalAmount(BigDecimal.valueOf(1500000));
+        subOrder.setFinalAmount(BigDecimal.valueOf(1200000));
+        var master = new MasterOrderJpaEntity();
+        master.setId(masterOrderId);
+        master.setCustomerId(customerId);
+        WeatherCancellationFixture.install(job, subOrderRepository, refundRepository, slotRepository, slotId);
+        when(slotRepository.findByDateBetween(any(), any())).thenReturn(List.of(slot));
+        when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(service));
+        when(categoryRepository.findById(categoryId)).thenReturn(Optional.of(category));
+        when(weatherProviderPort.getTimeWindowForecast(anyDouble(), anyDouble(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("forecast unavailable"));
+        when(evaluationRepository.findTopBySlotIdAndStatusInOrderByEvaluatedAtDesc(eq(slotId), anyList()))
+                .thenReturn(Optional.of(red));
+        when(subOrderRepository.findBySlotId(slotId)).thenReturn(List.of(subOrder));
+        when(masterOrderRepository.findById(masterOrderId)).thenReturn(Optional.of(master));
+
+        job.monitorUpcomingSlots(now);
+
+        verify(slotRepository).cancelForWeather(slotId);
+        assertEquals("AUTO_CANCELLED_FOR_SAFETY", red.getStatus());
+        verify(refundRepository).saveAndFlush(argThat(refund ->
+                refund.getReason() == RefundReason.WEATHER
+                        && refund.getAmount().compareTo(subOrder.getFinalAmount()) == 0));
+    }
+
+    @Test
     void newRedForecastAfterSafeIntervalReopensDismissedRed() {
         when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(service));
         when(categoryRepository.findById(categoryId)).thenReturn(Optional.of(category));

@@ -35,7 +35,8 @@ void main() {
       body: ServiceAvailabilitySheet(
         service: service, initialDate: day, initialSlotId: 'slot',
         initialQuantity: 2, initialUnits: 1, isCartEdit: true,
-        onUpdateCart: (_, guests, units) => result = (guests, units),
+        onUpdateCart: (_, guests, units, {required unitPrice, required flashSaleId, required originalUnitPrice}) =>
+            result = (guests, units),
       ),
     )));
     await tester.pumpAndSettle();

@@ -145,6 +145,54 @@ void main() {
   });
   tearDown(() => CartManager.instance.clear());
 
+  testWidgets('editing a Flash Sale package at regular price keeps the selected price', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(500, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final day = DateTime.now().add(const Duration(days: 1));
+    final service = CatalogRepository.serviceFromJson({
+      'id': 'boat', 'name': 'Boat', 'price': 650000,
+      'options': [{'id': 'opt', 'name': 'Private', 'status': 'ACTIVE'}],
+      'flashSales': [{
+        'flashSaleId': 'sale', 'serviceOptionId': 'opt', 'originalPrice': 650000,
+        'salePrice': 624000, 'remainingQuota': 9, 'maxPerUser': 1, 'userRemaining': 1,
+      }],
+      'slots': [{
+        'slotId': 'slot', 'optionId': 'opt', 'price': 650000,
+        'startTime': '09:00', 'endTime': '10:00',
+        'date': day.toIso8601String().split('T').first, 'pricingUnit': 'PER_PACKAGE',
+        'maxPaxPerPackage': 2, 'availableCapacity': 3, 'bookable': true,
+      }],
+    });
+    final cart = CartManager.instance..clear();
+    cart.addItem(
+      service: service, slot: service.catalogSlots.single, quantity: 1, packageCount: 1,
+      optionId: 'opt', flashSaleId: 'sale', unitPrice: 624000, originalUnitPrice: 650000,
+    );
+    await tester.pumpWidget(MaterialApp(home: CartScreen(bookingRepository: _Bookings())));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    final regular = find.text('Book more at regular price');
+    await tester.ensureVisible(regular);
+    await tester.tap(regular);
+    await tester.pumpAndSettle();
+    final plus = find.byIcon(Icons.add_rounded).first;
+    await tester.ensureVisible(plus);
+    await tester.tap(plus);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1.300.000'), findsWidgets);
+    await tester.tap(find.text('Update booking'));
+    await tester.pumpAndSettle();
+    final item = cart.items.single;
+    expect(item.units, 2);
+    expect(item.flashSaleId, isNull);
+    expect(item.originalUnitPrice, isNull);
+    expect(item.unitPrice, 650000);
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1.300.000'), findsWidgets);
+  });
+
   testWidgets('flash sale recovery changes only the affected line', (tester) async {
     final profile = AuthSession.instance.profile;
     addTearDown(() => AuthSession.instance.profile = profile);

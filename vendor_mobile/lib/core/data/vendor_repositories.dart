@@ -2254,11 +2254,23 @@ class VendorChatRepository with _StoreScope implements IVendorChatRepository {
 
   @override
   Future<List<MessageModel>> getMessages(String conversationId) async {
-    final json = await _session.requestJson('/api/conversations/$conversationId/messages');
-    if (json is! List) throw AuthFailure('Không tải được hội thoại.');
-    final messages = json.cast<Map<String, dynamic>>()
-        .map((row) => parseMessage(conversationId, row)).toList()
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    const pageSize = 50;
+    final path = '/api/conversations/${Uri.encodeComponent(conversationId)}/messages';
+    final messages = <MessageModel>[];
+    int? afterSequence;
+    while (true) {
+      final cursor = afterSequence == null ? '' : '&afterSequence=$afterSequence';
+      final json = await _session.requestJson('$path?size=$pageSize$cursor');
+      if (json is! List) throw AuthFailure('Không tải được hội thoại.');
+      final rows = json.cast<Map<String, dynamic>>();
+      messages.addAll(rows.map((row) => parseMessage(conversationId, row)));
+      if (rows.length < pageSize) break;
+      final next = rows.last['sequence'];
+      if (next is! int || next <= (afterSequence ?? 0)) {
+        throw AuthFailure('Thứ tự tin nhắn không hợp lệ.');
+      }
+      afterSequence = next;
+    }
     _db.messages[conversationId] = messages;
     _db.notifyStoreChanged();
     return messages;
