@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { isAxiosError } from 'axios';
 import { ArrowLeft, MapPin, Star, Award, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import {
   serviceCatalogService,
@@ -12,6 +13,7 @@ import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../../utils/imageOp
 import { getTourUrl } from '../../../utils/seo';
 import { flashSaleService, type ActiveFlashSaleItem } from '../../../services/flashSaleService';
 import { isFlashSaleActive } from '../../../utils/flashSaleCountdown';
+import { NotFoundPage } from '../../shared/NotFoundPage';
 
 type SortOption = 'newest' | 'price_asc' | 'price_desc' | 'rating_desc';
 
@@ -31,6 +33,7 @@ export function VendorStorefront() {
   const [prevVendorId, setPrevVendorId] = useState<string | undefined>(vendorId);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
 
   if (prevVendorId !== vendorId) {
     setPrevVendorId(vendorId);
@@ -53,6 +56,7 @@ export function VendorStorefront() {
     let active = true;
     setIsLoading(true);
     setLoadError(null);
+    setNotFound(false);
 
     Promise.all([
       serviceCatalogService.getPublicVendorProfile(vendorId),
@@ -70,8 +74,12 @@ export function VendorStorefront() {
         setActiveFlashSales((flashRes || []).filter((fs) => isFlashSaleActive(fs.endTime)));
         setTotalElements(servicesRes.totalElements ?? servicesRes.total ?? 0);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!active) return;
+        if (isAxiosError(error) && error.response?.status === 404) {
+          setNotFound(true);
+          return;
+        }
         setLoadError(
           isEn
             ? 'Could not load partner storefront. Please try again.'
@@ -86,6 +94,8 @@ export function VendorStorefront() {
       active = false;
     };
   }, [vendorId, sortBy, page, isEn, reloadNonce]);
+
+  if (!isLoading && notFound) return <NotFoundPage resource="storefront" />;
 
   const totalPages = Math.max(1, Math.ceil(totalElements / PAGE_SIZE));
   const initials = (vendor?.businessName || 'DP')

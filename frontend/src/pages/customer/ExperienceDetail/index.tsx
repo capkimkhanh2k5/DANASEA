@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { isAxiosError } from 'axios';
 import { Link, useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import {
   Clock,
@@ -37,6 +38,7 @@ import {
 import { useCartStore } from '../../../store/useCartStore';
 import { useWishlistStore } from '../../../store/useWishlistStore';
 import { useLanguageStore } from '../../../store/useLanguageStore';
+import { NotFoundPage } from '../../shared/NotFoundPage';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { toast } from '../../../store/useToastStore';
 import { buildUnauthenticatedAuthState } from '../../../services/sessionEvents';
@@ -124,7 +126,8 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
   const [service, setService] = useState<ServiceDetailDto | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(Boolean(id));
-  const [loadError, setLoadError] = useState<boolean>(!id);
+  const [loadError, setLoadError] = useState<'not-found' | 'unavailable' | null>(id ? null : 'not-found');
+  const [detailRetry, setDetailRetry] = useState(0);
 
   // Booking selections
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
@@ -206,7 +209,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
 
     let isMounted = true;
     setIsLoading(true);
-    setLoadError(false);
+    setLoadError(null);
 
     serviceCatalogService
       .getServiceDetail(id, { sessionId: getOrCreateGuestSessionId() })
@@ -230,7 +233,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
         console.warn('[ExperienceDetail] Lỗi nạp dịch vụ từ BE:', err);
         if (!isMounted) return;
         setService(null);
-        setLoadError(true);
+        setLoadError(isAxiosError(err) && err.response?.status === 404 ? 'not-found' : 'unavailable');
       })
       .finally(() => {
         if (isMounted) setIsLoading(false);
@@ -239,7 +242,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     return () => {
       isMounted = false;
     };
-  }, [id, language, editingCartItem?.optionId]);
+  }, [id, language, editingCartItem?.optionId, detailRetry]);
 
   // Fetch slots once when service resolves or user changes selected option
   useEffect(() => {
@@ -854,31 +857,32 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
     );
   }
 
-  // 2. Not Found / Error State
-  if (loadError || !service) {
+  if (loadError === 'unavailable') {
+    const isEn = language === 'en';
     return (
-      <main className="w-full pt-32 pb-20 bg-slate-50 flex-1 flex flex-col items-center justify-center min-h-[70vh]">
-        <SEOHead title={language === 'en' ? 'Experience Not Found' : 'Không tìm thấy trải nghiệm'} noIndex />
+      <main className="flex min-h-[70vh] w-full flex-1 flex-col items-center justify-center bg-slate-50 px-4 pt-32 pb-20">
+        <SEOHead title={isEn ? 'Experience unavailable' : 'Chưa tải được trải nghiệm'} noIndex />
         <div className="w-16 h-16 rounded-2xl bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-600 mb-4">
           <SearchX className="w-8 h-8 text-sky-600" />
         </div>
-        <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
-          {language === 'en' ? 'Experience Not Found' : 'Không tìm thấy trải nghiệm'}
-        </h2>
+        <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
+          {isEn ? 'Could not load this experience' : 'Chưa tải được trải nghiệm'}
+        </h1>
         <p className="text-slate-600 mt-2 text-center max-w-md text-sm sm:text-base">
-          {language === 'en'
-            ? 'The requested ocean experience does not exist or has been paused.'
-            : 'Trải nghiệm bạn đang tìm kiếm không tồn tại, chưa được mở bán hoặc đã bị gỡ khỏi hệ thống.'}
+          {isEn ? 'Please try again in a moment.' : 'Vui lòng thử lại sau ít phút.'}
         </p>
         <button
-          onClick={() => navigate('/search')}
-          className="mt-6 px-6 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl transition-all font-semibold text-sm cursor-pointer active:scale-95 shadow-sm"
+          type="button"
+          onClick={() => setDetailRetry((count) => count + 1)}
+          className="mt-6 min-h-11 cursor-pointer rounded-xl bg-sky-700 px-6 py-2.5 text-sm font-semibold text-white hover:bg-sky-800"
         >
-          {language === 'en' ? 'Back to Discovery' : 'Về trang Khám phá'}
+          {isEn ? 'Try again' : 'Thử lại'}
         </button>
       </main>
     );
   }
+
+  if (!service) return <NotFoundPage resource="experience" />;
 
   const isSaved = isInWishlist(service.id);
   const displayTitle = (language === 'en' && service.nameEn) ? service.nameEn : service.name;
@@ -1483,7 +1487,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                                   <button
                                     type="button"
                                     onClick={() => handleOpenFlagModal(rev.id)}
-                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-medium text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
                                     aria-label={language === 'en' ? 'Report review' : 'Báo cáo đánh giá'}
                                   >
                                     <Flag className="w-3.5 h-3.5" />
@@ -1742,7 +1746,7 @@ function ExperienceDetailPage({ id }: { id: string | undefined }) {
                                 }}
                                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col gap-1.5 ${
                                   isSelected
-                                    ? 'bg-sky-50/70 border-sky-600 ring-1 ring-sky-600 text-slate-900 shadow-2xs'
+                                    ? 'bg-sky-50/70 border-sky-600 ring-1 ring-sky-600 text-sky-950 shadow-2xs'
                                     : 'bg-slate-50 border-slate-200 hover:bg-slate-100 hover:border-slate-300 text-slate-700'
                                 }`}
                               >

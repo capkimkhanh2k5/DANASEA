@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { isAxiosError } from 'axios';
 import { disputeService } from '../../../services/disputeService';
 import type { DisputeResponse } from '../../../types/dispute';
 import { toast } from '../../../store/useToastStore';
 import { ArrowLeft, Loader2, Send, CheckCircle2, AlertTriangle, ShieldCheck, Upload, X, FileText } from 'lucide-react';
 import { formatDisplayCode } from '../../../utils/displayCode';
+import { NotFoundPage } from '../../shared/NotFoundPage';
 
 export function DisputeDetail() {
   const { id } = useParams<{ id: string }>();
@@ -13,6 +15,7 @@ export function DisputeDetail() {
   const [dispute, setDispute] = useState<DisputeResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
   const [vendorResponseText, setVendorResponseText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [evidenceFiles, setEvidenceFiles] = useState<{ url: string; name: string }[]>([]);
@@ -45,6 +48,7 @@ export function DisputeDetail() {
     try {
       setIsLoading(true);
       setLoadError(null);
+      setNotFound(false);
       const data = await disputeService.getVendorDisputeDetail(id);
       setDispute(data);
       if (data.vendorResponse) {
@@ -61,6 +65,11 @@ export function DisputeDetail() {
         setEvidenceFiles([]);
       }
     } catch (err) {
+      setDispute(null);
+      if (isAxiosError(err) && err.response?.status === 404) {
+        setNotFound(true);
+        return;
+      }
       console.error('[VendorDisputeDetail] Lỗi tải chi tiết khiếu nại:', err);
       setLoadError('Không thể tải chi tiết hồ sơ khiếu nại. Vui lòng thử lại.');
     } finally {
@@ -167,6 +176,8 @@ export function DisputeDetail() {
       </div>
     );
   }
+
+  if (notFound) return <NotFoundPage portal="vendor" resource="dispute" />;
 
   if (!dispute) {
     return (
