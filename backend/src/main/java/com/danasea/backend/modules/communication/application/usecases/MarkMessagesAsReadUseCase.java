@@ -58,9 +58,13 @@ public class MarkMessagesAsReadUseCase {
 
     @Transactional
     public void execute(UUID conversationId, UUID currentUserId, Collection<UUID> messageIds) {
+        if (messageIds.isEmpty()) {
+            return;
+        }
         verifyParticipant(conversationId, currentUserId);
-        if (!messageIds.isEmpty()) {
-            messageRepository.markDeliveredMessagesAsRead(conversationId, currentUserId, messageIds);
+        messageRepository.markDeliveredMessagesAsRead(conversationId, currentUserId, messageIds);
+        if (notificationRepository != null &&
+                messageRepository.countByConversationIdAndSenderIdNotAndIsReadFalse(conversationId, currentUserId) == 0) {
             markChatNotificationsAsRead(conversationId, currentUserId);
         }
     }
@@ -91,7 +95,7 @@ public class MarkMessagesAsReadUseCase {
     }
 
     private void verifyParticipant(UUID conversationId, UUID currentUserId) {
-        ConversationJpaEntity conv = conversationRepository.findById(conversationId)
+        ConversationJpaEntity conv = conversationRepository.findByIdForUpdate(conversationId)
                 .orElseThrow(() -> new ConversationNotFoundException(conversationId));
 
         boolean isCustomer = conv.getCustomerId().equals(currentUserId);

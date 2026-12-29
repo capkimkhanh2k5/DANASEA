@@ -205,7 +205,7 @@ class AdminWeatherAlertControllerTest {
         assertFalse(alertEntity.getIsSafe());
         assertEquals("RESOLVED_CANCEL_AND_REFUND", alertEntity.getStatus());
         verify(evaluationRepository).save(alertEntity);
-        verify(slotRepository).closeForWeather(slotId);
+        verify(slotRepository).cancelForWeather(slotId);
     }
 
     @Test

@@ -532,7 +532,13 @@ public class FlashSaleService implements FlashSaleBookingPort {
     }
     @Override public void lockOffers(List<UUID> ids) {
         // Canonical UUID string order matches PostgreSQL ORDER BY id for campaign operations.
-        ids.stream().distinct().sorted(Comparator.comparing(UUID::toString)).forEach(id -> store.sale(id, true));
+        ids.stream().distinct().sorted(Comparator.comparing(UUID::toString)).forEach(id -> {
+            try {
+                store.sale(id, true);
+            } catch (FlashSaleException exception) {
+                throw exception.forBookingItem(id, null);
+            }
+        });
     }
     @Override public UUID replay(UUID customer,String key,String fingerprint) {
         key(key); var old=store.lockRequest(customer,key);

@@ -129,8 +129,13 @@ public interface JpaServiceSlotRepository
 
         @Modifying(flushAutomatically = true, clearAutomatically = true)
         @Transactional
-        @Query("UPDATE ServiceSlotJpaEntity s SET s.status = com.danasea.backend.modules.service.domain.models.SlotStatus.CLOSED WHERE s.id = :slotId AND s.status <> com.danasea.backend.modules.service.domain.models.SlotStatus.CANCELLED")
-        int closeForWeather(@Param("slotId") UUID slotId);
+        @Query("""
+                UPDATE ServiceSlotJpaEntity s
+                SET s.status = com.danasea.backend.modules.service.domain.models.SlotStatus.CANCELLED,
+                    s.weatherCancelled = true
+                WHERE s.id = :slotId AND s.status <> com.danasea.backend.modules.service.domain.models.SlotStatus.CANCELLED
+                """)
+        int cancelForWeather(@Param("slotId") UUID slotId);
 
         @Query(value = """
                         SELECT EXISTS (

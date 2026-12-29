@@ -260,9 +260,13 @@ public class CreateBookingHoldUseCase {
 
                 UUID bookingItemId = UUID.randomUUID();
                 if(key.flashSaleId()!=null) {
-                    var snapshot=flashSale.reserve(key.flashSaleId(),details.getServiceId(),optId,itemPrice,
-                            pricingUnit.name(),qty,bookingId,bookingItemId,command.customerId());
-                    itemPrice=snapshot.originalUnitPrice().subtract(snapshot.unitSubsidy());
+                    try {
+                        var snapshot = flashSale.reserve(key.flashSaleId(), details.getServiceId(), optId, itemPrice,
+                                pricingUnit.name(), qty, bookingId, bookingItemId, command.customerId());
+                        itemPrice = snapshot.originalUnitPrice().subtract(snapshot.unitSubsidy());
+                    } catch (FlashSaleException exception) {
+                        throw exception.forBookingItem(key.flashSaleId(), key.slotId());
+                    }
                 }
                 List<BookingItemAllocation> itemAllocations = new ArrayList<>();
                 if (lockItem.getAllocations() != null) {

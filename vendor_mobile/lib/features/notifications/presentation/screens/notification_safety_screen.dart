@@ -473,10 +473,6 @@ class _NotificationSafetyScreenState extends State<NotificationSafetyScreen> {
   }
 
   Future<void> _openChatNotification(NotificationModel notif) async {
-    if (!notif.isRead) {
-      await _markRead(notif.notificationId);
-    }
-    if (!mounted) return;
     final convId = notif.relatedEntityId?.trim();
     if (convId != null && convId.isNotEmpty) {
       if (_db.conversations.isEmpty) {

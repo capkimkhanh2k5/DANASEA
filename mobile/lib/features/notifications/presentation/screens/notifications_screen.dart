@@ -272,16 +272,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<void> _openConversationNotification(NotificationModel notif) async {
-    if (!notif.isRead) {
-      await _markAsRead(notif);
-    }
-    if (!mounted) return;
     final targetConvId = notif.relatedEntityId?.trim();
     ConversationModel? matched;
     if (targetConvId != null && targetConvId.isNotEmpty) {
       try {
-        final convs = await ConversationRepository.instance.listConversations(page: 0, size: 50);
-        matched = convs.where((c) => c.id == targetConvId).firstOrNull;
+        matched = await ConversationRepository.instance.getConversation(targetConvId);
       } catch (_) {}
     }
     if (!mounted) return;

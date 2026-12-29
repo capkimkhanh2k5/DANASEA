@@ -8,9 +8,13 @@ import com.danasea.backend.modules.communication.application.dtos.SendMessageReq
 import com.danasea.backend.modules.communication.application.usecases.CreateOrGetConversationUseCase;
 import com.danasea.backend.modules.communication.application.usecases.GetConversationsUseCase;
 import com.danasea.backend.modules.communication.application.usecases.GetMessagesUseCase;
+import com.danasea.backend.modules.communication.application.usecases.MarkMessagesAsReadUseCase;
 import com.danasea.backend.modules.communication.application.usecases.SendMessageUseCase;
 import com.danasea.backend.security.infrastructure.SecurityUtils;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -26,6 +30,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -43,6 +48,9 @@ public class ConversationController {
     private final GetConversationsUseCase getConversationsUseCase;
     private final GetMessagesUseCase getMessagesUseCase;
     private final SendMessageUseCase sendMessageUseCase;
+    private final MarkMessagesAsReadUseCase markMessagesAsReadUseCase;
+
+    public record MarkMessagesReadRequest(@NotEmpty @Size(max = 100) List<@NotNull UUID> messageIds) {}
 
     @PostMapping
     @PreAuthorize("isAuthenticated()")
@@ -76,6 +84,23 @@ public class ConversationController {
                 .orElseThrow(() -> new AccessDeniedException("User not authenticated"));
         List<MessageResponse> messages = getMessagesUseCase.execute(id, after, afterSequence, pageable, currentUserId);
         return ResponseEntity.ok(messages);
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
+    public ConversationResponse getConversation(@PathVariable UUID id) {
+        UUID currentUserId = SecurityUtils.getCurrentUserId()
+                .orElseThrow(() -> new AccessDeniedException("User not authenticated"));
+        return getConversationsUseCase.get(id, currentUserId);
+    }
+
+    @PatchMapping("/{id}/messages/read")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Void> markMessagesRead(@PathVariable UUID id, @Valid @RequestBody MarkMessagesReadRequest request) {
+        UUID currentUserId = SecurityUtils.getCurrentUserId()
+                .orElseThrow(() -> new AccessDeniedException("User not authenticated"));
+        markMessagesAsReadUseCase.execute(id, currentUserId, request.messageIds());
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/messages")

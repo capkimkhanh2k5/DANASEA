@@ -105,7 +105,8 @@ enum ServiceStatus { draft, pendingReview, published, rejected, paused }
 
 class CatalogOption {
   final String id, name;
-  const CatalogOption({required this.id, required this.name});
+  final num? price;
+  const CatalogOption({required this.id, required this.name, this.price});
 }
 
 class CatalogSlot {

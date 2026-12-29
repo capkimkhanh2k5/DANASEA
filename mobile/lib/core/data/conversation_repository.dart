@@ -99,6 +99,28 @@ class ConversationRepository {
     }).toList();
   }
 
+  Future<ConversationModel> getConversation(String id) async {
+    final body = await _session.requestJson(
+      '/api/conversations/${Uri.encodeComponent(id)}',
+      authenticated: true,
+    );
+    if (body is! Map) {
+      throw AuthFailure('Phản hồi hội thoại không hợp lệ.');
+    }
+    final data = Map<String, dynamic>.from(body);
+    String? vendorName;
+    final vendorId = _asString(data['vendorId']);
+    if (vendorId != null && vendorId.isNotEmpty) {
+      try {
+        final vendor = await _session.requestJson('/api/vendors/${Uri.encodeComponent(vendorId)}');
+        if (vendor is Map) vendorName = _asString(vendor['businessName']);
+      } catch (_) {
+        // The conversation can still open if the public profile is unavailable.
+      }
+    }
+    return _mapConversation(data, fallbackVendorName: vendorName);
+  }
+
   /// GET /api/conversations/{id}/messages
   Future<List<ChatMessageModel>> listMessages(
     String conversationId, {

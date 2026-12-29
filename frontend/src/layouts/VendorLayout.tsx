@@ -270,9 +270,9 @@ export function VendorLayout() {
           ? { pathname: "/vendor/messages", search: `?convId=${encodeURIComponent(convId)}` }
           : "/vendor/messages"
       );
-    } else {
-      setSelectedNoti(noti);
+      return;
     }
+    setSelectedNoti(noti);
     if (noti.isRead || isMarkingAll || pendingReads.current.has(noti.id)) return;
     pendingReads.current.add(noti.id);
     try {

@@ -1993,6 +1993,7 @@ const englishTranslations = <String, String>{
   "Ưu đãi Flash Sale không còn áp dụng hoặc giá vừa cập nhật. Bạn có thể tiếp tục đặt với giá gốc.":
       "This Flash Sale offer is no longer available or its price has changed. You can continue booking at the regular price.",
   "Tiếp tục đặt với giá gốc": "Continue at regular price",
+  "Chưa xác minh được giá gốc. Vui lòng thử lại.": "Could not verify the regular price. Please try again.",
   "Mở cuộc trò chuyện": "Open conversation",
   "Đặt nhiều hơn với giá gốc": "Book more at regular price",
   "Đang áp dụng giá gốc (không giới hạn Flash Sale)": "Using regular price (no Flash Sale limit)",

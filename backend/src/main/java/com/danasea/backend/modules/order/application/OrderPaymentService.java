@@ -1078,7 +1078,8 @@ public class OrderPaymentService {
         }
         BookingJpaEntity booking = (departureCheckout != null && order.getBookingId() != null) ? departureCheckout.lockBooking(order.getBookingId()) : (order.getBookingId() != null ? bookingRepository.findById(order.getBookingId()).orElse(null) : null);
 
-        var affected = (departureCheckout != null && booking != null) ? departureCheckout.affectedItems(booking) : Set.<UUID>of();
+        var affected = (departureCheckout != null && booking != null)
+                ? departureCheckout.affectedItems(booking) : Map.<UUID, RefundReason>of();
         OffsetDateTime paidAt = payment.getPaidAt() != null ? payment.getPaidAt() : OffsetDateTime.now();
         OffsetDateTime deadline = payment.getDanaseaDeadlineAt();
         boolean pastPaymentWindow = deadline != null && paidAt.isAfter(deadline);
@@ -1112,9 +1113,11 @@ public class OrderPaymentService {
         order.setPaymentStatus(PaymentOrderStatus.PAID);
         masterOrderRepository.save(order);
         for (var subOrder : subOrders) {
-            boolean affectedSubOrder = !affected.isEmpty() && affected.contains(subOrder.getBookingItemId());
-            if (voidCheckout || affectedSubOrder) {
-                refundUnfulfilledPayment(subOrder, payment, order.getCustomerId(), affectedSubOrder);
+            UUID itemId = subOrder.getBookingItemId();
+            RefundReason reason = itemId != null ? affected.get(itemId) : null;
+            if (voidCheckout || reason != null) {
+                refundUnfulfilledPayment(subOrder, payment, order.getCustomerId(),
+                        reason != null ? reason : RefundReason.SYSTEM_FAULT);
             } else {
                 subOrder.setStatus(SubOrderStatus.CONFIRMED);
             }
@@ -1129,8 +1132,8 @@ public class OrderPaymentService {
         if (affected.isEmpty()) {
             confirmBookingUseCase.execute(command);
         } else {
-            confirmBookingUseCase.executeExcluding(command, affected);
-            bookingRepository.markCapacityNotCommitted(affected);
+            confirmBookingUseCase.executeExcluding(command, affected.keySet());
+            bookingRepository.markCapacityNotCommitted(affected.keySet());
         }
         if (eventPublisher != null) {
             eventPublisher.publishEvent(new PaymentSuccessEvent(order.getId(), order.getCustomerId(), order.getBookingId()));
@@ -1138,8 +1141,7 @@ public class OrderPaymentService {
     }
 
     private void refundUnfulfilledPayment(SubOrderJpaEntity subOrder, PaymentJpaEntity payment,
-            UUID customerId, boolean affected) {
-        RefundReason reason = affected ? RefundReason.VENDOR_FAULT : RefundReason.SYSTEM_FAULT;
+            UUID customerId, RefundReason reason) {
         subOrder.setStatus(SubOrderStatus.CANCELLED);
         subOrder.setCancellationReason(reason);
         boolean refundPending = subOrder.getFinalAmount().signum() > 0;

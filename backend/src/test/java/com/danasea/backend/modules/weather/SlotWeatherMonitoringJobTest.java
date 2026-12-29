@@ -138,6 +138,43 @@ class SlotWeatherMonitoringJobTest {
         category.setSlug("cheo-sup-kayak");
     }
 
+
+    @Test
+    void newRedForecastAfterSafeIntervalReopensDismissedRed() {
+        when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(service));
+        when(categoryRepository.findById(categoryId)).thenReturn(Optional.of(category));
+        when(subOrderRepository.findBySlotId(slotId)).thenReturn(List.of());
+
+        var safeForecast = WeatherInfoDto.TimeWindowForecast.builder()
+                .sourceFetchedAt(Instant.now()).validUntil(Instant.now().plusSeconds(1800))
+                .peakWaveHeight(0.1).peakWindSpeed(5.0).peakWindGust(6.0)
+                .peakOceanCurrent(0.1).minVisibility(5000.0).severeWeatherCode(0).build();
+        var newRedForecast = WeatherInfoDto.TimeWindowForecast.builder()
+                .sourceFetchedAt(Instant.now()).validUntil(Instant.now().plusSeconds(1800))
+                .peakWaveHeight(1.3).peakWindSpeed(25.0).peakWindGust(35.0)
+                .peakOceanCurrent(0.2).minVisibility(5000.0).severeWeatherCode(95).build();
+        when(weatherProviderPort.getTimeWindowForecast(anyDouble(), anyDouble(), any(), any(), any()))
+                .thenReturn(safeForecast, newRedForecast);
+        var dismissed = new SafetyRuleEvaluationJpaEntity();
+        dismissed.setStatus("RESOLVED_DISMISSED");
+        dismissed.setAlertLevel("RED");
+        dismissed.setIsSafe(false);
+        var latest = new java.util.concurrent.atomic.AtomicReference<>(dismissed);
+        when(evaluationRepository.findTopBySlotIdOrderByEvaluatedAtDesc(slotId))
+                .thenAnswer(invocation -> Optional.of(latest.get()));
+        when(evaluationRepository.save(any())).thenAnswer(invocation -> {
+            SafetyRuleEvaluationJpaEntity saved = invocation.getArgument(0);
+            latest.set(saved);
+            return saved;
+        });
+
+        assertFalse(job.evaluateAndAlertSlot(slot));
+        assertEquals("RESOLVED_SAFE", latest.get().getStatus());
+        assertEquals("RESOLVED_DISMISSED", dismissed.getStatus());
+        assertTrue(job.evaluateAndAlertSlot(slot));
+        assertEquals("AWAITING_ADMIN_RESOLUTION", latest.get().getStatus());
+    }
+
     @Nested
     @DisplayName("1. Sliding Window Scheduler & Precision Tests")
     class SlidingWindowTests {

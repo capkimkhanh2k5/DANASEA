@@ -34,6 +34,9 @@ public interface JpaSafetyRuleEvaluationRepository
 
     List<SafetyRuleEvaluationJpaEntity> findBySlotId(UUID slotId);
 
+    @Query("SELECT e.slotId FROM SafetyRuleEvaluationJpaEntity e WHERE e.id = :id")
+    Optional<UUID> findSlotIdByEvaluationId(@Param("id") UUID id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM SafetyRuleEvaluationJpaEntity e WHERE e.id = :id")
     Optional<SafetyRuleEvaluationJpaEntity> findByIdForUpdate(@Param("id") UUID id);

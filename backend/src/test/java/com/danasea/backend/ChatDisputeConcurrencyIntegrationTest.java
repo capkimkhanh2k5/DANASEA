@@ -91,6 +91,7 @@ class ChatDisputeConcurrencyIntegrationTest extends BaseSecurityIntegrationTest 
     void cleanFixture() {
         jdbc.update("DELETE FROM refunds WHERE sub_order_id=?", subOrder);
         jdbc.update("DELETE FROM disputes WHERE sub_order_id=?", subOrder);
+        jdbc.update("DELETE FROM notifications WHERE related_entity_id IN (SELECT id FROM conversations WHERE master_order_id=?)", order);
         jdbc.update("DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE master_order_id=?)", order);
         jdbc.update("DELETE FROM conversations WHERE master_order_id=?", order);
         jdbc.update("DELETE FROM sub_orders WHERE id=?", subOrder);
@@ -208,6 +209,51 @@ class ChatDisputeConcurrencyIntegrationTest extends BaseSecurityIntegrationTest 
         var next = get.execute(id, null, first.get(0).sequence(), PageRequest.of(0, 1), customer);
         assertEquals(1, next.size()); assertEquals(2L, next.get(0).sequence());
         assertEquals(1, messages.countByConversationIdAndSenderIdNotAndIsReadFalse(id, customer));
+    }
+
+
+    @Test
+    void validMaximumProfileNameDoesNotBlockMessageOrNotification() {
+        UUID id = createConversation();
+        when(vendors.findById(vendorId)).thenReturn(Optional.of(vendorForChat()));
+        jdbc.update("UPDATE users SET full_name = ? WHERE id = ?", "A".repeat(255), customer);
+
+        var response = send.execute(id, new SendMessageRequest("Hello", null), customer);
+
+        assertTrue(messages.existsById(response.id()));
+        assertEquals(1, unreadChatNotifications(id));
+    }
+
+    @Test
+    void aCoalescedNotificationRemainsUnreadUntilAllIncomingMessagesAreRead() {
+        UUID id = createConversation();
+        when(vendors.findById(vendorId)).thenReturn(Optional.of(vendorForChat()));
+        send.execute(id, new SendMessageRequest("First", null), vendorUser);
+        send.execute(id, new SendMessageRequest("Second", null), vendorUser);
+        assertEquals(1, unreadChatNotifications(id));
+
+        var first = get.execute(id, null, 0L, PageRequest.of(0, 1), customer);
+
+        assertEquals(1, messages.countByConversationIdAndSenderIdNotAndIsReadFalse(id, customer));
+        assertEquals(1, unreadChatNotifications(id));
+
+        get.execute(id, null, first.getFirst().sequence(), PageRequest.of(0, 1), customer);
+
+        assertEquals(0, unreadChatNotifications(id));
+    }
+
+    private Vendor vendorForChat() {
+        var vendor = new Vendor();
+        vendor.setId(vendorId);
+        vendor.setUserId(vendorUser);
+        return vendor;
+    }
+
+    private int unreadChatNotifications(UUID conversationId) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM notifications WHERE related_entity_id = ?
+                  AND type = 'NEW_CHAT_MESSAGE' AND NOT is_read
+                """, Integer.class, conversationId);
     }
 
     @Test

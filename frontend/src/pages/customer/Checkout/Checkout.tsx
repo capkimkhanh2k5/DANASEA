@@ -17,6 +17,7 @@ import { bookingService } from "../../../services/bookingService";
 import { orderService } from "../../../services/orderService";
 import { customerDiscountService } from "../../../services/customerDiscountService";
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
+import { fetchRegularCartPrice } from "../../../services/regularCartPrice";
 import { weatherService } from "../../../services/weatherService";
 import { resolveAdvanceSafetyState, type ResolvedAdvanceSafety } from "../../../utils/weatherSafety";
 import type { DiscountCodeResponse } from "../../../types/adminDiscountCode";
@@ -96,6 +97,8 @@ interface CheckoutPaymentError {
     data?: {
       code?: string;
       errorCode?: string;
+      flashSaleId?: string;
+      slotId?: string;
       message?: string;
       missingSubOrders?: Array<{ subOrderId: string; waiverVersion?: number; contentLanguage?: string }>;
       missingWaivers?: Array<{ subOrderId: string; waiverVersion?: number; contentLanguage?: string }>;
@@ -107,7 +110,8 @@ interface HoldErrorDetail {
   kind: "active_hold" | "insufficient" | "flash_sale" | "unavailable" | "server";
   title: string;
   message: string;
-  flashSaleCode?: string;
+  flashSaleId?: string;
+  slotId?: string;
 }
 
 const FLASH_SALE_HOLD_CODES = new Set([
@@ -118,6 +122,8 @@ const FLASH_SALE_HOLD_CODES = new Set([
   "FLASH_SALE_PRICE_CHANGED",
   "FLASH_SALE_OPTION_MISMATCH",
   "FLASH_SALE_INELIGIBLE_OPTION",
+  "FLASH_SALE_NOT_FOUND",
+  "INVALID_FLASH_SALE_PRICE",
 ]);
 
 function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
@@ -137,10 +143,11 @@ function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
     };
   }
   if (FLASH_SALE_HOLD_CODES.has(code)) {
+    const affectedItem = { flashSaleId: response?.data?.flashSaleId, slotId: response?.data?.slotId };
     if (code === "FLASH_SALE_USER_LIMIT_EXCEEDED") {
       return {
         kind: "flash_sale",
-        flashSaleCode: code,
+        ...affectedItem,
         title: isEn
           ? "You have reached your Flash Sale limit"
           : "Bạn đã dùng hết lượt ưu đãi Flash Sale",
@@ -152,7 +159,7 @@ function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
     if (code === "FLASH_SALE_QUOTA_EXHAUSTED" || code === "FLASH_SALE_BUDGET_EXHAUSTED") {
       return {
         kind: "flash_sale",
-        flashSaleCode: code,
+        ...affectedItem,
         title: isEn
           ? "Flash Sale spots have sold out"
           : "Ưu đãi Flash Sale đã hết suất",
@@ -163,13 +170,20 @@ function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
     }
     return {
       kind: "flash_sale",
-      flashSaleCode: code,
+      ...affectedItem,
       title: isEn
         ? "Flash Sale promotion is no longer available"
         : "Ưu đãi Flash Sale không còn áp dụng",
       message: isEn
         ? "This Flash Sale offer has ended or its price has changed. You can continue booking at the regular price."
         : "Chương trình Flash Sale đã kết thúc hoặc giá vừa được cập nhật. Bạn có thể tiếp tục đặt dịch vụ này với giá gốc.",
+    };
+  }
+  if (code === "SLOT_NOT_AVAILABLE" || code === "DEPARTURE_CANCELLED_FOR_WEATHER") {
+    return {
+      kind: "unavailable",
+      title: isEn ? "This departure slot is no longer available" : "Suất khởi hành không còn khả dụng",
+      message: extractErrorMessage(err, isEn ? "Choose another departure." : "Vui lòng chọn ca khởi hành khác."),
     };
   }
   if (code === "INSUFFICIENT_INVENTORY" || status === 409) {
@@ -184,7 +198,6 @@ function resolveHoldError(err: unknown, isEn: boolean): HoldErrorDetail {
     };
   }
   if (
-    code === "SLOT_NOT_AVAILABLE" ||
     code === "INVALID_BOOKING_STATE" ||
     (status !== undefined && status >= 400 && status < 500)
   ) {
@@ -259,7 +272,16 @@ function CheckoutSession() {
   const [bookingHold, setBookingHold] = useState<BookingHoldResponse | null>(null);
   const [bookingLoadFailed, setBookingLoadFailed] = useState<string | null>(null);
   const [holdErrorDetail, setHoldErrorDetail] = useState<HoldErrorDetail | null>(null);
+  const [departureCancelled, setDepartureCancelled] = useState(false);
   const [switchingToRegularPrice, setSwitchingToRegularPrice] = useState(false);
+  const recoverableFlashItems = useMemo(() => {
+    if (holdErrorDetail?.kind !== "flash_sale") return [];
+    const flashItems = cartItems.filter((item) => Boolean(item.flashSaleId));
+    const { flashSaleId, slotId } = holdErrorDetail;
+    return flashSaleId
+      ? flashItems.filter((item) => item.flashSaleId === flashSaleId && (!slotId || item.slotId === slotId))
+      : flashItems.length === 1 ? flashItems : [];
+  }, [cartItems, holdErrorDetail]);
   const [holdServiceNames, setHoldServiceNames] = useState<Record<string, string>>({});
   const [waiverPreviews, setWaiverPreviews] = useState<Array<{ serviceId: string; title: string; content: string }>>([]);
 
@@ -536,6 +558,7 @@ function CheckoutSession() {
     setResumeUnavailable(false);
     setBookingLoadFailed(null);
     setHoldErrorDetail(null);
+    setDepartureCancelled(false);
     setBookingHold(null);
     setPaymentError(null);
     setAttempt((value) => value + 1);
@@ -590,7 +613,8 @@ function CheckoutSession() {
   }, [isAuthenticated, pendingOrderId, isBookingMode, pendingOrderKey]);
   const holdRequest = useRef<{ attempt: number; customer?: string; request: Promise<BookingHoldResponse> } | null>(null);
   const phase = bookingLoadFailed ? 'failed' : holdState(bookingHold, now);
-  const canSubmit = isAuthenticated && !isHoldExpired && (Boolean(pendingOrderId) || phase === 'ready');
+  const canSubmit = isAuthenticated && !isHoldExpired && !departureCancelled
+    && (Boolean(pendingOrderId) || phase === 'ready');
   const showWaiverError = submitAttempted && !waiverAccepted;
 
   useEffect(() => {
@@ -1072,6 +1096,9 @@ function CheckoutSession() {
           savePendingOrder(pendingOrderKey, null);
           setResumeUnavailable(true);
         }
+        if (code === "DEPARTURE_CANCELLED_FOR_WEATHER") {
+          setDepartureCancelled(true);
+        }
         setIsProcessingPayment(false);
         setPaymentError(error.response?.data?.message || (isEn ? "Failed to initialize payment transaction. Please check your connection and retry." : "Không thể khởi tạo giao dịch thanh toán. Vui lòng kiểm tra lại kết nối và thử lại."));
         return;
@@ -1196,7 +1223,7 @@ function CheckoutSession() {
                         </div>
                         <p className="leading-relaxed pl-6">{detail.message}</p>
                         <div className="flex flex-wrap items-center gap-2 pl-6 pt-1">
-                          {detail.kind === "flash_sale" && !isBookingMode && (
+                          {detail.kind === "flash_sale" && !isBookingMode && recoverableFlashItems.length > 0 && (
                             <button
                               type="button"
                               disabled={switchingToRegularPrice}
@@ -1204,31 +1231,17 @@ function CheckoutSession() {
                                 if (switchingToRegularPrice) return;
                                 setSwitchingToRegularPrice(true);
                                 try {
-                                  saveHoldId(holdSessionKey, null);
-                                  const flashItems = cartItems.filter((ci) => Boolean(ci.flashSaleId));
                                   const store = useCartStore.getState();
-                                  for (const ci of flashItems) {
-                                    let regularPrice =
-                                      ci.originalUnitPrice && ci.originalUnitPrice > ci.unitPrice
-                                        ? ci.originalUnitPrice
-                                        : undefined;
-                                    if (!regularPrice) {
-                                      try {
-                                        const svc = await serviceCatalogService.getServiceDetail(ci.serviceId);
-                                        const opt = ci.optionId
-                                          ? svc.options?.find((o) => o.id === ci.optionId)
-                                          : svc.options?.[0];
-                                        regularPrice = opt?.price ?? svc.price ?? ci.unitPrice;
-                                      } catch {
-                                        regularPrice = ci.unitPrice;
-                                      }
-                                    }
-                                    store.updateCartItem(ci.id, {
-                                      flashSaleId: undefined,
-                                      unitPrice: regularPrice ?? ci.unitPrice,
-                                      originalUnitPrice: undefined,
-                                    });
-                                  }
+                                  const prices = await Promise.all(recoverableFlashItems.map(async (item) => [
+                                    item.id,
+                                    { flashSaleId: item.flashSaleId!, unitPrice: await fetchRegularCartPrice(item) },
+                                  ] as const));
+                                  saveHoldId(holdSessionKey, null);
+                                  store.applyRegularPrices(store.activeScope, new Map(prices));
+                                } catch {
+                                  toast.error(isEn
+                                    ? "Could not verify the regular price. Please try again."
+                                    : "Chưa xác minh được giá gốc. Vui lòng thử lại.");
                                 } finally {
                                   setSwitchingToRegularPrice(false);
                                 }
@@ -1842,7 +1855,7 @@ function CheckoutSession() {
                           navigate(isBookingMode ? '/explore' : '/cart');
                         })();
                       }}
-                      className="w-full py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
+                      className="w-full py-2 rounded-xl text-xs font-semibold text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {isEn ? "Release hold & go back" : "Hủy giữ chỗ & quay lại"}
                     </button>

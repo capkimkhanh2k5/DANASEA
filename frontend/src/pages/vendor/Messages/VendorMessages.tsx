@@ -61,11 +61,13 @@ function getCustomerInitials(label: string): string {
 
 export function VendorMessages() {
   const { user } = useAuthStore();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const convIdQuery = searchParams.get('convId');
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
-  const [activeConvId, setActiveConvId] = useState<string | null>(() => convIdQuery);
+  const [defaultConvId, setDefaultConvId] = useState<string | null>(null);
+  const activeConvId = convIdQuery ?? defaultConvId;
   const [messages, setMessages] = useState<MessageItem[]>([]);
+  const activeMessages = messages.filter((message) => message.conversationId === activeConvId);
   const [inputMessage, setInputMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -81,6 +83,8 @@ export function VendorMessages() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const activeConvIdRef = useRef<string | null>(activeConvId);
+  const conversationRequest = useRef(0);
+  const cancelConversationRequest = useCallback(() => { conversationRequest.current++; }, []);
   const ordersByMasterIdRef = useRef<Record<string, VendorSubOrderDto[]>>({});
   const enrichedOrderIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -103,19 +107,14 @@ export function VendorMessages() {
 
   // Load Vendor Conversations & enrich real customer names + order details via /vendor/sub-orders/{id}
   const loadConversations = useCallback(async (silent = false) => {
+    const request = ++conversationRequest.current;
     try {
       if (!silent) setLoading(true);
       setLoadError(null);
-      const convRes = await communicationService.getConversations(0, 50);
-
-      const items = convRes.content || [];
+      const items = await communicationService.listWithTarget(convIdQuery);
+      if (request !== conversationRequest.current) return;
       setConversations(items);
-      setActiveConvId((prev) => {
-        if (convIdQuery && items.some((i) => i.id === convIdQuery)) {
-          return convIdQuery;
-        }
-        return prev ?? (items.length > 0 ? items[0].id : null);
-      });
+      setDefaultConvId((prev) => prev ?? items[0]?.id ?? null);
 
       const neededMasterIds = new Set(
         items
@@ -192,20 +191,14 @@ export function VendorMessages() {
         }
       }
     } catch {
-      if (!silent) {
+      if (!silent && request === conversationRequest.current) {
         setConversations([]);
         setLoadError('Không thể tải danh sách hội thoại. Vui lòng thử lại.');
       }
     } finally {
-      if (!silent) setLoading(false);
+      if (request === conversationRequest.current) setLoading(false);
     }
   }, [convIdQuery]);
-
-  useEffect(() => {
-    if (convIdQuery && conversations.some((c) => c.id === convIdQuery)) {
-      setActiveConvId(convIdQuery);
-    }
-  }, [convIdQuery, conversations]);
 
   useEffect(() => {
     void loadConversations(false);
@@ -237,9 +230,14 @@ export function VendorMessages() {
       if (!knownConv) {
         void loadConversations(true);
       }
-      if (incoming.conversationId === activeConvIdRef.current) {
+      if (incoming.conversationId === activeConvIdRef.current && !document.hidden) {
         lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(incoming.sequence) || 0);
         setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+        if (incoming.senderId !== user?.id) {
+          void communicationService.markMessageRead(incoming.conversationId, incoming.id).then(() => {
+            window.dispatchEvent(new CustomEvent('danasea:vendor-messages-read'));
+          }).catch(() => {});
+        }
       }
     });
 
@@ -248,11 +246,12 @@ export function VendorMessages() {
     });
 
     return () => {
+      cancelConversationRequest();
       clearInterval(interval);
       unsubChat();
       unsubConnected();
     };
-  }, [loadConversations, user?.id]);
+  }, [loadConversations, user?.id, cancelConversationRequest]);
 
   // Load message history (supports incremental delta via afterSequence and guards stale switches)
   const loadMessages = useCallback(async (convId: string, incremental = false) => {
@@ -279,17 +278,7 @@ export function VendorMessages() {
         return;
       }
 
-      const collected: MessageItem[] = [];
-      let page = 0;
-      const PAGE_SIZE = 50;
-      while (page < 50) {
-        const chunk = await communicationService.getMessages(convId, { page, size: PAGE_SIZE });
-        if (activeConvIdRef.current !== convId) return;
-        if (!Array.isArray(chunk) || chunk.length === 0) break;
-        collected.push(...chunk);
-        if (chunk.length < PAGE_SIZE) break;
-        page += 1;
-      }
+      const collected = await communicationService.getMessageHistory(convId);
       if (activeConvIdRef.current !== convId) return;
       setMessages(collected);
       setConversations((prev) =>
@@ -526,16 +515,18 @@ export function VendorMessages() {
               const timeStr = formatMessageTime(conv.lastMessage?.createdAt || conv.updatedAt);
 
               return (
-                <div
+                <button
                   key={conv.id}
+                  type="button"
+                  aria-pressed={isActive}
                   onClick={() => {
-                    setActiveConvId(conv.id);
-                    loadMessages(conv.id);
-                    setConversations((prev) =>
-                      prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c))
-                    );
+                    setSearchParams((previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.set('convId', conv.id);
+                      return next;
+                    });
                   }}
-                  className={`p-3 rounded-xl cursor-pointer transition-colors flex items-center gap-3 border ${
+                  className={`w-full p-3 text-left rounded-xl cursor-pointer transition-colors flex items-center gap-3 border ${
                     isActive
                       ? 'bg-white border-slate-200'
                       : 'border-transparent hover:bg-white hover:border-slate-100'
@@ -572,7 +563,7 @@ export function VendorMessages() {
                       {conv.unreadCount}
                     </span>
                   ) : null}
-                </div>
+                </button>
               );
             })
           )}
@@ -628,7 +619,7 @@ export function VendorMessages() {
               ref={chatScrollContainerRef} 
               className="flex-1 overflow-y-auto min-h-0 w-full overscroll-contain p-6 flex flex-col gap-3 bg-white"
             >
-              {messages.length === 0 ? (
+              {activeMessages.length === 0 ? (
                 <div className="my-auto flex flex-col items-center justify-center py-12 text-center select-none">
                   <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-600 mb-3 shadow-2xs">
                     <MessageSquare className="w-6 h-6" strokeWidth={1.75} />
@@ -641,7 +632,7 @@ export function VendorMessages() {
                   </p>
                 </div>
               ) : (
-                messages.map((m) => {
+                activeMessages.map((m) => {
                   const isVendor = m.senderId === user?.id;
                   const { attachment, text: displayContent } = parseMessageAttachment(m.content);
                   const isLikeEmoji = !attachment && displayContent === '\u{1F44D}'; // taste-skill-ignore

@@ -30,6 +30,7 @@ public class NotificationJpaEntity extends BaseJpaEntity {
     @Enumerated(EnumType.STRING)
     private NotificationChannel channel;
 
+    @Column(columnDefinition = "TEXT")
     private String title;
 
     @Column(columnDefinition = "TEXT")

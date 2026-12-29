@@ -3,6 +3,7 @@ package com.danasea.backend.modules.communication.application.usecases;
 import com.danasea.backend.modules.communication.application.dtos.ConversationResponse;
 import com.danasea.backend.modules.communication.application.dtos.MessageResponse;
 import com.danasea.backend.modules.communication.application.mappers.CommunicationMapper;
+import com.danasea.backend.modules.communication.domain.exceptions.ConversationNotFoundException;
 import com.danasea.backend.modules.communication.domain.exceptions.UnauthorizedChatAccessException;
 import com.danasea.backend.modules.communication.infrastructure.persistence.entities.ConversationJpaEntity;
 import com.danasea.backend.modules.communication.infrastructure.persistence.repositories.JpaConversationRepository;
@@ -49,12 +50,27 @@ public class GetConversationsUseCase {
             page = conversationRepository.findByCustomerId(currentUserId, pageable);
         }
 
-        return page.map(conv -> {
-            MessageResponse lastMessage = messageRepository.findFirstByConversationIdOrderBySequenceDesc(conv.getId())
-                    .map(CommunicationMapper::toMessageResponse)
-                    .orElse(null);
-            long unreadCount = messageRepository.countByConversationIdAndSenderIdNotAndIsReadFalse(conv.getId(), currentUserId);
-            return CommunicationMapper.toConversationResponse(conv, lastMessage, unreadCount);
-        });
+        return page.map(conv -> toResponse(conv, currentUserId));
+    }
+
+    @Transactional(readOnly = true)
+    public ConversationResponse get(UUID conversationId, UUID currentUserId) {
+        ConversationJpaEntity conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new ConversationNotFoundException(conversationId));
+        boolean participant = currentUserId.equals(conversation.getCustomerId())
+                || vendorInternalApi.findByUserId(currentUserId)
+                        .map(Vendor::getId).filter(conversation.getVendorId()::equals).isPresent();
+        if (!participant) {
+            throw new UnauthorizedChatAccessException("User is not a participant of this conversation");
+        }
+        return toResponse(conversation, currentUserId);
+    }
+
+    private ConversationResponse toResponse(ConversationJpaEntity conversation, UUID currentUserId) {
+        MessageResponse lastMessage = messageRepository.findFirstByConversationIdOrderBySequenceDesc(conversation.getId())
+                .map(CommunicationMapper::toMessageResponse)
+                .orElse(null);
+        long unreadCount = messageRepository.countByConversationIdAndSenderIdNotAndIsReadFalse(conversation.getId(), currentUserId);
+        return CommunicationMapper.toConversationResponse(conversation, lastMessage, unreadCount);
     }
 }

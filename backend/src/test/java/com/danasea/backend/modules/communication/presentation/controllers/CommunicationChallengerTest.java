@@ -134,7 +134,8 @@ class CommunicationChallengerTest {
                 createOrGetConversationUseCase,
                 getConversationsUseCase,
                 getMessagesUseCase,
-                sendMessageUseCase
+                sendMessageUseCase,
+                org.mockito.Mockito.mock(MarkMessagesAsReadUseCase.class)
         );
 
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
@@ -190,6 +191,7 @@ class CommunicationChallengerTest {
         void sequencePollingReturnsSequenceAndRejectsInvalidParameters() throws Exception {
             mockSecurityUser(customerId, "ROLE_CUSTOMER");
             when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
             when(vendorInternalApi.findByUserId(customerId)).thenReturn(Optional.empty());
             MessageJpaEntity message = MessageJpaEntity.builder().conversationId(conversationId)
                     .senderId(vendorUserId).content("Next message").sequence(2L).isRead(false).build();
@@ -229,6 +231,7 @@ class CommunicationChallengerTest {
             m3.setCreatedAt(t3);
 
             when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
             when(vendorInternalApi.findByUserId(customerId)).thenReturn(Optional.empty());
 
             when(messageRepository.findByConversationIdAndCreatedAtGreaterThanOrderBySequenceAsc(eq(conversationId), eq(t1), any(Pageable.class)))
@@ -266,6 +269,7 @@ class CommunicationChallengerTest {
             mockSecurityUser(customerId, "ROLE_CUSTOMER");
 
             when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
             when(vendorInternalApi.findByUserId(customerId)).thenReturn(Optional.empty());
 
             MessageJpaEntity newMsg = MessageJpaEntity.builder()
@@ -295,6 +299,7 @@ class CommunicationChallengerTest {
         @DisplayName("Adversarial: Counterparty message is marked read in DB and returned as isRead=true for recipient")
         void recipientFetches_IncomingMessagesMarkedRead() {
             when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
             when(vendorInternalApi.findByUserId(customerId)).thenReturn(Optional.empty());
 
             MessageJpaEntity vendorMsg = MessageJpaEntity.builder()
@@ -321,6 +326,7 @@ class CommunicationChallengerTest {
             vendor.setUserId(vendorUserId);
 
             when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
             when(vendorInternalApi.findByUserId(vendorUserId)).thenReturn(Optional.of(vendor));
 
             MessageJpaEntity vendorOwnMsg = MessageJpaEntity.builder()
@@ -346,6 +352,7 @@ class CommunicationChallengerTest {
             vendor.setUserId(vendorUserId);
 
             when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
             when(vendorInternalApi.findByUserId(vendorUserId)).thenReturn(Optional.of(vendor));
 
             MessageJpaEntity vendorMsgNowRead = MessageJpaEntity.builder()

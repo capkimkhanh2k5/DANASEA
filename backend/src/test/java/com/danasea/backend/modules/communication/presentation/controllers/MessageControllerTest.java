@@ -6,6 +6,7 @@ import com.danasea.backend.modules.communication.application.usecases.CreateOrGe
 import com.danasea.backend.modules.communication.application.usecases.GetConversationsUseCase;
 import com.danasea.backend.modules.communication.application.usecases.GetMessagesUseCase;
 import com.danasea.backend.modules.communication.application.usecases.SendMessageUseCase;
+import com.danasea.backend.modules.communication.application.usecases.MarkMessagesAsReadUseCase;
 import com.danasea.backend.modules.communication.presentation.handlers.CommunicationExceptionHandler;
 import com.danasea.backend.shared.i18n.LocalizedMessageService;
 import com.danasea.backend.shared.presentation.GlobalExceptionHandler;
@@ -72,7 +73,8 @@ class MessageControllerTest {
                 createOrGetConversationUseCase,
                 getConversationsUseCase,
                 getMessagesUseCase,
-                sendMessageUseCase
+                sendMessageUseCase,
+                org.mockito.Mockito.mock(MarkMessagesAsReadUseCase.class)
         );
 
         mockMvc = MockMvcBuilders.standaloneSetup(controller)

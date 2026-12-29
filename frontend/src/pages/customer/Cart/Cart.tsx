@@ -9,6 +9,7 @@ import { buildUnauthenticatedAuthState } from "../../../services/sessionEvents";
 import { toast } from "../../../store/useToastStore";
 import { bookingService } from "../../../services/bookingService";
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
+import { fetchRegularCartPrice } from "../../../services/regularCartPrice";
 import type { BookingDetailResponse } from "../../../types/booking";
 import type { PublicFlashSaleOfferDto } from "../../../types/service";
 import {
@@ -39,7 +40,7 @@ export function Cart() {
   const { language } = useLanguageStore();
   const isEn = language === 'en';
   const { isAuthenticated, accessToken } = useAuthStore();
-  const { items, removeItem, removeExpiredItems, updateQuantity, updateCartItem } = useCartStore();
+  const { items, removeItem, removeExpiredItems, updateQuantity } = useCartStore();
 
   const [activeHolds, setActiveHolds] = useState<BookingDetailResponse[]>([]);
   const [cancellingHoldId, setCancellingHoldId] = useState<string | null>(null);
@@ -188,7 +189,7 @@ export function Cart() {
 
   const [localizedServicesState, setLocalizedServicesState] = useState<{
     key: string;
-    services: Record<string, { name: string; thumbnailUrl?: string; address?: string; price?: number; flashSales?: PublicFlashSaleOfferDto[] }>;
+    services: Record<string, { name: string; thumbnailUrl?: string; address?: string; flashSales?: PublicFlashSaleOfferDto[] }>;
   }>({ key: '', services: {} });
 
   useEffect(() => {
@@ -198,7 +199,7 @@ export function Cart() {
     const ids = cartServiceIdsKey.split(',');
 
     async function loadLocalizedServiceMetadata() {
-      const nextServices: Record<string, { name: string; thumbnailUrl?: string; address?: string; price?: number; flashSales?: PublicFlashSaleOfferDto[] }> = {};
+      const nextServices: Record<string, { name: string; thumbnailUrl?: string; address?: string; flashSales?: PublicFlashSaleOfferDto[] }> = {};
       for (let i = 0; active && i < ids.length; i += 50) {
         const batch = ids.slice(i, i + 50);
         const page = await serviceCatalogService.getServices({ ids: batch, size: batch.length }).catch(() => null);
@@ -208,7 +209,6 @@ export function Cart() {
               name: (isEn && svc.nameEn) || svc.name,
               thumbnailUrl: svc.primaryImageUrl,
               address: svc.address,
-              price: svc.price,
               flashSales: svc.flashSales,
             };
           }
@@ -241,34 +241,18 @@ export function Cart() {
   }, [validItems]);
 
   const switchCartItemToRegularPrice = useCallback(
-    async (item: CartItem, fallbackPrice?: number) => {
-      let regularPrice =
-        item.originalUnitPrice && item.originalUnitPrice > item.unitPrice
-          ? item.originalUnitPrice
-          : fallbackPrice;
-      if (!regularPrice || regularPrice <= item.unitPrice) {
-        try {
-          const detail = await serviceCatalogService.getServiceDetail(item.serviceId);
-          const matchedOpt = item.optionId
-            ? detail.options?.find((opt) => opt.id === item.optionId)
-            : detail.options?.[0];
-          regularPrice = matchedOpt?.price ?? detail.price ?? item.unitPrice;
-        } catch {
-          regularPrice = regularPrice ?? item.unitPrice;
-        }
+    async (item: CartItem) => {
+      if (!item.flashSaleId) return;
+      const { activeScope, applyRegularPrices } = useCartStore.getState();
+      try {
+        const unitPrice = await fetchRegularCartPrice(item);
+        applyRegularPrices(activeScope, new Map([[item.id, { flashSaleId: item.flashSaleId, unitPrice }]]));
+        toast.success(isEn ? 'Switched item to regular price.' : 'Đã chuyển mục này sang áp dụng giá gốc.');
+      } catch {
+        toast.error(isEn ? 'Could not verify the regular price. Please try again.' : 'Chưa xác minh được giá gốc. Vui lòng thử lại.');
       }
-      updateCartItem(item.id, {
-        flashSaleId: undefined,
-        unitPrice: regularPrice ?? item.unitPrice,
-        originalUnitPrice: undefined,
-      });
-      toast.success(
-        isEn
-          ? 'Switched item to regular price.'
-          : 'Đã chuyển mục này sang áp dụng giá gốc.'
-      );
     },
-    [isEn, updateCartItem]
+    [isEn]
   );
 
   const handleCheckout = () => {
@@ -314,8 +298,6 @@ export function Cart() {
     );
     const showFlashSaleWarning =
       !lockedByHold && !isExpired && (isFlashUserExhausted || isFlashUserLimitExceeded || isFlashSaleSoldOut);
-    const fallbackRegularPrice =
-      matchedFlashOffer?.originalPrice ?? serviceMeta?.price ?? item.originalUnitPrice;
 
     return (
       <article
@@ -414,7 +396,7 @@ export function Cart() {
                 )}
                 <button
                   type="button"
-                  onClick={() => void switchCartItemToRegularPrice(item, fallbackRegularPrice)}
+                  onClick={() => void switchCartItemToRegularPrice(item)}
                   className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   {isEn ? 'Switch to regular price' : 'Chuyển sang giá gốc'}

@@ -69,6 +69,10 @@ public class VendorDepartureCancellation {
             }
             return existing.getFirst();
         }
+        if (slot.isWeatherCancelled()) {
+            throw new ApiConflictException("DEPARTURE_CANCELLATION_CONFLICT",
+                    "Departure was already cancelled for weather safety.");
+        }
         if (!slot.getDate().atTime(slot.getStartTime()).isAfter(LocalDateTime.now(Booking.VIETNAM_ZONE))
                 && !isIncident) {
             throw new ApiConflictException("DEPARTURE_CANCELLATION_CONFLICT",

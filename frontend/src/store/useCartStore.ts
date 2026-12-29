@@ -104,6 +104,7 @@ interface CartState {
   toastTimestamp: number;
   addItem: (item: Omit<CartItem, 'id'>) => void;
   updateCartItem: (id: string, updatedData: Partial<Omit<CartItem, 'id'>>) => void;
+  applyRegularPrices: (scope: string, prices: ReadonlyMap<string, { flashSaleId: string; unitPrice: number }>) => void;
   removeItem: (id: string) => void;
   removeExpiredItems: () => void;
   updateQuantity: (id: string, quantity: number) => void;
@@ -250,6 +251,17 @@ export const useCartStore = create<CartState>()(
         const nextItems = state.items.map((item) =>
           item.id === id ? { ...item, ...updatedData } : item
         );
+        return withScopedItems(state, nextItems);
+      }),
+
+      applyRegularPrices: (scope, prices) => set((state) => {
+        if (scope !== state.activeScope) return state;
+        const nextItems = state.items.map((item) => {
+          const price = prices.get(item.id);
+          return price && item.flashSaleId === price.flashSaleId
+            ? { ...item, flashSaleId: undefined, originalUnitPrice: undefined, unitPrice: price.unitPrice }
+            : item;
+        });
         return withScopedItems(state, nextItems);
       }),
 

@@ -174,6 +174,7 @@ class CatalogRepository {
             (option) => CatalogOption(
               id: option['id'] as String,
               name: option['name'] as String,
+              price: num.tryParse(option['price']?.toString() ?? ''),
             ),
           )
           .toList(),

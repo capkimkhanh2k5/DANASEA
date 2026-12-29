@@ -391,10 +391,10 @@ export function Header() {
           ? `/inbox?tab=messages&convId=${encodeURIComponent(notif.relatedEntityId)}`
           : '/inbox?tab=messages'
       );
-    } else {
-      setSelectedNotif(notif);
-      setAccountMenuView('detail');
+      return;
     }
+    setSelectedNotif(notif);
+    setAccountMenuView('detail');
 
     if (!notif.isRead) {
       try {
@@ -907,7 +907,7 @@ export function Header() {
                           setShowAccountMenu(false);
                           void logoutSession();
                         }}
-                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-rose-600 hover:bg-rose-50/60 transition-colors text-xs font-medium cursor-pointer"
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-rose-700 hover:bg-rose-50/60 transition-colors text-xs font-medium cursor-pointer"
                       >
                         <LogOut className="w-3.5 h-3.5 shrink-0" />
                         <span>{language === 'en' ? 'Sign Out' : 'Đăng xuất'}</span>

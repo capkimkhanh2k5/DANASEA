@@ -361,6 +361,7 @@ class CommunicationUseCaseTest {
         @DisplayName("Participant fetches messages and counterparty unread messages are marked read")
         void participantFetchesMessages_MarksAsRead() {
             when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
             when(vendorInternalApi.findByUserId(customerId)).thenReturn(Optional.empty());
 
             MessageJpaEntity msgFromVendor = MessageJpaEntity.builder()
@@ -388,6 +389,7 @@ class CommunicationUseCaseTest {
         @DisplayName("Polling with after returns filtered messages")
         void pollingWithAfter_ReturnsFilteredMessages() {
             when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
             when(vendorInternalApi.findByUserId(customerId)).thenReturn(Optional.empty());
 
             OffsetDateTime after = OffsetDateTime.now().minusMinutes(5);
@@ -650,7 +652,7 @@ class CommunicationUseCaseTest {
             chatNotif.setRelatedEntityId(conversationId);
             chatNotif.setIsRead(false);
 
-            when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
+            when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
             when(vendorInternalApi.findByUserId(customerId)).thenReturn(Optional.empty());
             when(notificationRepository.findByUserIdAndTypeAndRelatedEntityTypeAndRelatedEntityIdAndIsReadFalse(
                     customerId, "NEW_CHAT_MESSAGE", "CONVERSATION", conversationId))

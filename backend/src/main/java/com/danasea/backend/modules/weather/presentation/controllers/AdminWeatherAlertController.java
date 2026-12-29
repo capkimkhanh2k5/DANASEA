@@ -12,6 +12,7 @@ import com.danasea.backend.modules.service.infrastructure.persistence.repositori
 import com.danasea.backend.modules.weather.application.services.WeatherBookingCancellationService;
 import com.danasea.backend.modules.weather.application.services.WeatherSafetyMessageRenderer;
 import com.danasea.backend.modules.weather.domain.services.WeatherRuleEngine;
+import com.danasea.backend.modules.weather.infrastructure.persistence.WeatherSlotLock;
 import com.danasea.backend.modules.weather.infrastructure.persistence.entities.SafetyRuleEvaluationJpaEntity;
 import com.danasea.backend.modules.weather.infrastructure.persistence.repositories.JpaSafetyRuleEvaluationRepository;
 import com.danasea.backend.shared.i18n.SupportedLanguage;
@@ -30,6 +31,7 @@ import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,6 +41,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @Slf4j
 @RestController
@@ -55,6 +58,8 @@ public class AdminWeatherAlertController {
     private WeatherBookingCancellationService weatherCancellation;
     @Autowired(required = false)
     private WeatherSafetyMessageRenderer weatherSafetyMessageRenderer;
+    @Autowired
+    private WeatherSlotLock weatherSlotLock;
 
     private final JpaSubOrderRepository subOrderRepository;
     private final JpaRefundRepository refundRepository;
@@ -241,10 +246,14 @@ public class AdminWeatherAlertController {
             throw new IllegalArgumentException("Resolution action must be CANCEL_AND_REFUND or DISMISSED.");
         }
 
+        if (weatherSlotLock != null) {
+            evaluationRepository.findSlotIdByEvaluationId(evaluationId).ifPresent(weatherSlotLock::acquire);
+        }
         SafetyRuleEvaluationJpaEntity alert = evaluationRepository.findByIdForUpdate(evaluationId)
                 .orElseThrow(() -> new IllegalArgumentException("Weather alert not found with ID: " + evaluationId));
 
-        if (alert.getStatus() != null && alert.getStatus().startsWith("RESOLVED_")) {
+        if ("AUTO_CANCELLED_FOR_SAFETY".equals(alert.getStatus())
+                || (alert.getStatus() != null && alert.getStatus().startsWith("RESOLVED_"))) {
             return ResponseEntity.ok(Map.of(
                     "status", alert.getStatus(),
                     "evaluationId", evaluationId,
@@ -256,10 +265,12 @@ public class AdminWeatherAlertController {
 
         if ("CANCEL_AND_REFUND".equals(action)) {
             if (alert.getSlotId() != null) {
+                if (!weatherCancellation.closeDeparture(alert.getSlotId())) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "Ca chạy đã được hủy bởi một luồng xử lý khác.");
+                }
                 for (var subOrder : subOrderRepository.findBySlotId(alert.getSlotId())) {
                     if (weatherCancellation.cancel(subOrder.getId(), alert.getSlotId(), evaluationId)) refundedCount++;
                 }
-                slotRepository.closeForWeather(alert.getSlotId());
             }
 
             // Mark alert as resolved
@@ -276,6 +287,10 @@ public class AdminWeatherAlertController {
                     "refundRequestsCount", refundedCount,
                     "message", "Đã hủy các đơn bị ảnh hưởng và tạo yêu cầu hoàn tiền 100% chờ đối tác xử lý."));
         } else {
+            if (alert.getSlotId() != null && slotRepository.findById(alert.getSlotId())
+                    .map(ServiceSlotJpaEntity::isWeatherCancelled).orElse(false)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ca chạy đã hủy do thời tiết. Hãy hoàn tất xử lý hoàn tiền.");
+            }
             // Dismiss alert: Tách trạng thái xử lý khỏi đánh giá an toàn, KHÔNG đặt isSafe=true
             alert.setStatus("RESOLVED_DISMISSED");
             alert.setWarningMessage("Admin đã bỏ qua cảnh báo (giữ nguyên trạng thái đánh giá khí tượng)." + noteSuffix);
@@ -308,6 +323,14 @@ public class AdminWeatherAlertController {
                 return "Đã hủy ca chạy và hoàn tiền 100% do thời tiết xấu." + noteSuffix;
             }
             return "Admin đã bỏ qua cảnh báo (giữ nguyên trạng thái đánh giá khí tượng)." + noteSuffix;
+        }
+        if ("AUTO_CANCELLED_FOR_SAFETY".equals(alert.getStatus()) && raw != null
+                && raw.startsWith("[AUTO-CANCELLED FOR SAFETY]")) {
+            return "Ca chạy đã được tự động hủy do cảnh báo thời tiết đỏ chưa được xử lý.";
+        }
+        if ("RESOLVED_SAFE".equals(alert.getStatus()) && raw != null
+                && raw.startsWith("Weather conditions have improved")) {
+            return "Điều kiện thời tiết đã trở lại mức an toàn.";
         }
         if (alert.getStatus() != null
                 && (alert.getStatus().startsWith("RESOLVED_") || "AUTO_CANCELLED_FOR_SAFETY".equals(alert.getStatus()))
