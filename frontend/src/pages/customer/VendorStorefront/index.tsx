@@ -8,6 +8,7 @@ import {
 } from '../../../services/serviceCatalogService';
 import type { ServiceSummaryDto } from '../../../types/service';
 import { useLanguageStore } from '../../../store/useLanguageStore';
+import { useAuthStore } from '../../../store/useAuthStore';
 import { SEOHead } from '../../../components/common/SEOHead';
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from '../../../utils/imageOptimizer';
 import { getTourUrl } from '../../../utils/seo';
@@ -22,6 +23,7 @@ const PAGE_SIZE = 12;
 export function VendorStorefront() {
   const { vendorId } = useParams<{ vendorId: string }>();
   const { language } = useLanguageStore();
+  const customerId = useAuthStore((state) => state.user?.id);
   const isEn = language === 'en';
 
   const [vendor, setVendor] = useState<PublicVendorProfileDto | null>(null);
@@ -68,7 +70,7 @@ export function VendorStorefront() {
       flashSaleService.getActiveFlashSales().catch(() => [] as ActiveFlashSaleItem[]),
     ])
       .then(([profileRes, servicesRes, flashRes]) => {
-        if (!active) return;
+        if (!active || customerId !== useAuthStore.getState().user?.id) return;
         setVendor(profileRes);
         setServices(servicesRes.content || []);
         setActiveFlashSales((flashRes || []).filter((fs) => isFlashSaleActive(fs.endTime)));
@@ -93,7 +95,7 @@ export function VendorStorefront() {
     return () => {
       active = false;
     };
-  }, [vendorId, sortBy, page, isEn, reloadNonce]);
+  }, [vendorId, sortBy, page, isEn, reloadNonce, customerId]);
 
   if (!isLoading && notFound) return <NotFoundPage resource="storefront" />;
 

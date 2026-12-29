@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { getFlashSaleQuantityLimit } from '../utils/servicePromotion';
 
 export interface ActiveFlashSaleBackendPayload {
   flashSaleId: string;
@@ -49,7 +50,7 @@ export const flashSaleService = {
   getActiveFlashSales: async (): Promise<ActiveFlashSaleItem[]> => {
     const response = await apiClient.get<ActiveFlashSaleBackendPayload[]>('/flash-sales/active');
     const rawItems = response.data || [];
-    return rawItems.map((item) => {
+    return rawItems.filter((item) => getFlashSaleQuantityLimit(item) > 0).map((item) => {
       const remainingQuota = Math.max(0, item.remainingQuota ?? 0);
       const totalQuota = Math.max(remainingQuota, item.totalQuota ?? remainingQuota);
       const stockSold = Math.max(0, totalQuota - remainingQuota);

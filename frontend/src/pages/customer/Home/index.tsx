@@ -19,7 +19,7 @@ import type { ActiveFlashSaleItem } from "../../../services/flashSaleService";
 import { Search, ArrowRight, Check, CheckCircle2, ChevronLeft, ChevronRight, SlidersHorizontal, X } from 'lucide-react';
 import { serviceCatalogService } from "../../../services/serviceCatalogService";
 import type { ServiceSummaryDto } from "../../../types/service";
-import { getFlashSaleQuantityLimit, resolveServicePromotion } from "../../../utils/servicePromotion";
+import { resolveServicePromotion } from "../../../utils/servicePromotion";
 import { getCardThumbnailUrl, FALLBACK_CARD_IMAGE } from "../../../utils/imageOptimizer";
 import { SEOHead } from "../../../components/common/SEOHead";
 import { getServiceDurationMinutes, formatServiceDuration } from "../../../data/serviceDurations";
@@ -80,7 +80,7 @@ export function Home() {
       return;
     }
     if (flashRes.status === 'fulfilled') {
-      setActiveFlashSales(flashRes.value.filter((offer) => getFlashSaleQuantityLimit(offer) > 0));
+      setActiveFlashSales(flashRes.value);
     } else {
       setActiveFlashSales([]);
     }

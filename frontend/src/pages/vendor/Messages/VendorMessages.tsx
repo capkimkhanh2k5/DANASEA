@@ -93,7 +93,15 @@ export function VendorMessages() {
   useEffect(() => {
     ordersByMasterIdRef.current = ordersByMasterId;
   }, [ordersByMasterId]);
-  const lastSequenceRef = useRef<number>(0);
+  // Only advance past a contiguous range. A live event may arrive before a missed page.
+  const lastSequenceRef = useRef(0);
+  const appendLiveMessage = useCallback((message: MessageItem) => {
+    if (message.conversationId !== activeConvIdRef.current) return;
+    if (message.sequence === lastSequenceRef.current + 1) {
+      lastSequenceRef.current = message.sequence;
+    }
+    setMessages((prev) => prev.some((m) => m.id === message.id) ? prev : [...prev, message]);
+  }, []);
 
   // Close order detail popup with Escape key
   useEffect(() => {
@@ -221,7 +229,7 @@ export function VendorMessages() {
             lastMessage: incoming,
             updatedAt: incoming.createdAt,
             unreadCount:
-              incoming.conversationId !== activeConvIdRef.current && incoming.senderId !== user?.id
+              (document.hidden || incoming.conversationId !== activeConvIdRef.current) && incoming.senderId !== user?.id
                 ? (Number(c.unreadCount) || 0) + 1
                 : c.unreadCount,
           };
@@ -231,8 +239,7 @@ export function VendorMessages() {
         void loadConversations(true);
       }
       if (incoming.conversationId === activeConvIdRef.current && !document.hidden) {
-        lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(incoming.sequence) || 0);
-        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+        appendLiveMessage(incoming);
         if (incoming.senderId !== user?.id) {
           void communicationService.markMessageRead(incoming.conversationId, incoming.id).then(() => {
             window.dispatchEvent(new CustomEvent('danasea:vendor-messages-read'));
@@ -251,76 +258,79 @@ export function VendorMessages() {
       unsubChat();
       unsubConnected();
     };
-  }, [loadConversations, user?.id, cancelConversationRequest]);
+  }, [loadConversations, user?.id, cancelConversationRequest, appendLiveMessage]);
 
-  // Load message history (supports incremental delta via afterSequence and guards stale switches)
-  const loadMessages = useCallback(async (convId: string, incremental = false) => {
-    try {
-      if (incremental && lastSequenceRef.current > 0) {
-        const delta = await communicationService.getMessages(convId, {
-          afterSequence: lastSequenceRef.current,
-        });
-        if (activeConvIdRef.current !== convId) return;
-        if (Array.isArray(delta) && delta.length > 0) {
-          setMessages((prev) => {
-            const seen = new Set(prev.map((m) => m.id));
-            return [...prev, ...delta.filter((m) => !seen.has(m.id))];
-          });
-          lastSequenceRef.current = delta.reduce(
-            (max, m) => Math.max(max, Number(m.sequence) || 0),
-            lastSequenceRef.current
-          );
-          setConversations((prev) =>
-            prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
-          );
-          window.dispatchEvent(new CustomEvent('danasea:vendor-messages-read'));
-        }
-        return;
-      }
-
-      const collected = await communicationService.getMessageHistory(convId);
-      if (activeConvIdRef.current !== convId) return;
-      setMessages(collected);
-      setConversations((prev) =>
-        prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
-      );
-      window.dispatchEvent(new CustomEvent('danasea:vendor-messages-read'));
-      lastSequenceRef.current = collected.reduce(
-        (max, m) => Math.max(max, Number(m.sequence) || 0),
-        0
-      );
-    } catch {
-      if (!incremental && activeConvIdRef.current === convId) {
-        toast.error('Không thể tải tin nhắn hội thoại.');
-      }
-    }
-  }, []);
-
-  // Polling for live incoming customer messages every 3.5s
   useEffect(() => {
     if (!activeConvId) return;
 
+    let disposed = false;
+    let loadingMessages = false;
+    let refreshPending = false;
+    const pageSize = 50;
     lastSequenceRef.current = 0;
-    void loadMessages(activeConvId, false);
+    setMessages([]);
 
+    const syncMessages = async () => {
+      if (disposed || document.hidden) return;
+      if (loadingMessages) {
+        refreshPending = true;
+        return;
+      }
+
+      loadingMessages = true;
+      try {
+        const initialLoad = lastSequenceRef.current === 0;
+        let receivedMessages = false;
+        while (!document.hidden) {
+          const afterSequence = lastSequenceRef.current;
+          const page = await communicationService.getMessages(activeConvId, { afterSequence, size: pageSize });
+          if (disposed) return;
+          if (page.length === 0) break;
+          const lastSequence = page[page.length - 1].sequence;
+          if (lastSequence == null || lastSequence <= afterSequence) break;
+          receivedMessages = true;
+          lastSequenceRef.current = Math.max(lastSequenceRef.current, lastSequence);
+          setMessages((previous) => {
+            const merged = new Map(previous.map((message) => [message.id, message]));
+            for (const message of page) merged.set(message.id, message);
+            return [...merged.values()].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+          });
+          if (page.length < pageSize) break;
+        }
+
+        if (document.hidden || (!initialLoad && !receivedMessages)) return;
+        setConversations((prev) =>
+          prev.map((c) => (c.id === activeConvId ? { ...c, unreadCount: 0 } : c))
+        );
+        window.dispatchEvent(new CustomEvent('danasea:vendor-messages-read'));
+      } catch {
+        if (!disposed && lastSequenceRef.current === 0) {
+          toast.error('Không thể tải tin nhắn hội thoại.');
+        }
+      } finally {
+        loadingMessages = false;
+        if (refreshPending && !disposed) {
+          refreshPending = false;
+          void syncMessages();
+        }
+      }
+    };
+
+    const refresh = () => { void syncMessages(); };
+    refresh();
     const interval = setInterval(() => {
-      if (realtimeService.isConnected()) return;
-      if (document.visibilityState === 'visible') {
-        void loadMessages(activeConvId, true);
-      }
+      if (!realtimeService.isConnected()) refresh();
     }, 3500);
-
-    const unsubConnected = realtimeService.subscribe('connected', () => {
-      if (activeConvIdRef.current === activeConvId) {
-        void loadMessages(activeConvId, true);
-      }
-    });
+    const unsubConnected = realtimeService.subscribe('connected', refresh);
+    document.addEventListener('visibilitychange', refresh);
 
     return () => {
+      disposed = true;
       clearInterval(interval);
       unsubConnected();
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, [activeConvId, loadMessages]);
+  }, [activeConvId]);
 
   // Auto-scroll to bottom on message change (only scrolls internal container, never jumps page)
   useEffect(() => {
@@ -341,8 +351,7 @@ export function VendorMessages() {
 
     try {
       const saved = await communicationService.sendMessage(activeConvId, textToSend);
-      lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(saved.sequence) || 0);
-      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      appendLiveMessage(saved);
       // Update snippet in conversation list
       setConversations((prev) =>
         prev.map((c) =>
@@ -365,8 +374,7 @@ export function VendorMessages() {
     setSending(true);
     try {
       const saved = await communicationService.sendMessage(activeConvId, '\u{1F44D}'); // taste-skill-ignore
-      lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(saved.sequence) || 0);
-      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      appendLiveMessage(saved);
       setConversations((prev) =>
         prev.map((c) =>
           c.id === activeConvId
@@ -403,8 +411,7 @@ export function VendorMessages() {
       const textPayload = inputMessage.trim() || '[Hình ảnh]';
       setInputMessage('');
       const saved = await communicationService.sendMessage(activeConvId, textPayload, attachmentUrl);
-      lastSequenceRef.current = Math.max(lastSequenceRef.current, Number(saved.sequence) || 0);
-      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      appendLiveMessage(saved);
       setConversations((prev) =>
         prev.map((c) =>
           c.id === activeConvId

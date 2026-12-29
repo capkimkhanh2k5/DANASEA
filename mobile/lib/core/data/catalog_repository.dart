@@ -42,7 +42,11 @@ class CatalogRepository {
   Future<List<FlashSaleModel>> flashSales() async {
     final json = await session.requestJson('/api/flash-sales/active');
     if (json is! List) throw AuthFailure('Dữ liệu ưu đãi không hợp lệ.');
-    return json.cast<Map<String, dynamic>>().map(FlashSaleModel.fromJson).toList();
+    return json
+        .cast<Map<String, dynamic>>()
+        .map(FlashSaleModel.fromJson)
+        .where((sale) => sale.availability.toUpperCase() == 'AVAILABLE' && sale.purchaseLimit > 0)
+        .toList();
   }
 
   Future<CatalogPage> search({
