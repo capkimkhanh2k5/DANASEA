@@ -70,7 +70,7 @@ function getOrderStatusLabel(status?: string | null): string {
     case 'PAID':
       return 'Đã thanh toán';
     case 'PARTIALLY_COMPLETED':
-      return 'Hoàn tất một phần';
+      return 'Một phần';
     case 'COMPLETED':
       return 'Hoàn tất';
     case 'CANCELLED':

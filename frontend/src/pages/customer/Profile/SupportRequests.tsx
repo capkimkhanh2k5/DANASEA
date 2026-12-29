@@ -24,7 +24,7 @@ function addDaysToYmd(ymd: string, days: number): string {
 const ORDER_STATUS_LABELS: Record<string, { vi: string; en: string }> = {
   PENDING_PAYMENT: { vi: 'Chờ thanh toán', en: 'Pending payment' },
   PAID: { vi: 'Đã thanh toán', en: 'Paid' },
-  PARTIALLY_COMPLETED: { vi: 'Hoàn tất một phần', en: 'Partially completed' },
+  PARTIALLY_COMPLETED: { vi: 'Một phần', en: 'Partially completed' },
   COMPLETED: { vi: 'Hoàn tất', en: 'Completed' },
   CANCELLED: { vi: 'Đã hủy', en: 'Cancelled' },
 };
